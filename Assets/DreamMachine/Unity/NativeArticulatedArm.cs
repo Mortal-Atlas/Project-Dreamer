@@ -126,6 +126,8 @@ namespace DreamMachine.UnityBridge
 
         public void SetLoadBodies(Rigidbody[] fingers) => Seated?.SetLoadBodies(_upper, Forearm, Palm, fingers);
         public Collider ThoraxCollider => _torsoShape;
+        public Transform UpperArmFrame => _upper.transform;
+        public Transform ForearmFrame => Forearm.transform;
 
         public void SetObstacle(Collider obstacle)
         {

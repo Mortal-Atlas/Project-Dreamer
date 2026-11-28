@@ -13,23 +13,28 @@ namespace DreamMachine.UnityBridge
         Neither = 0, LegGeometry = 1, TorsoLean = 2, Both = LegGeometry | TorsoLean
     }
 
+    [Flags]
+    public enum SagittalLegDemand : byte { Neither, Extension, Span, Both = Extension | Span }
+
     public readonly struct PelvisBenchSetup
     {
         public readonly PelvicSupportMode Mode;
         public readonly float SeatHeight, Stagger, InitialOffset, Tone, SeatDepth;
         public readonly SeatedDemandChannels Channels;
+        public readonly SagittalLegDemand Sagittal;
 
         public PelvisBenchSetup(PelvicSupportMode mode, float seatHeight = 0f, float stagger = 0f,
             float initialOffset = 0f, float tone = 1f, float seatDepth = .23f,
-            SeatedDemandChannels channels = SeatedDemandChannels.Both)
+            SeatedDemandChannels channels = SeatedDemandChannels.Both, SagittalLegDemand sagittal = SagittalLegDemand.Both)
         {
             if (!(mode >= PelvicSupportMode.Anchored && mode <= PelvicSupportMode.Anticipatory &&
                 Mathf.Abs(seatHeight) <= .028f && Mathf.Abs(stagger) <= .045f &&
                 Mathf.Abs(initialOffset) <= .024f && tone >= .65f && tone <= 1.25f &&
-                seatDepth >= .18f && seatDepth <= .29f && (channels & ~SeatedDemandChannels.Both) == 0))
+                seatDepth >= .18f && seatDepth <= .29f && (channels & ~SeatedDemandChannels.Both) == 0 &&
+                (sagittal & ~SagittalLegDemand.Both) == 0))
                 throw new ArgumentOutOfRangeException(nameof(mode));
             Mode = mode; SeatHeight = seatHeight; Stagger = stagger; InitialOffset = initialOffset; Tone = tone;
-            SeatDepth = seatDepth; Channels = channels;
+            SeatDepth = seatDepth; Channels = channels; Sagittal = sagittal;
         }
     }
 
@@ -179,7 +184,9 @@ namespace DreamMachine.UnityBridge
                 new NVector2(offset.x + .06f * momentum.x, offset.z + .06f * momentum.z), carriedWeight);
             _demand = Vector3.MoveTowards(_demand, new Vector3(_plan.Lean.X, 0f, _plan.Lean.Y), .13f);
             // A research ablation keeps neutral load feedback while withholding the changed leg geometry.
-            var legPlan = DemandsLegGeometry ? _plan : SeatedLoadTransfer.Plan(_setup.Mode, NVector2.Zero,
+            var legInput = DemandsLegGeometry ? new NVector2(demand.X, 0f) : NVector2.Zero;
+            bool extension = (_setup.Sagittal & SagittalLegDemand.Extension) != 0;
+            var legPlan = DemandsLegGeometry && extension ? _plan : SeatedLoadTransfer.Plan(_setup.Mode, legInput,
                 _filteredSupport.x, _filteredSupport.y, _filteredSupport.z,
                 new NVector2(offset.x + .06f * momentum.x, offset.z + .06f * momentum.z), carriedWeight);
             _lift = Mathf.MoveTowards(_lift, legPlan.Lift, .0012f);
@@ -191,6 +198,7 @@ namespace DreamMachine.UnityBridge
         {
             _collision = false;
             var legDemand = DemandsLegGeometry ? _demand : Vector3.zero;
+            float sagittalSpan = (_setup.Sagittal & SagittalLegDemand.Span) != 0 ? .052f * legDemand.z : 0f;
             for (int side = 0; side < 2; side++)
             {
                 int start = side * 3;
@@ -199,7 +207,7 @@ namespace DreamMachine.UnityBridge
                 var foot = _foot[side];
                 float elevation = _lift + handed * _bias;
                 var rest = _setup.Mode < PelvicSupportMode.Reactive ? _rest[side] :
-                    GroundedGait.FitLeg(_thigh, _shin, hip.y - foot.y + elevation, foot.z - hip.z - .052f * legDemand.z);
+                    GroundedGait.FitLeg(_thigh, _shin, hip.y - foot.y + elevation, foot.z - hip.z - sagittalSpan);
                 float roll = -.10f * legDemand.x;
                 DriveJoint(start, rest.Hip, roll, dt);
                 DriveJoint(start + 1, rest.Knee, 0f, dt);
@@ -259,6 +267,13 @@ namespace DreamMachine.UnityBridge
             (_legs[index].position, _legs[index].rotation, _shapes[index].size);
 
         public Collider SoleCollider(bool right) => _shapes[right ? 5 : 2];
+        public Transform SegmentFrame(BodySegment segment) => segment switch
+        {
+            BodySegment.LeftThigh => _legs[0].transform, BodySegment.LeftShin => _legs[1].transform,
+            BodySegment.LeftFoot => _legs[2].transform, BodySegment.RightThigh => _legs[3].transform,
+            BodySegment.RightShin => _legs[4].transform, BodySegment.RightFoot => _legs[5].transform,
+            _ => null
+        };
 
         public void Record(Collider a, Collider b, Vector3 point, Vector3 impulse, Vector3 normal)
         {

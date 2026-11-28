@@ -152,21 +152,22 @@ namespace DreamMachine.UnityBridge
             _spin = _sourcePelvis.parent;
             _procedural = procedural;
 
-            Bone Map(string joint, HumanBodyBones bone) => new Bone(body.RigPivot(joint), animator.GetBoneTransform(bone), _root);
-            _hips = Map("pelvis", HumanBodyBones.Hips);
-            _spine = Map("torso", HumanBodyBones.Spine);
-            _chest = Map("chest", HumanBodyBones.Chest);
-            _neck = Map("neck", HumanBodyBones.Neck);
-            _head = Map("head", HumanBodyBones.Head);
+            Bone Map(BodySegment segment, HumanBodyBones bone) =>
+                new Bone(body.RigPivot(AnatomicalFrames.ProceduralPivot(segment)), animator.GetBoneTransform(bone), _root);
+            _hips = Map(BodySegment.Pelvis, HumanBodyBones.Hips);
+            _spine = Map(BodySegment.Torso, HumanBodyBones.Spine);
+            _chest = new Bone(body.RigPivot("chest"), animator.GetBoneTransform(HumanBodyBones.Chest), _root);
+            _neck = Map(BodySegment.Neck, HumanBodyBones.Neck);
+            _head = Map(BodySegment.Head, HumanBodyBones.Head);
             _restHips = _root.InverseTransformPoint(_hips.Target.position);
-            _leftLeg = new Chain(Map("leftHip", HumanBodyBones.LeftUpperLeg), Map("leftKnee", HumanBodyBones.LeftLowerLeg),
-                Map("leftAnkle", HumanBodyBones.LeftFoot), _root);
-            _rightLeg = new Chain(Map("rightHip", HumanBodyBones.RightUpperLeg), Map("rightKnee", HumanBodyBones.RightLowerLeg),
-                Map("rightAnkle", HumanBodyBones.RightFoot), _root);
-            _leftArm = new Chain(Map("leftShoulder", HumanBodyBones.LeftUpperArm), Map("leftElbow", HumanBodyBones.LeftLowerArm),
-                Map("leftWrist", HumanBodyBones.LeftHand), _root);
-            _rightArm = new Chain(Map("rightShoulder", HumanBodyBones.RightUpperArm), Map("rightElbow", HumanBodyBones.RightLowerArm),
-                Map("rightWrist", HumanBodyBones.RightHand), _root);
+            _leftLeg = new Chain(Map(BodySegment.LeftThigh, HumanBodyBones.LeftUpperLeg), Map(BodySegment.LeftShin, HumanBodyBones.LeftLowerLeg),
+                Map(BodySegment.LeftFoot, HumanBodyBones.LeftFoot), _root);
+            _rightLeg = new Chain(Map(BodySegment.RightThigh, HumanBodyBones.RightUpperLeg), Map(BodySegment.RightShin, HumanBodyBones.RightLowerLeg),
+                Map(BodySegment.RightFoot, HumanBodyBones.RightFoot), _root);
+            _leftArm = new Chain(Map(BodySegment.LeftUpperArm, HumanBodyBones.LeftUpperArm), Map(BodySegment.LeftForearm, HumanBodyBones.LeftLowerArm),
+                Map(BodySegment.LeftHand, HumanBodyBones.LeftHand), _root);
+            _rightArm = new Chain(Map(BodySegment.RightUpperArm, HumanBodyBones.RightUpperArm), Map(BodySegment.RightForearm, HumanBodyBones.RightLowerArm),
+                Map(BodySegment.RightHand, HumanBodyBones.RightHand), _root);
             var knuckle = animator.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
             _rightPalm = knuckle == null ? Vector3.zero : _rightArm.End.Target.InverseTransformPoint(knuckle.position);
             (_ground, _height) = MeasureMesh();

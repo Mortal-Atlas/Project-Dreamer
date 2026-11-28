@@ -8,6 +8,28 @@ namespace DreamMachine.UnityBridge
     {
         TouchWindow[] _touchWindows;
 
+        public AnatomicalFrame? ReadAnatomicalFrame(BodySegment segment)
+        {
+            var seated = _arm?.Seated;
+            Transform frame = segment switch
+            {
+                BodySegment.Head => seated?.HeadFrame,
+                BodySegment.Pelvis => seated?.PelvisCollider.transform,
+                BodySegment.Torso => _arm?.ThoraxCollider.transform,
+                BodySegment.RightUpperArm => _arm?.UpperArmFrame,
+                BodySegment.RightForearm => _arm?.ForearmFrame,
+                BodySegment.RightHand => _palm.transform,
+                BodySegment.RightThumb => _pads[0].transform,
+                BodySegment.RightIndex => _pads[1].transform,
+                _ => seated?.Legs?.SegmentFrame(segment)
+            };
+            if (frame == null) return null;
+            Vector3 p = frame.position;
+            Quaternion q = frame.rotation;
+            return new AnatomicalFrame(segment, new System.Numerics.Vector3(p.x, p.y, p.z),
+                new System.Numerics.Quaternion(q.x, q.y, q.z, q.w));
+        }
+
         public void EnableAnatomicalTouch()
         {
             var seated = _arm?.Seated;
