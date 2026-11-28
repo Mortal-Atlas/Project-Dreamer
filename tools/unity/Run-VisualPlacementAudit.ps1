@@ -3,12 +3,12 @@ param(
     [Parameter(Mandatory)][string]$ProjectPath,
     [Parameter(Mandatory)][ValidateSet('Development', 'HeldOut', 'Supplement')][string]$Phase,
     [Parameter(Mandatory)][string]$LogFile,
-    [ValidateSet('Visual', 'Seated', 'Pelvis', 'Unloading')][string]$Study = 'Visual',
+    [ValidateSet('Visual', 'Seated', 'Pelvis', 'Unloading', 'BallChoice')][string]$Study = 'Visual',
     [string]$Unity = 'C:\Program Files\Unity\Hub\Editor\6000.3.19f1\Editor\Unity.exe'
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Study -ne 'Visual' -and $Phase -eq 'Supplement') {
+if ($Study -notin @('Visual', 'BallChoice') -and $Phase -eq 'Supplement') {
     throw 'This study has Development and HeldOut cohorts.'
 }
 $source = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -25,6 +25,7 @@ $scope = @('Assets/DreamMachine', 'Assets/Settings', 'Assets/Scenes/DreamMachine
 if ($Study -eq 'Seated') { $scope += @('tools/unity/SeatedPlacementStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
 if ($Study -eq 'Pelvis') { $scope += @('tools/unity/PelvicTransferStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
 if ($Study -eq 'Unloading') { $scope += @('tools/unity/SeatUnloadingStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
+if ($Study -eq 'BallChoice') { $scope += @('tools/unity/HouseholdBallSmoke.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
 if ($Phase -ne 'Development' -and (git -C $source status --porcelain -- $scope)) {
     throw 'Commit the controller, configuration and study before running a scored cohort.'
 }
@@ -56,6 +57,7 @@ $method = switch ($Study) {
     'Seated' { "SeatedPlacementStudy.$entry" }
     'Pelvis' { "PelvicTransferStudy.$entry" }
     'Unloading' { "SeatUnloadingStudy.$entry" }
+    'BallChoice' { "HouseholdBallSmoke.H12$entry" }
 }
 try {
     $process = Start-Process -FilePath $Unity -ArgumentList "-batchmode -force-d3d12 -projectPath `"$scratch`" -executeMethod $method -logFile `"$LogFile`"" -WindowStyle Hidden -PassThru

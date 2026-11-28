@@ -35,11 +35,28 @@ internal static class HouseholdBallSmoke
     public static void Feedback() => Start("feedback");
     public static void Restart() => Start("restart");
     public static void RestartFailure() => Start("restart-failure");
+    public static void H12Develop() => Start("h12-develop");
+    public static void H12HeldOut() => Start("h12-compare");
+    public static void H12Supplement() => Start("h12-restore");
+
+    static string H12File(string name) => Path.Combine(Application.persistentDataPath, "phase-h12-" + name);
 
     static void Start(string mode)
     {
         if (Application.productName != "Dreamer Audit Isolated Smoke") throw new InvalidOperationException("Guarded scratch only.");
-        if (mode.StartsWith("restart", StringComparison.Ordinal))
+        bool h12 = mode.StartsWith("h12-", StringComparison.Ordinal);
+        if (h12)
+        {
+            string manifest = Environment.GetEnvironmentVariable("DREAMER_H8_SOURCE_MANIFEST");
+            VisualPlacementStudy.VerifySources(mode == "h12-develop" ? "development" : "heldout");
+            if (!string.IsNullOrEmpty(manifest)) File.Copy(manifest, H12File(mode + "-source.txt"), true);
+        }
+        if (mode == "h12-compare" || mode == "h12-restore")
+        {
+            byte[] bytes = File.ReadAllBytes(H12File(mode == "h12-compare" ? "relocated.checkpoint" : "corrected.checkpoint"));
+            WorldSimulation.PublishCheckpoint(WorldPath, bytes, candidate => WorldSimulation.LoadCheckpoint(candidate) != null);
+        }
+        else if (mode.StartsWith("restart", StringComparison.Ordinal))
         {
             var archive = Archive(mode == "restart-failure" ? "failure" : "run");
             if (!File.Exists(archive)) throw new InvalidOperationException("Recorded native checkpoint is required.");
@@ -91,10 +108,13 @@ internal static class HouseholdBallSmoke
             Click("Physical development");
             Click("Ball / switch learner");
             string mode = SessionState.GetString(Key, "");
-            string prefix = "phase-h5-" + mode;
+            string prefix = mode.StartsWith("h12-", StringComparison.Ordinal) ? "phase-" + mode : "phase-h5-" + mode;
             using var trace = File.CreateText(Path.Combine(Application.persistentDataPath, prefix + "-trace.csv"));
             trace.WriteLine("label,tick,phase,palm_x_m,palm_y_m,palm_z_m,ball_x_m,ball_y_m,ball_z_m,x_q,y_q,z_q,w_q,ball_speed_m_s,ball_angular_rad_s,left_n,right_n,support_n,clearance_m,peak_penetration_m,work_j,effort_ns,controlled_place,held_ticks,wrist_angle_deg,grip_cap_n,corrections");
-            if (mode.StartsWith("restart", StringComparison.Ordinal))
+            if (mode == "h12-develop") PrepareH12(app, world, trace);
+            else if (mode == "h12-compare") CompareH12(app, world);
+            else if (mode == "h12-restore") RestoreH12(app, world);
+            else if (mode.StartsWith("restart", StringComparison.Ordinal))
                 VerifyRestart(app, world, mode, trace);
             else if (mode == "run" || mode == "unobserved" || mode == "failure")
                 VerifyNew(app, world, mode, trace);
@@ -122,6 +142,112 @@ internal static class HouseholdBallSmoke
     }
 
     static string Archive(string phase) => Path.Combine(Application.persistentDataPath, "phase-h5-" + phase + ".checkpoint");
+
+    static void PrepareH12(DreamMachineApp app, WorldSimulation world, TextWriter trace)
+    {
+        var shelf = Transfer(app, world, "h12-arthur-shelf", false, trace);
+        AssertPassive(app, world);
+        Click("Choose look");
+        Step(app);
+        Click("Choose look");
+        var arthur = world.Find("son").State.Library;
+        if (!shelf.Success || arthur.GetOrNull("space:h12:look:1")?.Statement != "Floor:miss" ||
+            arthur.GetOrNull("space:h12:look:2")?.Statement != "Shelf:seen")
+            throw new InvalidOperationException("Training did not observe the two predicted windows on the native shelf outcome.");
+        world.SaveCheckpoint(H12File("shelf.checkpoint"));
+        Click("Ball / switch learner");
+        var moved = Transfer(app, world, "h12-alice-floor", false, trace);
+        if (!moved.Success || moved.Intent.Actor != 3 || !moved.Intent.Before.Equals(shelf.After) ||
+            arthur.GetOrNull("space:h12:look:3") != null)
+            throw new InvalidOperationException("Expected a native relocation without updating Arthur's personal look.");
+        world.SaveCheckpoint(H12File("relocated.checkpoint"));
+        Debug.Log($"H12_TRAIN {Digest(world.CaptureCheckpoint())} tick={world.TickCount}");
+    }
+
+    static void CompareH12(DreamMachineApp app, WorldSimulation world)
+    {
+        byte[] relocated = File.ReadAllBytes(H12File("relocated.checkpoint"));
+        if (!world.CaptureCheckpoint().SequenceEqual(relocated)) throw new InvalidOperationException("Relocation restore changed bytes.");
+        using var file = File.CreateText(H12File("decisions.csv"));
+        file.WriteLine("context,condition,start_hash,tick,site,floor_p,shelf_p,seen,brier,source,prediction,outcome,x_m,y_m,z_m,microseconds");
+        foreach (var name in new[] { "shelf", "relocated" })
+        {
+            byte[] checkpoint = File.ReadAllBytes(H12File(name + ".checkpoint"));
+            var expected = name == "shelf" ? BallLookSite.Shelf : BallLookSite.Floor;
+            foreach (var policy in new[] { BallLookPolicy.Retained, BallLookPolicy.Masked, BallLookPolicy.Unified })
+            {
+                var branch = WorldSimulation.RestoreCheckpoint(checkpoint);
+                var pose = branch.Home.ReadBallPose();
+                long start = Stopwatch.GetTimestamp();
+                var result = branch.Home.ChooseBallLook(2, policy) ?? throw new InvalidOperationException("Inspection unavailable.");
+                double us = (Stopwatch.GetTimestamp() - start) * 1000000d / Stopwatch.Frequency;
+                var library = branch.Find("son").State.Library;
+                var predicted = library.GetOrNull(result.PredictionId);
+                var outcome = library.GetOrNull(result.OutcomeId);
+                if (predicted?.Source != "h12-preaction-prediction" || outcome?.Source != "firsthand-h12-visual" ||
+                    predicted.Appendices[0].Timestamp != result.Tick || !outcome.Appendices[0].Evidence.Contains(result.PredictionId) ||
+                    !branch.Home.ReadBallPose().Equals(pose) || branch.Find("daughter").State.Library.GetOrNull(result.OutcomeId) != null ||
+                    result.Seen != (expected == result.Site))
+                    throw new InvalidOperationException("Linked first-person prediction or outcome failed.");
+                if (policy == BallLookPolicy.Masked ? result.Site != BallLookSite.Floor || result.RetrievedId.Length != 0
+                    : result.Site != BallLookSite.Shelf || result.RetrievedId != "space:h12:look:2")
+                    throw new InvalidOperationException("Matched condition used unexpected evidence.");
+                WriteH12(file, name, policy.ToString(), Digest(checkpoint), result, pose, us);
+            }
+        }
+
+        if (!world.CaptureCheckpoint().SequenceEqual(relocated)) throw new InvalidOperationException("Counterfactuals altered the live world.");
+        var arthur = world.Find("son").State.Library;
+        Click("Choose look");
+        if (arthur.GetOrNull("space:h12:look:3")?.Statement != "Shelf:miss")
+            throw new InvalidOperationException("Live expectation did not encounter contradiction.");
+        Step(app);
+        Click("Choose look");
+        if (arthur.GetOrNull("space:h12:look:4")?.Statement != "Floor:seen" ||
+            !arthur.GetOrNull("space:h12:prediction:4").Appendices[0].Evidence.Contains("space:h12:look:3"))
+            throw new InvalidOperationException("The contradiction did not redirect the live investigation.");
+        Capture(app, "phase-h12-corrected-look");
+        world.SaveCheckpoint(H12File("corrected.checkpoint"));
+        using var record = File.CreateText(H12File("live-records.txt"));
+        for (int i = 1; i <= 4; i++)
+            foreach (var kind in new[] { "prediction", "look" })
+            {
+                var item = arthur.GetOrNull("space:h12:" + kind + ":" + i);
+                var entry = item.Appendices[0];
+                record.WriteLine($"{entry.Timestamp} {item.Id} {item.Source} | {item.Statement} | {entry.Evidence}");
+            }
+        Debug.Log($"H12_CORRECTION tick={world.TickCount} sha={Digest(world.CaptureCheckpoint())}");
+    }
+
+    static void WriteH12(TextWriter file, string name, string policy, string checkpoint, BallLookResult result,
+        HouseholdBallPose pose, double us)
+    {
+        float error = (result.Seen ? 1f : 0f) - result.SelectedChance;
+        file.WriteLine(FormattableString.Invariant($"{name},{policy},{checkpoint},{result.Tick},{result.Site},{result.FloorChance:F2},{result.ShelfChance:F2},{result.Seen},{error * error:F4},{result.RetrievedId},{result.PredictionId},{result.OutcomeId},{pose.X:F5},{pose.Y:F5},{pose.Z:F5},{us:F2}"));
+    }
+
+    static void RestoreH12(DreamMachineApp app, WorldSimulation world)
+    {
+        byte[] checkpoint = File.ReadAllBytes(H12File("corrected.checkpoint"));
+        var arthur = world.Find("son");
+        var alice = world.Find("daughter");
+        var pose = world.Home.ReadBallPose();
+        if (!world.CaptureCheckpoint().SequenceEqual(checkpoint) || arthur.Spec.BirthSeed != 303 || alice.Spec.BirthSeed != 404 ||
+            arthur.State.Library.GetOrNull("space:h12:look:2")?.Statement != "Shelf:seen" ||
+            arthur.State.Library.GetOrNull("space:h12:look:3")?.Statement != "Shelf:miss" ||
+            alice.State.Library.GetOrNull("space:h12:look:4") != null || !pose.Equals(world.Home.BallTransfer(1).After))
+            throw new InvalidOperationException("H12 restored world was incomplete.");
+        AssertPassive(app, world);
+        Camera.main.enabled = false;
+        Click("Physical development");
+        var result = world.Home.ChooseBallLook(2) ?? throw new InvalidOperationException("Restored inspection unavailable.");
+        if (!result.Seen || result.Site != BallLookSite.Floor || result.RetrievedId != "space:h12:look:4" ||
+            !world.Home.ReadBallPose().Equals(pose))
+            throw new InvalidOperationException("Fresh camera-off process did not use the corrected firsthand evidence.");
+        using var record = File.CreateText(H12File("restore.txt"));
+        record.WriteLine($"H12_RESTORE tick={result.Tick} site={result.Site} seen={result.Seen} p={result.SelectedChance:F2} prior={result.RetrievedId} bytes={checkpoint.Length} sha={Digest(checkpoint)}");
+        Debug.Log("H12_RESTORE passed");
+    }
 
     static void VerifyNew(DreamMachineApp app, WorldSimulation world, string mode, TextWriter trace)
     {

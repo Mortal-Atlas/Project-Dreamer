@@ -144,6 +144,15 @@ namespace DreamMachine.UnityBridge
             RefreshPractice();
         }
 
+        void ChooseBallLook()
+        {
+            var result = _sim.Home.ChooseBallLook(_ballActor);
+            _practiceStatus = result is BallLookResult look
+                ? $"Chose {look.Site.ToString().ToLowerInvariant()} · predicted {look.SelectedChance:P0} · {(look.Seen ? "Ball seen" : "missed")}"
+                : "A settled Ball and two reachable viewing sites are required.";
+            RefreshPractice();
+        }
+
         void ReadBallReplay(int delta)
         {
             var home = _sim.Home;

@@ -23,6 +23,13 @@ namespace DreamMachine.Libraries
     {
         public string Name { get { return "statistical-prior"; } }
 
+        // A sighting supports its own site, while a miss only weakens the site that was sampled.
+        internal static (float Floor, float Shelf) BallLocationPrior(bool shelf, bool seen)
+        {
+            if (seen) return shelf ? (.20f, .85f) : (.85f, .20f);
+            return shelf ? (.50f, .20f) : (.20f, .50f);
+        }
+
         public float PriorHarm(ObjectInstance obj)
         {
             float color = obj.Color == "Red" ? 0.72f
@@ -130,6 +137,11 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static (BallLookCandidate Floor, BallLookCandidate Shelf) BallLookCandidates(
+            float floorX, float shelfX, (float Floor, float Shelf) prior) =>
+            (new BallLookCandidate(false, floorX, prior.Floor),
+             new BallLookCandidate(true, shelfX, prior.Shelf));
+
         public List<Hypothesis> Generate(ObjectInstance obj, PossibilityAtlas atlas, int birthSeed)
         {
             var made = new List<Hypothesis>();
@@ -189,6 +201,15 @@ namespace DreamMachine.Libraries
             }
             return 0.2f;
         }
+    }
+
+    internal readonly struct BallLookCandidate
+    {
+        public readonly bool Shelf;
+        public readonly float X, SightingChance;
+
+        public BallLookCandidate(bool shelf, float x, float sightingChance)
+        { Shelf = shelf; X = x; SightingChance = sightingChance; }
     }
 
     /// <summary>
@@ -347,11 +368,16 @@ namespace DreamMachine.Libraries
         }
 
         internal void RecordExperience(string id, string statement, string evidence, int timestamp,
-            string source = "firsthand-supported-grip")
+            string source = "firsthand-supported-grip") => AddRecord(id, "Experience", statement, evidence, timestamp, source);
+
+        internal void RecordBallPrediction(string id, string statement, string evidence, int timestamp) =>
+            AddRecord(id, "Prediction", statement, evidence, timestamp, "h12-preaction-prediction");
+
+        void AddRecord(string id, string kind, string statement, string evidence, int timestamp, string source)
         {
             var record = new BeliefRecord
             {
-                Id = id, Kind = "Experience", Statement = statement, Source = source
+                Id = id, Kind = kind, Statement = statement, Source = source
             };
             record.Appendices.Add(new AppendixEntry
             {

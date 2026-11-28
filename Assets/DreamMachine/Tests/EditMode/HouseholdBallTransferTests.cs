@@ -102,6 +102,50 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void ChosenLookUsesPersonalEvidenceAndCorrectsFromSameSettledWorld()
+        {
+            var world = Create();
+            var home = world.Home;
+            Assert.That(home.ChooseBallLook(2), Is.Null);
+            Assert.That(home.StartBallTransfer(2, HouseholdGripPolicy.Fixed), Is.True);
+            Assert.That(home.ChooseBallLook(2), Is.Null);
+            var first = home.BallIntent.Value;
+            world.Tick();
+            var shelf = new HouseholdBallPose(first.TargetX, HouseholdLife.BallRadius + first.TargetTop, first.TargetZ);
+            home.CompleteBallTransfer(shelf, true, 0, "physical-lift-hold-place-release", Trace);
+            Assert.That(home.ChooseBallLook(2).Value.Seen, Is.False);
+            Assert.That(home.ChooseBallLook(2).Value.Site, Is.EqualTo(BallLookSite.Shelf));
+            Assert.That(home.StartBallTransfer(3, HouseholdGripPolicy.Fixed), Is.True);
+            world.Tick();
+            var next = home.BallIntent.Value;
+            var floor = new HouseholdBallPose(next.TargetX, HouseholdLife.BallRadius, next.TargetZ);
+            home.CompleteBallTransfer(floor, true, 0, "physical-lift-hold-place-release", Trace);
+            var checkpoint = world.CaptureCheckpoint();
+            var masked = WorldSimulation.RestoreCheckpoint(checkpoint).Home.ChooseBallLook(2, BallLookPolicy.Masked).Value;
+            var unified = WorldSimulation.RestoreCheckpoint(checkpoint).Home.ChooseBallLook(2, BallLookPolicy.Unified).Value;
+            var contradiction = home.ChooseBallLook(2).Value;
+            Assert.That(contradiction.Site, Is.EqualTo(BallLookSite.Shelf));
+            Assert.That(contradiction.Seen, Is.False);
+            Assert.That(contradiction.Site, Is.EqualTo(unified.Site));
+            Assert.That(contradiction.SelectedChance, Is.EqualTo(unified.SelectedChance));
+            Assert.That(masked.Site, Is.EqualTo(BallLookSite.Floor));
+            Assert.That(masked.Seen, Is.True);
+            Assert.That(masked.RetrievedId, Is.Empty);
+            var corrected = home.ChooseBallLook(2).Value;
+            Assert.That(corrected.Site, Is.EqualTo(BallLookSite.Floor));
+            Assert.That(corrected.Seen, Is.True);
+            Assert.That(corrected.RetrievedId, Is.EqualTo(contradiction.OutcomeId));
+            Assert.That(home.ReadBallPose(), Is.EqualTo(floor));
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            CollectionAssert.AreEqual(world.CaptureCheckpoint(), restored.CaptureCheckpoint());
+            var knowledge = restored.Find("son").State.Library;
+            Assert.That(knowledge.GetOrNull(contradiction.RetrievedId)?.Statement, Is.EqualTo("Shelf:seen"));
+            Assert.That(knowledge.GetOrNull(contradiction.OutcomeId)?.Statement, Is.EqualTo("Shelf:miss"));
+            Assert.That(knowledge.GetOrNull(corrected.PredictionId)?.Source, Is.EqualTo("h12-preaction-prediction"));
+            Assert.That(restored.Find("daughter").State.Library.GetOrNull(corrected.OutcomeId), Is.Null);
+        }
+
+        [Test]
         public void SettledTransferCheckpointAlsoRetainsExistingSphereAcquisition()
         {
             var world = Create();

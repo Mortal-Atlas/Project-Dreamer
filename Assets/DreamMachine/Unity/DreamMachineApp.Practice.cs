@@ -62,7 +62,7 @@ namespace DreamMachine.UnityBridge
                 ("Visual coordination", () => BeginBallTransfer(HouseholdGripPolicy.VisualCoordination)),
                 ("Light grip", () => BeginBallTransfer(HouseholdGripPolicy.Light)),
                 ("Grip feedback", () => BeginBallTransfer(HouseholdGripPolicy.Feedback)), ("Inspect sighting", () => LookForBall(false)),
-                ("Search nearby", () => LookForBall(true)));
+                ("Search nearby", () => LookForBall(true)), ("Choose look", ChooseBallLook));
             _seatedActions = AddPracticeRow(area, .40f, .48f,
                 ("H9 rigid torso", () => BeginBallTransfer(HouseholdGripPolicy.H9Rigid)),
                 ("H9 compliant", () => BeginBallTransfer(HouseholdGripPolicy.H9Passive)),
