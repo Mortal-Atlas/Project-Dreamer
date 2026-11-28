@@ -1,5 +1,11 @@
 # Project vision and development roadmap
 
+## H11 · Minimum Viable Squire
+
+Prioritize one persistent learner's measurable path from sensory evidence to a chosen physical action, revised expectation and retained later behavior. H11 confirms that a restored grip parameter can causally change a later attempt in the same supported station. The next household slice should use one actual Ball outcome, a look or search, and a later choice between at least two bounded actions. Keep matched retrieval masking, source-aware learning and explicit researcher interventions.
+
+Run posture qualification in parallel with that supported task. H11's fresh unladen cohort did not qualify a stable load transfer and return. Resolve the interaction between leg targets, fixed foot contacts and torso goals before testing supported rising. Bind calibrated native joint poses and local touch and acoustic evidence to the same individual as each dependency is verified. [Dependency register and revised order](MINIMUM_VIABLE_SQUIRE.md#revised-implementation-order)
+
 Project Dreamer tests whether practical wisdom can develop through embodied practice, curiosity, education, social interaction, constructive imagination and reflection. Dreaming Machines and the Ten Lens Ontological Perspective supply the organizing research questions. The waking O2/O3 observer processes, nighttime O5 consolidation and Level 10 possibility space are experimental ideas whose effects can be measured. Artificial phronesis is a long-term research objective. See the [current implementation](ARCHITECTURE.md) and [protocols](EXPERIMENTAL_PROTOCOLS.md).
 
 ## Implementation sequence

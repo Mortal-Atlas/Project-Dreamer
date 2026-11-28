@@ -518,6 +518,16 @@ The clock checkpoint extends K evidence for §§5–7, 116, 124, 133 and 169. Pa
 | H10 §§20–22, 24–27 · self-reinforcing development and new cross-cutting requirements | Added acceptance evidence for belief revision, regulatory mechanisms, shared geometry/material transformation, craftsmanship and gaming | Documented | Separate future implementation workstreams with source-aware evidence and distinct physical/virtual environments. [H10 master requirements](MASTER_WORKSTREAM_TRACEABILITY.md#h10-shared-developmental-requirements) |
 | H10 §§34–35 · completion and next integration | Coupled seated physical responses and a controlled comparison of support redistribution | Partially implemented | Use the observed directional and guard-load limits to qualify partial seat unloading before standing, crouching and native gait. [H10 checkpoint](CONTINUATION_CHECKPOINT.md) |
 
+## Phase H11 foundational integration
+
+| Requirement | Implementation and evidence | Status | Open work |
+| --- | --- | --- | --- |
+| H11 §§1–8, 18 · foundational audits and governance | [All 46 workstreams](MASTER_WORKSTREAM_TRACEABILITY.md) · [20 foundations, anatomy and skin audit, deferred work and milestones](MINIMUM_VIABLE_SQUIRE.md) | Audited | Native body currently uses separate calibrated fixtures. A direct physical-to-skinned rig and shared actuator/patch IDs require verification. |
+| H11 §§9–10 · partial unload and backward response | [Frozen evaluator](../tools/unity/SeatUnloadingStudy.cs) · [held-out evidence and ablations](FOUNDATIONAL_INTEGRATION_H11.md#seat-unloading-results) | Verified negative result | Correct the coupled leg/torso response and qualify stable partial seat unloading and return before standing. |
+| H11 §§11–13 · somatosensory and auditory integration | [Existing sources, modalities, timing, frames, provenance and perception boundaries](MINIMUM_VIABLE_SQUIRE.md#observations-and-authority) | Audited, partially integrated | Live hearing, shared local receptor IDs, pressure calibration and common sensory records are open. |
+| H11 §§14–17 · causal learning, libraries and individual continuity | [Matched native retention, cap masking and fresh restore](FOUNDATIONAL_INTEGRATION_H11.md#causal-developmental-slice) | Verified for a familiar supported grasp | Library I generalized physical knowledge, Library II candidate actions, independent goal selection and evidence-linked transfer remain open. |
+| H11 §§19–21 · runtime independence and regression | [Run protocol, verification and measurements](FOUNDATIONAL_INTEGRATION_H11.md) | See measured scope | Maintain package independence, owner MCP, fixed-tick schedule, observer parity and protected-branch synchronization. |
+
 ## Physical development and motor vocabulary addendum
 
 The [nervous-system audit](PHYSICAL_NERVOUS_SYSTEM_SPECIFICATION.md#existing-system-audit) identifies existing fixture evidence and integration gaps. The [acceptance plan](PHYSICAL_NERVOUS_SYSTEM_SPECIFICATION.md#experimental-acceptance) records matched tests and scope for the related master requirements §§5–6, 12–21, 46–49, 56–57, 62–64, 92, 128–132, 137, 156–158, 170, 172 and 175.

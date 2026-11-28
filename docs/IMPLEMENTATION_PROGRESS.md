@@ -1,5 +1,9 @@
 # Implementation progress
 
+## Phase H11 · Minimum Viable Squire and controlled unloading · November 28, 2026
+
+The 46-workstream audit now links runtime owners and measured evidence to each milestone. The 20-item Minimum Viable Squire register identifies the split rigs, missing live acoustic observations, and missing links between physical behavior and the three libraries. The unladen cohort completed 0/24 qualified forward attempts. Two reactive trials unloaded for the full plateau and failed controlled return. In the backward reproduction, leg geometry reversed the response produced by torso lean alone. Arthur's restored 0.74 N grip completed the familiar supported task and the same-checkpoint 0.18 N mask failed. Next is a single evidence-driven Ball decision with genuine candidate selection, in parallel with isolating leg extension and span in the posture controller. [H11 evidence](FOUNDATIONAL_INTEGRATION_H11.md) · [Dependency register](MINIMUM_VIABLE_SQUIRE.md)
+
 ## Phase H10 · coupled seated pelvis and bilateral force measurement · November 28, 2026
 
 The Physical Development tray now offers anchored, passive, reactive and anticipatory pelvis modes in the existing household Ball station. Both legs and the torso push against the same native pelvis. The directional study measured 16.06 percentage points more support at the feet and 19.92 N less seat force under anticipatory forward demand than under neutral. Backward response and guard-dependent manipulation still limit stability. H9 completed 7/11 matched placements and H10 anticipatory completed 4/11. Arthur's failed Reactive run and Alice's successful Reactive run survived fresh restarts. Camera-off observation produced identical evidence and checkpoint bytes. Next is an unladen partial seat-unloading gate with planted feet and zero guard impulse. [H10 results, measurements and reproduction](DYNAMIC_PELVIS_H10.md)

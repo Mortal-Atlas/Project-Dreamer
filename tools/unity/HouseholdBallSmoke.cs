@@ -43,8 +43,10 @@ internal static class HouseholdBallSmoke
         {
             var archive = Archive(mode == "restart-failure" ? "failure" : "run");
             if (!File.Exists(archive)) throw new InvalidOperationException("Recorded native checkpoint is required.");
-            WorldSimulation.PublishCheckpoint(WorldPath, File.ReadAllBytes(archive),
-                candidate => WorldSimulation.LoadCheckpoint(candidate)?.Home.BallTransferCount == 2);
+            var saved = File.ReadAllBytes(archive);
+            if (WorldSimulation.RestoreCheckpoint(saved)?.Home?.BallTransferCount != 2)
+                throw new InvalidDataException("The native H5 archive must contain two transfers.");
+            WorldSimulation.PublishCheckpoint(WorldPath, saved, candidate => WorldSimulation.LoadCheckpoint(candidate) != null);
         }
         else
         {

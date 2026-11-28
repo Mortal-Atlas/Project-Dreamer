@@ -2,6 +2,13 @@
 
 Updated November 28, 2026.
 
+## Phase H11 foundational integration
+
+- Branch `feature/embodiment-contact-lab`, [draft PR #8](https://github.com/Mortal-Atlas/Project-Dreamer/pull/8) targeting protected `main`. H10 baseline `1499759c464af9ddeca6ad3ff3a2e67b745e9f41`. Initial protocol `ded7d147aa91db5d9e05656b5e1c021d545b98c0` found Ball contact across all 48 trials. Retain that cohort. The amended unladen protocol is frozen at `673ed1c0e4dfce9977ce778b7354e6275361a7d8`. [H11 report](FOUNDATIONAL_INTEGRATION_H11.md)
+- The amended source-verified study ran 36 development and 48 held-out trials. Keep the 24 forward and 24 neutral results separate. Forward fully passed 0/8 per policy. Two reactive cases sustained unloading but failed return and at least one stability criterion. Backward ablation isolated the wrong-direction response to the leg demand channel in the H10 fit. No standing attempt. [Unloading and backward diagnosis](FOUNDATIONAL_INTEGRATION_H11.md#seat-unloading-results)
+- Fresh Unity restored Arthur's three attempts at tick 235. His 0.74 N setting completed the familiar task when enabled and failed at 0.18 N with the same checkpoint and history. Alice did not own his grip-adjustment record. Retain the live H2–H10 fixtures and distinct private histories. [Causal developmental slice](FOUNDATIONAL_INTEGRATION_H11.md#causal-developmental-slice)
+- Next, add one two-choice supported Ball task that retrieves sourced firsthand evidence, records candidate predictions before action, and reuses correction under changed context and a retrieval mask. In parallel, independently vary vertical leg extension and sagittal span with planted feet and recorded joint limits and torque. A posture pass remains a dependency for supported sit-to-stand. Preserve private avatars, local experiment data, owner preferences and the existing belief outputs. [Minimum Viable Squire roadmap](MINIMUM_VIABLE_SQUIRE.md#revised-implementation-order)
+
 ## Phase H10 seated pelvis and bilateral load transfer
 
 - Branch `feature/embodiment-contact-lab`, [draft PR #8](https://github.com/Mortal-Atlas/Project-Dreamer/pull/8) targeting protected `main`. Formal study frozen at `461f904167f49bdf1710089ea8a51b6a43df73e9`. It adds the coupled pelvis, six dynamic leg segments, gravity, seat and foot contacts, and the measured safety envelope to the H9 moving-head Ball bench. [H10 architecture, study and Unity workflow](DYNAMIC_PELVIS_H10.md)

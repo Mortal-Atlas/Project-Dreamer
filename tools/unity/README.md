@@ -1,5 +1,9 @@
 # Isolated Unity observer experiment
 
+## H11 minimum supported integration
+
+Run the guarded audit with **-Study Unloading** and **-Phase Development** or **-Phase HeldOut**. The committed cohort specifies the movement timeline and force, slip, guard, stability and return gates. Use **HouseholdPracticeSmoke.TrainH11** followed by **HouseholdPracticeSmoke.CompareH11** in separate DX12 processes for the matched supported grip comparison. The harness saves a scratch-only archive, verifies the restored learner's slip memory and tests retained, masked and engineered grip commands without appending the counterfactuals to their history. [H11 reproduction and evidence](../../docs/FOUNDATIONAL_INTEGRATION_H11.md)
+
 ## H10 seated pelvis and bilateral support
 
 Run [the audited launcher](Run-VisualPlacementAudit.ps1) with **-Study Pelvis** and the guarded scratch product. **-Phase Development** validates fitted body geometry and **-Phase HeldOut** consumes the locked controller and records manipulation and directional support separately. Run **HouseholdArmSmoke.H10Run**, **H10ObserverClosed**, **H10Alice**, **H10Restart** and **H10RestartAlice** in separate processes to verify learner history, pose and passive replay. **H10Anchored**, **H10Passive** and **H10Anticipatory** expose the other controls. [H10 protocol](../../docs/DYNAMIC_PELVIS_H10.md)

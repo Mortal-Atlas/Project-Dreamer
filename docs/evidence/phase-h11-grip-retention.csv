@@ -1,0 +1,4 @@
+condition,start_tick,learner,birth_seed,checkpoint_hash,stored_prior,source_memory,cap_n,slip_ticks,hold_ticks,lift_mm,work_j,outcome,ticks
+masked,235,son,303,38a597636eb883607e8e5318c99705c116618a4c2fd87bffb906f395a3137693,0.740,motor:h2:grip:2,0.180,6,0,0.000,1.65207,hold-gate-failed,78
+retained,235,son,303,38a597636eb883607e8e5318c99705c116618a4c2fd87bffb906f395a3137693,0.740,motor:h2:grip:2,0.740,0,12,58.404,1.72171,physical-lift-hold-release,71
+engineered,235,son,303,38a597636eb883607e8e5318c99705c116618a4c2fd87bffb906f395a3137693,0.740,motor:h2:grip:2,3.200,0,12,57.526,1.73705,physical-lift-hold-release,71

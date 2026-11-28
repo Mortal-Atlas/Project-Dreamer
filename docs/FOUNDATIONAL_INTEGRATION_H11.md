@@ -26,3 +26,54 @@ Run both cohorts from an isolated Unity 6000.3.19f1 project named `Dreamer Audit
 .\tools\unity\Run-VisualPlacementAudit.ps1 -ProjectPath $scratch -Study Unloading -Phase Development -LogFile "$env:TEMP\dreamer-h11-dev.log"
 .\tools\unity\Run-VisualPlacementAudit.ps1 -ProjectPath $scratch -Study Unloading -Phase HeldOut -LogFile "$env:TEMP\dreamer-h11-heldout.log"
 ```
+
+## Seat-unloading results
+
+The amended study at `673ed1c0e4dfce9977ce778b7354e6275361a7d8` verified 291 source and configuration digests in each cohort. It completed 36 development trials and 48 held-out trials. No unladen development or held-out trial registered pad load, other Ball contact or horizontal Ball movement at the reported resolution. The historical diagnostic kept the H10 geometry and showed 0.79–0.85 N of early Ball pad force. The original 48 fitted trials remain rejected by design. All subsequent acceptance results below use the fresh cohort.
+
+| Forward policy | Sustained unloading | Planted feet | Guard | Stability | Return | All gates |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Passive | 0/8 | 5/8 | 4/8 | 0/8 | 5/8 | 0/8 |
+| Reactive | 2/8 | 5/8 | 7/8 | 2/8 | 4/8 | 0/8 |
+| Anticipatory | 0/8 | 2/8 | 7/8 | 6/8 | 4/8 | 0/8 |
+
+Reactive unloaded the seat by 20.63 N in Arthur's short-seat fit and 27.61 N in Alice's high-seat fit. Both held the reduction for all 36 measured plateau ticks and raised the feet's share by 16.69 and 21.90 percentage points. Arthur's feet stayed in contact but slipped at up to 0.086 m/s, exceeding the 0.035 m/s gate. The guard registered 6.66 N·m·s of angular impulse. His seat returned to just 29.85 N from 78.49 N at baseline. Alice satisfied planted-foot and guard criteria, but registered 18.31 N·s of monitored non-support contact and returned to 42.01 N from 88.70 N. Her run qualifies neither as a stable unload nor a completed return. Anticipatory reduced seat load by 16.13 N in Arthur's short-seat fit, but sustained the required reduction for just 12 ticks. The matched neutral controls also expose fit dependence. Five Reactive and six Anticipatory neutral trials passed planted, stability and return together. No Passive neutral trial passed the stability gate. Passive non-support contact was substantial even in the nominally quiet conditions. The seated support envelope therefore still needs work before an unsupported transition.
+
+The support forces are computed from the measured normal component of native contact impulse. The unchanged quiet controls, recorded foot contact points, impulse totals, and distinct guard angular/linear channels expose otherwise hidden support. The non-support metric adds the monitored pelvis/leg and arm/torso collision channels as a conservative rejection measure. It is not a whole-body energy budget.
+
+[Initial rejected results](evidence/phase-h11-interference-heldout-summary.csv) · [Initial source audit](evidence/phase-h11-interference-heldout-source.txt) · [Amended development](evidence/phase-h11-unloading-development-summary.csv) · [Amended held-out results](evidence/phase-h11-unloading-heldout-summary.csv) · [Amended held-out source audit](evidence/phase-h11-unloading-heldout-source.txt) · [Selected samples](evidence/phase-h11-unloading-milestones.csv)
+
+## Backward-transfer diagnosis
+
+The historical staggered fit reproduced H10's backward error. The table shows percentage of measured support at both feet during the backward pulse, and the late return. The torso and leg channels were independently withheld while keeping the same geometry, actuator bounds and neutral feedback.
+
+| Policy and released demand channel | Late pulse (%) | Late return (%) |
+| --- | ---: | ---: |
+| Reactive, neither | 46.83 | 46.83 |
+| Reactive, torso lean only | 41.72 | 46.87 |
+| Reactive, leg geometry only | 56.98 | 28.57 |
+| Reactive, both | 48.34 | 35.46 |
+| Anticipatory, neither | 45.03 | 45.03 |
+| Anticipatory, torso lean only | 39.72 | 45.04 |
+| Anticipatory, leg geometry only | 55.97 | 36.03 |
+| Anticipatory, both | 57.55 | 38.45 |
+
+The torso-only response decreases foot share and returns close to neutral in both controllers. The error requires the leg geometry channel in this fixture. Bench forward is +Z. The torso rotates about local X with the same sign as demand, consistent with the torso-only measurements. The leg path subtracts 52 mm times sagittal demand from its virtual foot-span input. A negative demand therefore increases the requested hip-to-ankle horizontal span while the soles remain constrained by their real contact patches. The shared sagittal solver maps the span and height into a knee angle and then into hip/ankle commands, with fitted limits and torque saturation. The reactive target-foot share and negative anticipatory height offset alone do not guarantee a decrease in measured foot normal force. The estimate includes pelvis motion but only its lateral component enters the anticipatory bias. Lumbar feedforward continues to use the same wrist lever. These mechanisms explain how the leg target can oppose torso-only behavior without a global coordinate inversion. The combined response is nonlinear. A sign flip is not a validated correction.
+
+The data identify the channel responsible in the original fit. They do not isolate an individual joint gain or establish that every fitted posture is mechanically capable of the requested transfer. The next diagnosis should hold sole geometry constant and separately perturb vertical extension and sagittal span, with actual contact point, momentum and signed joint torque recorded before changing the shared controller. [Controller](../Assets/DreamMachine/Unity/NativeSeatedLegs.cs) · [Load plan](../Assets/DreamMachine/Core/Body/SeatedLoadTransfer.cs) · [Sagittal fit](../Assets/DreamMachine/Core/Body/GroundedGait.cs)
+
+## Causal developmental slice
+
+The [Minimum Viable Squire register](MINIMUM_VIABLE_SQUIRE.md) maps the body, hearing, touch, sensor frames, learned control, library and development dependencies. The narrow executable result is an evidence-driven motor update in Arthur's existing supported household station. The researcher offers the grasp goal. The actuation sees opposing contact and relative motion, not an assigned success. The station's engineered rule increases the cap after a failed hold with at least two slip ticks and preserves the record. Two native failures (6 and 7 slip ticks) raised the cap from 0.18 to 0.46 to 0.74 N. A native lift succeeded. The settled tick-235 checkpoint contained 23,008 bytes, including the learner's original evidence and the new attempts.
+
+A separate Unity process restored exact bytes. Arthur's retained effort cap was reconstructed from the archived physical outcomes and linked to his firsthand record `motor:h2:grip:2`. The test confirmed that Alice did not own that record. The three native comparison arms read identical checkpoint bytes, body seed, object, station and position. In the counterfactual arms the cap was masked to the initial value or replaced with the fixed engineered reference. All personal memories stayed intact. The counterfactual attempts were kept as researcher evidence. They did not write memories into either learner.
+
+| Grip command | Cap (N) | Slip ticks | Held ticks | Lift (mm) | Physical result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Initial cap, retained setting masked | 0.18 | 6 | 0 | 0.00 | Hold failed |
+| Retrieved from Arthur's practice | 0.74 | 0 | 12 | 58.40 | Lifted, held, released |
+| Fixed engineered reference | 3.20 | 0 | 12 | 57.53 | Lifted, held, released |
+
+The live UI then used 0.74 N, reproduced the 58.4 mm lift and returned the same Arthur to Living at tick 307. This establishes causal use of one retained parameter in the familiar task. It has one learner/fixture for causal scoring, no independently chosen intention, no explicit predictive branching, and no claim of transfer to the household Ball. The first tightening event is traceable across sensation, physical outcome, append-only memory, restored policy and later command. [Matched native outcomes](evidence/phase-h11-grip-retention.csv) · [Unity harness](../tools/unity/HouseholdPracticeSmoke.cs)
+
+The separate H5 path already shows physical displacement → learned Ball sighting or site absence → retrieval → changed inspection location, with different Arthur/Alice beliefs and settled object continuity. Library III owns firsthand records on both paths. H2's reconstructed cap and H5's current site model are narrow learned-state projections. Library I's general knowledge can be queried in experimental code, but it does not retrieve a generalized physical relationship from either path at runtime. Library II's proposals and matched factorial exist in the Discovery Room and search experiments. The native station still gets an assigned command. H11 therefore provides no first-person candidate generation or full three-library behavioral advantage. The next minimum scenario should retrieve one sourced Ball relationship, generate two bounded inspect/approach alternatives, enact the selected one and retain correction after fresh-context and restart controls. Selection should allow safe inaction. Compare retrievable versus masked evidence at equal time and access, and record candidate prediction before action. [H5 causal sighting boundary](HOUSEHOLD_TRANSFER_H5.md#spatial-evidence-and-learner-history) · [Existing library experiments](LIBRARY_OBSERVATORY.md)
