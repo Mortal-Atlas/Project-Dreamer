@@ -15,6 +15,9 @@ namespace DreamMachine.UnityBridge
         Transform _ballShelf, _ballTargetMarker;
         GameObject _sphereActions, _ballActions, _seatedActions, _pelvisActions;
         bool _showPelvisOptions;
+        SurfaceImpact? _lastBallImpact;
+        ImpactInvestigation? _arthurImpactLook, _aliceImpactLook;
+        long _auditoryCpuTicks;
 
         void OpenBallTab()
         {
@@ -51,7 +54,7 @@ namespace DreamMachine.UnityBridge
             SetBallTab(true);
         }
 
-        void BeginBallTransfer(HouseholdGripPolicy policy)
+        void BeginBallTransfer(HouseholdGripPolicy policy, bool hearing = false)
         {
             var home = _sim.Home;
             if (_remote != null && _remote.Active) return;
@@ -60,7 +63,7 @@ namespace DreamMachine.UnityBridge
                 if (_practiceHand?.HouseholdSettled == true) FinalizeBallTransfer();
                 return;
             }
-            if (!home.StartBallTransfer(_ballActor, policy))
+            if (!home.StartBallTransfer(_ballActor, policy, hearing))
             {
                 _practiceStatus = "Requires a settled ball in reach and a learner free to enter the bench. Leave the sphere station first.";
                 RefreshPractice();
@@ -72,6 +75,9 @@ namespace DreamMachine.UnityBridge
             _practicePlaying = false;
             _practiceRecordIndex = -1;
             _practiceFrames.Clear();
+            _lastBallImpact = null;
+            _arthurImpactLook = _aliceImpactLook = null;
+            _auditoryCpuTicks = 0;
             _ballOrigin = new Vector3(intent.X, 0f, intent.Z);
             var before = intent.Before;
             var setup = new HouseholdHandSetup(_ballOrigin, BallPosition(before) - _ballOrigin, BallRotation(before),
@@ -92,6 +98,7 @@ namespace DreamMachine.UnityBridge
                 visual: visual ? new VisualBenchSetup(VisualFeedback.Fused) : null,
                 seated: seated.HasValue ? new SeatedBenchSetup(seated.Value,
                     pelvic: pelvic.HasValue ? new PelvisBenchSetup(pelvic.Value) : null) : null);
+            _practiceHand.MeasureImpacts = hearing;
             _practiceFrames.Add(new PracticeFrame(_practiceHand));
             _practiceStatus = "Researcher-assigned transfer. Use the Simulation controls to run or step.";
             DrawLiving(WorldSimulation.Dt);
@@ -104,6 +111,15 @@ namespace DreamMachine.UnityBridge
             if (_practiceHand.HouseholdSettled) { FinalizeBallTransfer(); return; }
             _sim.Tick();
             _practiceHand.Step();
+            if (_practiceHand.MeasuredImpact is SurfaceImpact local)
+            {
+                var point = local.Point + new System.Numerics.Vector3(_ballOrigin.x, _ballOrigin.y, _ballOrigin.z);
+                var impact = new SurfaceImpact(_sim.TickCount, local.Substep, point, local.Normal, local.Impulse, local.ApproachSpeed, local.Surface);
+                if (!_lastBallImpact.HasValue || impact.Strength > _lastBallImpact.Value.Strength) _lastBallImpact = impact;
+                long start = _practiceHand.Profile ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                _sim.Home.OfferLiveImpact(impact);
+                if (_practiceHand.Profile) _auditoryCpuTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+            }
             if (_practiceFrames.Count < BallFrameLimit - 1 || _practiceHand.Terminal)
                 _practiceFrames.Add(new PracticeFrame(_practiceHand));
             if (_practiceHand.HouseholdSettled) FinalizeBallTransfer();
@@ -123,6 +139,17 @@ namespace DreamMachine.UnityBridge
                     hand.GripCorrections + hand.ReadArm().Corrections, hand.Outcome, tape, hand.PlacementObservation,
                     hand.VisualCoordination ? hand.FinalBallVisualSample : null);
                 _practiceStatus = hand.Outcome;
+                if (hand.MeasureImpacts)
+                {
+                    long start = hand.Profile ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                    _arthurImpactLook = _sim.Home.ResolveLiveImpact(2);
+                    _aliceImpactLook = _sim.Home.ResolveLiveImpact(3);
+                    if (hand.Profile) _auditoryCpuTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+                    if ((_ballActor == 2 ? _arthurImpactLook : _aliceImpactLook) is ImpactInvestigation heard)
+                        _practiceStatus = $"{hand.Outcome}\nHeard impact · looked toward {heard.Site} · {heard.Outcome}";
+                    else if (_lastBallImpact.HasValue)
+                        _practiceStatus = $"{hand.Outcome}\nImpact measured · no investigation from this learner.";
+                }
                 hand.Dispose();
                 _practiceHand = null;
                 var last = _practiceFrames[^1];

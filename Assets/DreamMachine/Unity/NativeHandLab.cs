@@ -121,6 +121,9 @@ namespace DreamMachine.UnityBridge
         Vector3 _supportMoment, _releaseOrigin;
         int _phaseTick, _releaseTicks, _otherContacts;
         float _supportImpulse, _shelfImpulse;
+        Vector3 _impactVelocity;
+        int _impactSubstep, _unsupportedSubsteps;
+        bool _substepSupported;
         bool _held, _disposed, _emergencyLower;
         public const string FixtureId = "engineered.h1.opposed-digits";
         public int Seed { get; }
@@ -145,6 +148,9 @@ namespace DreamMachine.UnityBridge
         public long SensorCpuTicks { get; private set; }
         public long PhysicsCpuTicks { get; private set; }
         public bool Profile { get; set; }
+        public bool MeasureImpacts { get; set; }
+        public SurfaceImpact? MeasuredImpact { get; private set; }
+        public long ImpactCpuTicks { get; private set; }
         public Vector3 PalmPosition => _palm.position;
         public Vector3 PalmVelocity => _palm.linearVelocity;
         public Vector3 PalmAngularVelocity => _palm.angularVelocity;
@@ -459,6 +465,9 @@ namespace DreamMachine.UnityBridge
             legs?.Prepare(target, pelvicDemand, carryingLoad ? WeightReference : 0f);
             Array.Clear(_reading, 0, _reading.Length);
             _supportImpulse = 0f; _shelfImpulse = 0f; _supportMoment = Vector3.zero;
+            MeasuredImpact = null;
+            if (_touchWindows != null)
+                foreach (var channel in _touchWindows) channel.Begin();
             _otherContacts = 0;
             float cap = closing ? EffectiveGripCap : 3f;
             bool openOnly = false;
@@ -509,9 +518,19 @@ namespace DreamMachine.UnityBridge
                 if (researchLoad != Vector3.zero) _object.AddForce(researchLoad);
                 if (wristLoad > 0f) _palm.AddForce(Vector3.down * wristLoad);
                 if (Profile) CommandCpuTicks += Stopwatch.GetTimestamp() - start;
+                if (MeasureImpacts)
+                {
+                    _impactVelocity = _object.linearVelocity;
+                    _impactSubstep = i;
+                    _substepSupported = false;
+                }
                 long physicsStart = Profile ? Stopwatch.GetTimestamp() : 0;
                 _physics.Simulate(PhysicsDt);
                 if (Profile) PhysicsCpuTicks += Stopwatch.GetTimestamp() - physicsStart;
+                if (_touchWindows != null)
+                    foreach (var channel in _touchWindows) channel.EndSubstep();
+                if (MeasureImpacts)
+                    _unsupportedSubsteps = _substepSupported ? 0 : Math.Min(_unsupportedSubsteps + 1, Substeps);
                 _arm?.EndSubstep(PhysicsDt);
                 _arm?.Seated?.EndSubstep(PhysicsDt);
                 legs?.EndSubstep(PhysicsDt);
@@ -749,6 +768,7 @@ namespace DreamMachine.UnityBridge
             for (int index = 0; index < header.pairCount; index++)
             {
                 var pair = header.GetContactPair(index);
+                if (_touchWindows != null) SampleTouch(pair);
                 if (Pelvic) RecordPelvicContacts(pair);
                 if (_arm?.IsMonitoredContact(pair.colliderInstanceID, pair.otherColliderInstanceID) == true)
                     for (int j = 0; j < pair.contactCount; j++)
@@ -777,11 +797,29 @@ namespace DreamMachine.UnityBridge
                         _supportImpulse += normal;
                         if (_shelf != null && other == _shelf.GetInstanceID()) _shelfImpulse += normal;
                         if (_placement) _supportMoment += cp.position * normal;
+                        if (MeasureImpacts) CaptureImpact(cp.position, cp.normal, normal,
+                            other == _table.GetInstanceID() ? ImpactSurface.Floor : ImpactSurface.Shelf);
                     }
                     else _otherContacts++;
                 }
             }
             if (Profile) SensorCpuTicks += Stopwatch.GetTimestamp() - start;
+        }
+
+        void CaptureImpact(Vector3 point, Vector3 normal, float impulse, ImpactSurface surface)
+        {
+            _substepSupported = true;
+            if (_unsupportedSubsteps < 4 || impulse < .002f) return;
+            long start = Profile ? Stopwatch.GetTimestamp() : 0;
+            float speed = Mathf.Abs(Vector3.Dot(_impactVelocity, normal));
+            if (speed >= .025f)
+            {
+                var impact = new SurfaceImpact(Tick + 1, _impactSubstep,
+                    new System.Numerics.Vector3(point.x, point.y, point.z),
+                    new System.Numerics.Vector3(normal.x, normal.y, normal.z), impulse, speed, surface);
+                if (!MeasuredImpact.HasValue || impact.Strength > MeasuredImpact.Value.Strength) MeasuredImpact = impact;
+            }
+            if (Profile) ImpactCpuTicks += Stopwatch.GetTimestamp() - start;
         }
 
         void RecordPelvicContacts(ContactPair pair)

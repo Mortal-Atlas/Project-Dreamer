@@ -55,7 +55,8 @@ namespace DreamMachine.UnityBridge
             rect.offsetMin = rect.offsetMax = Vector2.zero;
             AddPracticeRow(area, .30f, .39f, ("Sphere practice", () => SetBallTab(false)), ("Ball / switch learner", OpenBallTab),
                 ("Articulated arm", () => { SetBallTab(true); BeginBallTransfer(HouseholdGripPolicy.Articulated); }),
-                ("Coordinated placement", () => { SetBallTab(true); BeginBallTransfer(HouseholdGripPolicy.CoordinatedPlacement); }));
+                ("Coordinated placement", () => { SetBallTab(true); BeginBallTransfer(HouseholdGripPolicy.CoordinatedPlacement); }),
+                ("Hear transfer", () => { SetBallTab(true); BeginBallTransfer(HouseholdGripPolicy.Fixed, hearing: true); }));
             _sphereActions = AddPracticeRow(area, .19f, .29f, ("Enter station", EnterPractice), ("Try grasp", BeginPracticeAttempt),
                 ("Return to Living", LeavePractice));
             _ballActions = AddPracticeRow(area, .19f, .29f, ("Transfer ball", () => BeginBallTransfer(HouseholdGripPolicy.Fixed)),

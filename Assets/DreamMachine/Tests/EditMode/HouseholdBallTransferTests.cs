@@ -146,6 +146,40 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void ImpactTriggersPersonalInvestigationAndRestoredAssociation()
+        {
+            var world = Create();
+            var home = world.Home;
+            Assert.That(home.StartBallTransfer(2, HouseholdGripPolicy.Fixed, listen: true), Is.True);
+            var goal = home.BallIntent.Value;
+            world.Tick();
+            var impact = new SurfaceImpact(world.TickCount, 2, new Vector3(goal.TargetX, goal.TargetTop, goal.TargetZ),
+                Vector3.UnitY, .025f, .4f, ImpactSurface.Shelf);
+            home.OfferLiveImpact(impact);
+            Assert.That(home.ResolveLiveImpact(2), Is.Null, "The goal waits for the native transfer to settle.");
+            var shelf = new HouseholdBallPose(goal.TargetX, HouseholdLife.BallRadius + goal.TargetTop, goal.TargetZ);
+            home.CompleteBallTransfer(shelf, true, 0, "physical-lift-hold-place-release", Trace);
+            var live = home.ResolveLiveImpact(2).Value;
+            Assert.That(live.Assigned, Is.False);
+            Assert.That(live.Outcome, Is.EqualTo(ImpactConfirmation.Seen));
+            Assert.That(home.ResolveLiveImpact(2), Is.Null);
+            var bytes = world.CaptureCheckpoint();
+            var restored = WorldSimulation.RestoreCheckpoint(bytes);
+            Assert.That(restored.Find("daughter").State.Library.GetOrNull(live.OutcomeId), Is.Null);
+            Assert.That(restored.Home.ReviewImpact(2, impact, ImpactExposure.Silent, ImpactMemory.Retained), Is.Null);
+            Assert.That(restored.Home.ReviewImpact(2, impact, ImpactExposure.AcousticBarrier, ImpactMemory.Retained), Is.Null);
+            CollectionAssert.AreEqual(bytes, restored.CaptureCheckpoint());
+            var masked = WorldSimulation.RestoreCheckpoint(bytes).Home.ReviewImpact(2, impact, ImpactExposure.Natural, ImpactMemory.Masked).Value;
+            var occluded = restored.Home.ReviewImpact(2, impact, ImpactExposure.OpaqueScreen, ImpactMemory.Retained).Value;
+            Assert.That(occluded.Outcome, Is.EqualTo(ImpactConfirmation.Unavailable));
+            var retained = restored.Home.ReviewImpact(2, impact, ImpactExposure.Natural, ImpactMemory.Retained).Value;
+            Assert.That(retained.RetrievedId, Is.EqualTo(live.OutcomeId));
+            Assert.That(retained.Expectation, Is.GreaterThan(masked.Expectation));
+            Assert.That(retained.Cue.Tick, Is.EqualTo(impact.Tick));
+            Assert.That(restored.Home.ReadBallPose(), Is.EqualTo(shelf));
+        }
+
+        [Test]
         public void SettledTransferCheckpointAlsoRetainsExistingSphereAcquisition()
         {
             var world = Create();

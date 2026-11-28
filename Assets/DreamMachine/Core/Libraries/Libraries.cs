@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DreamMachine.Body;
 using DreamMachine.Util;
 using DreamMachine.World;
 
@@ -29,6 +30,9 @@ namespace DreamMachine.Libraries
             if (seen) return shelf ? (.20f, .85f) : (.85f, .20f);
             return shelf ? (.50f, .20f) : (.20f, .50f);
         }
+
+        internal static float BallGivenImpact(bool? lastConfirmation) =>
+            lastConfirmation.HasValue ? lastConfirmation.Value ? .82f : .24f : .50f;
 
         public float PriorHarm(ObjectInstance obj)
         {
@@ -137,6 +141,13 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static SoundLookCandidate SoundDirection(System.Numerics.Vector2 body, float worldBearing, float association)
+        {
+            float angle = worldBearing * (MathF.PI / 180f);
+            var target = body + new System.Numerics.Vector2(MathF.Sin(angle), MathF.Cos(angle));
+            return new SoundLookCandidate(ImpactLookSite.Direction, target, association * .50f, .46f);
+        }
+
         internal static (BallLookCandidate Floor, BallLookCandidate Shelf) BallLookCandidates(
             float floorX, float shelfX, (float Floor, float Shelf) prior) =>
             (new BallLookCandidate(false, floorX, prior.Floor),
@@ -370,8 +381,8 @@ namespace DreamMachine.Libraries
         internal void RecordExperience(string id, string statement, string evidence, int timestamp,
             string source = "firsthand-supported-grip") => AddRecord(id, "Experience", statement, evidence, timestamp, source);
 
-        internal void RecordBallPrediction(string id, string statement, string evidence, int timestamp) =>
-            AddRecord(id, "Prediction", statement, evidence, timestamp, "h12-preaction-prediction");
+        internal void RecordBallPrediction(string id, string statement, string evidence, int timestamp,
+            string source = "h12-preaction-prediction") => AddRecord(id, "Prediction", statement, evidence, timestamp, source);
 
         void AddRecord(string id, string kind, string statement, string evidence, int timestamp, string source)
         {

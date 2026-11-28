@@ -169,7 +169,7 @@ namespace DreamMachine.Sim
             return seen;
         }
 
-        public bool StartBallTransfer(int actor, HouseholdGripPolicy policy)
+        public bool StartBallTransfer(int actor, HouseholdGripPolicy policy, bool listen = false)
         {
             if (actor < 2 || actor >= PersonCount || BallTransferRunning || _ballRecords.Count >= BallRecordLimit ||
                 _world.PhysicalPractice?.Active == true || Math.Abs(_items[BallItem].V) > .001f ||
@@ -199,7 +199,10 @@ namespace DreamMachine.Sim
             bool toShelf = Math.Abs(seen.X - shelfX) > BallShelfHalfWidth || ball.Y < BallRadius + BallShelfTop * .5f;
             _ballIntent = new BallTransferIntent(_world.TickCount, actor, seen.X, seen.Z, toShelf ? shelfX : benchX,
                 benchZ, toShelf ? BallShelfTop : 0f, policy, ball);
-            _world.RecordBallIntervention(PersonId(actor), _world.TickCount, "Start ball transfer with " + policy);
+            _listeningForImpact = listen;
+            _transferHearing = null;
+            _world.RecordBallIntervention(PersonId(actor), _world.TickCount, "Start ball transfer with " + policy +
+                (listen ? " and listen for support impacts" : ""));
             return true;
         }
 

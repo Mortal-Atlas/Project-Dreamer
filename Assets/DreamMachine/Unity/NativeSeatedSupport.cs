@@ -68,6 +68,7 @@ namespace DreamMachine.UnityBridge
         public Vector3 Pelvis => _pelvis.position;
         public NativeSeatedLegs Legs { get; }
         public Collider SeatCollider => _seatShape;
+        public Collider PelvisCollider => _pelvisShape;
         public Vector3 RestEye { get; }
         public Vector3 Eye => _head.position + _head.rotation * SkipOwnHead;
         public Quaternion EyeRotation => _head.rotation;

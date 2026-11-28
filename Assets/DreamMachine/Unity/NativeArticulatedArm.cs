@@ -125,6 +125,7 @@ namespace DreamMachine.UnityBridge
         { _distal[0] = palm; _distal[1] = pads[0]; _distal[2] = pads[1]; _distal[3] = digits[0]; _distal[4] = digits[1]; }
 
         public void SetLoadBodies(Rigidbody[] fingers) => Seated?.SetLoadBodies(_upper, Forearm, Palm, fingers);
+        public Collider ThoraxCollider => _torsoShape;
 
         public void SetObstacle(Collider obstacle)
         {

@@ -258,6 +258,8 @@ namespace DreamMachine.UnityBridge
         public (Vector3 Position, Quaternion Rotation, Vector3 Size) Part(int index) =>
             (_legs[index].position, _legs[index].rotation, _shapes[index].size);
 
+        public Collider SoleCollider(bool right) => _shapes[right ? 5 : 2];
+
         public void Record(Collider a, Collider b, Vector3 point, Vector3 impulse, Vector3 normal)
         {
             float normalForce = Mathf.Abs(Vector3.Dot(impulse, normal));

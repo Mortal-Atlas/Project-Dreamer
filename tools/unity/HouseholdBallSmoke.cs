@@ -1,9 +1,11 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
+using DreamMachine.Body;
 using DreamMachine.Sim;
 using DreamMachine.Social;
 using DreamMachine.UnityBridge;
@@ -38,22 +40,33 @@ internal static class HouseholdBallSmoke
     public static void H12Develop() => Start("h12-develop");
     public static void H12HeldOut() => Start("h12-compare");
     public static void H12Supplement() => Start("h12-restore");
+    public static void H13Develop() => Start("h13-native");
+    public static void H13HeldOut() => Start("h13-compare");
+    public static void H13Supplement() => Start("h13-muted");
 
     static string H12File(string name) => Path.Combine(Application.persistentDataPath, "phase-h12-" + name);
+    static string H13File(string name) => Path.Combine(Application.persistentDataPath, "phase-h13-" + name);
 
     static void Start(string mode)
     {
         if (Application.productName != "Dreamer Audit Isolated Smoke") throw new InvalidOperationException("Guarded scratch only.");
         bool h12 = mode.StartsWith("h12-", StringComparison.Ordinal);
-        if (h12)
+        bool h13 = mode.StartsWith("h13-", StringComparison.Ordinal);
+        if (h12 || h13)
         {
             string manifest = Environment.GetEnvironmentVariable("DREAMER_H8_SOURCE_MANIFEST");
-            VisualPlacementStudy.VerifySources(mode == "h12-develop" ? "development" : "heldout");
-            if (!string.IsNullOrEmpty(manifest)) File.Copy(manifest, H12File(mode + "-source.txt"), true);
+            VisualPlacementStudy.VerifySources(mode == "h12-develop" || mode == "h13-native" ? "development" : "heldout");
+            if (!string.IsNullOrEmpty(manifest))
+                File.Copy(manifest, h12 ? H12File(mode + "-source.txt") : H13File(mode + "-source.txt"), true);
         }
         if (mode == "h12-compare" || mode == "h12-restore")
         {
             byte[] bytes = File.ReadAllBytes(H12File(mode == "h12-compare" ? "relocated.checkpoint" : "corrected.checkpoint"));
+            WorldSimulation.PublishCheckpoint(WorldPath, bytes, candidate => WorldSimulation.LoadCheckpoint(candidate) != null);
+        }
+        else if (mode == "h13-compare")
+        {
+            byte[] bytes = File.ReadAllBytes(H13File("floor.checkpoint"));
             WorldSimulation.PublishCheckpoint(WorldPath, bytes, candidate => WorldSimulation.LoadCheckpoint(candidate) != null);
         }
         else if (mode.StartsWith("restart", StringComparison.Ordinal))
@@ -108,12 +121,15 @@ internal static class HouseholdBallSmoke
             Click("Physical development");
             Click("Ball / switch learner");
             string mode = SessionState.GetString(Key, "");
-            string prefix = mode.StartsWith("h12-", StringComparison.Ordinal) ? "phase-" + mode : "phase-h5-" + mode;
+            string prefix = mode.StartsWith("h12-", StringComparison.Ordinal) || mode.StartsWith("h13-", StringComparison.Ordinal)
+                ? "phase-" + mode : "phase-h5-" + mode;
             using var trace = File.CreateText(Path.Combine(Application.persistentDataPath, prefix + "-trace.csv"));
             trace.WriteLine("label,tick,phase,palm_x_m,palm_y_m,palm_z_m,ball_x_m,ball_y_m,ball_z_m,x_q,y_q,z_q,w_q,ball_speed_m_s,ball_angular_rad_s,left_n,right_n,support_n,clearance_m,peak_penetration_m,work_j,effort_ns,controlled_place,held_ticks,wrist_angle_deg,grip_cap_n,corrections");
             if (mode == "h12-develop") PrepareH12(app, world, trace);
             else if (mode == "h12-compare") CompareH12(app, world);
             else if (mode == "h12-restore") RestoreH12(app, world);
+            else if (mode == "h13-native" || mode == "h13-muted") LiveH13(app, world, trace, mode == "h13-muted");
+            else if (mode == "h13-compare") CompareH13(app, world);
             else if (mode.StartsWith("restart", StringComparison.Ordinal))
                 VerifyRestart(app, world, mode, trace);
             else if (mode == "run" || mode == "unobserved" || mode == "failure")
@@ -142,6 +158,144 @@ internal static class HouseholdBallSmoke
     }
 
     static string Archive(string phase) => Path.Combine(Application.persistentDataPath, "phase-h5-" + phase + ".checkpoint");
+
+    static void LiveH13(DreamMachineApp app, WorldSimulation world, TextWriter trace, bool muted)
+    {
+        bool previous = AudioListener.pause;
+        AudioListener.pause = muted;
+        try
+        {
+            using var table = File.CreateText(H13File(muted ? "muted.csv" : "native.csv"));
+            table.WriteLine("site,actor,finish_tick,impact_tick,substep,x,y,z,nx,ny,nz,impulse_ns,approach_ms,surface,strength,decay_s,heard,receiver,investigation,visual_result,expectation,prior,checkpoint_sha");
+            foreach (var site in new[] { "shelf", "floor" })
+            {
+                int actor = site == "shelf" ? 2 : 3;
+                if (actor == 3) Click("Ball / switch learner");
+                var moved = Transfer(app, world, "h13-" + site, false, trace, rendering: !muted, hearing: true);
+                if (!moved.Success) throw new InvalidOperationException("Native transfer did not complete for " + site);
+                var impact = Get<SurfaceImpact?>(app, "_lastBallImpact");
+                var result = Get<ImpactInvestigation?>(app, actor == 2 ? "_arthurImpactLook" : "_aliceImpactLook");
+                byte[] checkpoint = world.CaptureCheckpoint();
+                if (muted)
+                {
+                    if (!checkpoint.SequenceEqual(File.ReadAllBytes(H13File(site + ".checkpoint"))) ||
+                        !ImpactText(impact).Equals(File.ReadAllText(H13File(site + ".impact")), StringComparison.Ordinal))
+                        throw new InvalidOperationException("Camera/audio suppression changed the world or impact evidence.");
+                }
+                else
+                {
+                    world.SaveCheckpoint(H13File(site + ".checkpoint"));
+                    File.WriteAllText(H13File(site + ".impact"), ImpactText(impact));
+                    if (result.HasValue) Capture(app, "phase-h13-" + site + "-investigation");
+                }
+                string row = FormattableString.Invariant(
+                    $"{site},{actor},{world.TickCount},{ImpactText(impact)},{result.HasValue},{result?.Cue.Receiver},{result?.Site},{result?.Outcome},{result?.Expectation:F3},{result?.RetrievedId},{Digest(checkpoint)}");
+                table.WriteLine(row);
+                double us = Get<long>(app, "_auditoryCpuTicks") * 1000000d / Stopwatch.Frequency;
+                Debug.Log(FormattableString.Invariant($"H13_NATIVE {row} perception_cognition_us={us:F2}"));
+            }
+        }
+        finally { AudioListener.pause = previous; }
+    }
+
+    static string ImpactText(SurfaceImpact? impact)
+    {
+        if (!impact.HasValue) return ",,,,,,,,,,,,";
+        var i = impact.Value;
+        return FormattableString.Invariant($"{i.Tick},{i.Substep},{i.Point.X:R},{i.Point.Y:R},{i.Point.Z:R},{i.Normal.X:R},{i.Normal.Y:R},{i.Normal.Z:R},{i.Impulse:R},{i.ApproachSpeed:R},{i.Surface},{i.Strength:R},{i.DecaySeconds:R}");
+    }
+
+    static SurfaceImpact ReadImpact(string site)
+    {
+        string[] fields = File.ReadAllText(H13File(site + ".impact")).Split(',');
+        if (string.IsNullOrEmpty(fields[0])) throw new InvalidDataException("No measured support impact for " + site);
+        float F(int field) => float.Parse(fields[field], CultureInfo.InvariantCulture);
+        return new SurfaceImpact(int.Parse(fields[0]), int.Parse(fields[1]),
+            new System.Numerics.Vector3(F(2), F(3), F(4)), new System.Numerics.Vector3(F(5), F(6), F(7)),
+            F(8), F(9), Enum.Parse<ImpactSurface>(fields[10]));
+    }
+
+    static void CompareH13(DreamMachineApp app, WorldSimulation world)
+    {
+        byte[] floor = File.ReadAllBytes(H13File("floor.checkpoint"));
+        if (!world.CaptureCheckpoint().SequenceEqual(floor))
+            throw new InvalidOperationException("Fresh process did not restore hearing and world records.");
+        AssertPassive(app, world);
+        using var table = File.CreateText(H13File("comparison.csv"));
+        table.WriteLine("context,actor,exposure,memory,heard,local_deg,uncertainty_deg,level,selected,outcome,expectation,prior,stimulus_tick,decision_tick,checkpoint_sha,microseconds");
+        var conditions = new[] {
+            (ImpactExposure.Natural, ImpactMemory.Retained), (ImpactExposure.Silent, ImpactMemory.Retained),
+            (ImpactExposure.AcousticBarrier, ImpactMemory.Retained), (ImpactExposure.OpaqueScreen, ImpactMemory.Retained),
+            (ImpactExposure.Natural, ImpactMemory.Masked), (ImpactExposure.Natural, ImpactMemory.Unified) };
+        foreach (var site in new[] { "shelf", "floor" })
+        {
+            var source = ReadImpact(site);
+            byte[] checkpoint = File.ReadAllBytes(H13File(site + ".checkpoint"));
+            int actor = site == "shelf" ? 2 : 3;
+            foreach (var condition in conditions)
+            {
+                var trial = WorldSimulation.RestoreCheckpoint(checkpoint);
+                var startPose = trial.Home.ReadBallPose();
+                long start = Stopwatch.GetTimestamp();
+                var result = trial.Home.ReviewImpact(actor, source, condition.Item1, condition.Item2);
+                double us = (Stopwatch.GetTimestamp() - start) * 1000000d / Stopwatch.Frequency;
+                if (!trial.Home.ReadBallPose().Equals(startPose) || (result.HasValue && !result.Value.Assigned) ||
+                    (condition.Item1 == ImpactExposure.Silent && result.HasValue) ||
+                    (condition.Item1 == ImpactExposure.OpaqueScreen && result?.Outcome == ImpactConfirmation.Seen))
+                    throw new InvalidOperationException("Exposure changed authoritative state or invented confirmation.");
+                string row = FormattableString.Invariant(
+                    $"{site},{actor},{condition.Item1},{condition.Item2},{result.HasValue},{result?.Cue.Bearing:F2},{result?.Cue.Uncertainty:F2},{result?.Cue.Level:F6},{result?.Site},{result?.Outcome},{result?.Expectation:F3},{result?.RetrievedId},{source.Tick},{trial.TickCount},{Digest(checkpoint)},{us:F2}");
+                table.WriteLine(row);
+                Debug.Log("H13_COMPARE " + row);
+            }
+        }
+        var stale = ReadImpact("shelf");
+        var staleTrial = WorldSimulation.RestoreCheckpoint(floor);
+        long staleStart = Stopwatch.GetTimestamp();
+        var wrongCue = staleTrial.Home.ReviewImpact(2, stale, ImpactExposure.Natural, ImpactMemory.Retained);
+        double staleUs = (Stopwatch.GetTimestamp() - staleStart) * 1000000d / Stopwatch.Frequency;
+        table.WriteLine(FormattableString.Invariant(
+            $"stale-shelf-replay,2,Natural,Retained,{wrongCue.HasValue},{wrongCue?.Cue.Bearing:F2},{wrongCue?.Cue.Uncertainty:F2},{wrongCue?.Cue.Level:F6},{wrongCue?.Site},{wrongCue?.Outcome},{wrongCue?.Expectation:F3},{wrongCue?.RetrievedId},{stale.Tick},{staleTrial.TickCount},{Digest(floor)},{staleUs:F2}"));
+        if (!world.CaptureCheckpoint().SequenceEqual(floor))
+            throw new InvalidOperationException("Matched acoustic controls changed the original world.");
+        ProbeH13Touch();
+    }
+
+    static void ProbeH13Touch()
+    {
+        using var table = File.CreateText(H13File("tactile.csv"));
+        table.WriteLine("learner,tick,receptor,segment,local_x,local_y,local_z,normal_n,tangent_n,contact_s,window_s,slip_ms");
+        var goal = new Vector3(-.266f, .05f, .006f);
+        using var lab = new NativeHandLab(303, HouseholdLife.BallMass, HouseholdLife.BallRadius, HouseholdLife.BallFriction, 3.2f,
+            placement: true, household: new HouseholdHandSetup(new Vector3(-.56f, 0f, 1.88f),
+                new Vector3(0f, .125f, 0f), Quaternion.identity, goal, goal, 0f),
+            articulated: new ArmBenchSetup(true, developmentDays: 3f), coordinated: true,
+            visual: new VisualBenchSetup(VisualFeedback.Fused),
+            seated: new SeatedBenchSetup(SeatedSupportMode.Reactive, pelvic: new PelvisBenchSetup(PelvicSupportMode.Reactive)));
+        lab.EnableAnatomicalTouch();
+        var patches = (TouchReceptor[])Enum.GetValues(typeof(TouchReceptor));
+        var seen = new bool[patches.Length];
+        int count = 0;
+        long start = Stopwatch.GetTimestamp();
+        for (int i = 0; i < 135; i++)
+        {
+            lab.Step();
+            foreach (var patch in patches)
+            {
+                if (seen[(int)patch]) continue;
+                var sample = lab.ReadAnatomicalTouch("son", lab.Tick, patch);
+                if (!sample.HasValue || sample.Value.ContactSeconds <= 0f) continue;
+                var t = sample.Value;
+                seen[(int)patch] = true;
+                table.WriteLine(FormattableString.Invariant(
+                    $"{t.Individual},{t.Tick},{t.Receptor},{t.Segment},{t.LocalPoint.X:F6},{t.LocalPoint.Y:F6},{t.LocalPoint.Z:F6},{t.NormalForce:F5},{t.TangentialForce:F5},{t.ContactSeconds:F3},{t.WindowSeconds:F3},{t.SlipSpeed:F6}"));
+                count++;
+            }
+        }
+        if (!seen[(int)TouchReceptor.LeftSole] || !seen[(int)TouchReceptor.RightSole] || !seen[(int)TouchReceptor.PelvisSurface])
+            throw new InvalidOperationException("Tactile probe did not see bilateral soles and pelvis.");
+        Debug.Log(FormattableString.Invariant($"H13_TOUCH {count}/{patches.Length} active regions; instrumented_us_per_tick={(Stopwatch.GetTimestamp() - start) * 1000000d / Stopwatch.Frequency / lab.Tick:F2}"));
+    }
 
     static void PrepareH12(DreamMachineApp app, WorldSimulation world, TextWriter trace)
     {
@@ -347,10 +501,10 @@ internal static class HouseholdBallSmoke
     }
 
     static BallTransferRecord Transfer(DreamMachineApp app, WorldSimulation world, string label, bool light, TextWriter trace,
-        bool rendering = true, bool capture = false, bool feedback = false)
+        bool rendering = true, bool capture = false, bool feedback = false, bool hearing = false)
     {
         int start = world.TickCount;
-        Click(feedback ? "Grip feedback" : light ? "Light grip" : "Transfer ball");
+        Click(hearing ? "Hear transfer" : feedback ? "Grip feedback" : light ? "Light grip" : "Transfer ball");
         var hand = Get<NativeHandLab>(app, "_practiceHand");
         if (!world.Home.BallTransferRunning || hand == null || !hand.FreeObject) throw new InvalidOperationException("Live ball binding missing: " + label);
         if (world.Home.BallIntent.Value.Actor != Get<int>(app, "_ballActor")) throw new InvalidOperationException("Mismatched physical actor.");
@@ -386,6 +540,8 @@ internal static class HouseholdBallSmoke
         double scale = 1000d / Stopwatch.Frequency / hand.Tick;
         long bytes = new FileInfo(Path.Combine(Application.persistentDataPath, "motor-trajectories", record.Tape + ".h5")).Length;
         Debug.Log(FormattableString.Invariant($"H5_TIMING {label} physics_ms={hand.PhysicsCpuTicks * scale:F3} sensors_ms={hand.SensorCpuTicks * scale:F3} drive_ms={hand.CommandCpuTicks * scale:F3} tape_bytes={bytes}"));
+        if (hearing)
+            Debug.Log(FormattableString.Invariant($"H13_CONTACT_COST {label} qualifying_us={hand.ImpactCpuTicks * 1000000d / Stopwatch.Frequency:F2}"));
         return record;
     }
 
