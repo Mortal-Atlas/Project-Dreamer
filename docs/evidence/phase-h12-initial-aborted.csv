@@ -1,0 +1,4 @@
+context,condition,start_hash,tick,site,floor_p,shelf_p,seen,brier,source,prediction,outcome,x_m,y_m,z_m,microseconds
+shelf,Retained,ee2284c70c4a336e992dd4da4b57101d2e77649c1ffc9796edf0635c232acc81,101,Shelf,0.20,0.85,True,0.0225,space:h12:look:2,space:h12:prediction:3,space:h12:look:3,-0.86810,0.17500,1.88590,2951.10
+shelf,Masked,ee2284c70c4a336e992dd4da4b57101d2e77649c1ffc9796edf0635c232acc81,101,Floor,0.50,0.50,False,0.2500,,space:h12:prediction:3,space:h12:look:3,-0.86810,0.17500,1.88590,21.40
+shelf,Unified,ee2284c70c4a336e992dd4da4b57101d2e77649c1ffc9796edf0635c232acc81,101,Shelf,0.20,0.85,True,0.0225,space:h12:look:2,space:h12:prediction:3,space:h12:look:3,-0.86810,0.17500,1.88590,18.60

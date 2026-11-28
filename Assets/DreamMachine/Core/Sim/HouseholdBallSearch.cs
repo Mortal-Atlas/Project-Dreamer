@@ -29,6 +29,7 @@ namespace DreamMachine.Sim
     {
         const int BallLookLimit = 128;
         const float BallLookRadius = .115f;
+        const float BallLookCenterRange = BallSightRange - BallLookRadius;
         const string BallLookObservation = "firsthand-h12-visual";
         static string BallLookOutcomeId(int n) => "space:h12:look:" + n;
 
@@ -42,7 +43,7 @@ namespace DreamMachine.Sim
             var person = _people[actor];
             float shelf = BallBenchX + BallShelfOffset;
             bool CanInspect(float x) =>
-                Distance2(person.X, person.Z, x, BallBenchZ) <= 1.5f * 1.5f &&
+                Distance2(person.X, person.Z, x, BallBenchZ) <= BallLookCenterRange * BallLookCenterRange &&
                 YardClearance.HouseMotionFraction(person.X, person.Z, x - person.X, BallBenchZ - person.Z, 0f) >= .99f;
             if (!CanInspect(BallBenchX) || !CanInspect(shelf)) return null;
 

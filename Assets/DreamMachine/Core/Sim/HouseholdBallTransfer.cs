@@ -99,6 +99,7 @@ namespace DreamMachine.Sim
         public const float BallRadius = .125f, BallMass = .080f, BallFriction = .75f;
         public const float BallShelfOffset = -.270f, BallShelfTop = .050f;
         public const float BallShelfHalfWidth = .115f, BallShelfHalfDepth = .170f;
+        const float BallSightRange = 1.65f;
         const int BallRecordLimit = 256;
         readonly List<BallTransferRecord> _ballRecords = new List<BallTransferRecord>();
         readonly BallLocationBelief[] _ballBeliefs =
@@ -125,7 +126,7 @@ namespace DreamMachine.Sim
         // Authoritative geometry is used only by the sensor. Its caller receives a local sighting or a miss.
         bool BallInSight(Person person, HouseholdBallPose ball, float lookX, float lookZ, float window) =>
             Distance2(ball.X, ball.Z, lookX, lookZ) <= window * window &&
-            Distance2(person.X, person.Z, ball.X, ball.Z) <= 1.65f * 1.65f &&
+            Distance2(person.X, person.Z, ball.X, ball.Z) <= BallSightRange * BallSightRange &&
             YardClearance.HouseMotionFraction(person.X, person.Z, ball.X - person.X, ball.Z - person.Z, 0f) >= .99f;
 
         bool RecordBallLook(int actor, float x, float z, float window)
