@@ -240,6 +240,9 @@ internal static class HouseholdBallSmoke
         AssertPassive(app, world);
         Camera.main.enabled = false;
         Click("Physical development");
+        Call(app, "Update");
+        if (!world.CaptureCheckpoint().SequenceEqual(checkpoint))
+            throw new InvalidOperationException("The paused camera-off frame changed the restored world.");
         var result = world.Home.ChooseBallLook(2) ?? throw new InvalidOperationException("Restored inspection unavailable.");
         if (!result.Seen || result.Site != BallLookSite.Floor || result.RetrievedId != "space:h12:look:4" ||
             !world.Home.ReadBallPose().Equals(pose))

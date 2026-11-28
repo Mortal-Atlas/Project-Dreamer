@@ -278,9 +278,11 @@ namespace DreamMachine.UnityBridge
                 _sun.intensity = _night ? 0.12f : 1.05f;
                 _sun.color = _night ? new Color(0.55f, 0.65f, 0.95f) : new Color(1f, 0.96f, 0.88f);
             }
-            Camera.main.backgroundColor = _night
-                ? new Color(0.04f, 0.06f, 0.12f)
-                : new Color(0.62f, 0.78f, 0.90f);
+            var camera = Camera.main;
+            if (camera != null)
+                camera.backgroundColor = _night
+                    ? new Color(0.04f, 0.06f, 0.12f)
+                    : new Color(0.62f, 0.78f, 0.90f);
         }
 
         void StepActors(float dt)
