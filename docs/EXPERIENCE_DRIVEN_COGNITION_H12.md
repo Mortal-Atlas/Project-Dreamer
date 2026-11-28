@@ -18,6 +18,28 @@ Score first-look selection, actual sighting, selected-probability Brier error, n
 
 Reproduce in a guarded Unity 6000.3.19f1 project named `Dreamer Audit Isolated Smoke`. Run `tools/unity/Run-VisualPlacementAudit.ps1 -Study BallChoice` with the scratch project and separate log per phase. Run `Development` to make the native setup, `HeldOut` for matched scoring, then `Supplement` for the corrected-state fresh restore. The launcher verifies the loaded inputs and requires the scored code to be committed.
 
+## Native results and causal comparison
+
+Arthur actually placed the Ball at (−0.868, 0.175, 1.886) m in 100 ticks. Alice later relocated it to (−0.523, 0.125, 1.885) m in 103 ticks. Both existing supported native controllers completed their lift, hold, place and release gates. The learner's H12 choice controlled where to look. The physical transfer objective and actuation stayed researcher-assigned. [Audited native preparation](evidence/phase-h12-development-source.txt)
+
+| Research context | Retained | Masked | Unified |
+| --- | --- | --- | --- |
+| Ball still on shelf, tick 101 | Shelf hit, 0.85 | Floor miss, 0.50 | Shelf hit, 0.85 |
+| Ball relocated unseen, tick 204 | Shelf miss, 0.85 | Floor hit, 0.50 | Shelf miss, 0.85 |
+| Mean first-look Brier error across the two contexts | 0.3725 | 0.2500 | 0.3725 |
+
+Paired arms started from the exact same bytes within each context. Retrieval changed the chosen site in both cases. It helped while the world matched the last experience and hurt on relocation. All conditions scored 1/2 on first look. The unified baseline matched retained on selection and error. Masked had lower error in this two-case aggregate. The data show a causal contribution from prior experience, and no advantage from splitting the same information into library modules in this task.
+
+The live prediction at tick 204 chose the shelf with a probability of 0.85. The missed sighting produced a −0.85 prediction error. The next look, one tick later, used that specific miss, predicted floor at 0.50 and saw the Ball. The ledger preserved the earlier shelf sighting, its contradiction and corrective outcome separately. Fresh restart restored the 31,162-byte checkpoint, both birth seeds, the native Ball pose, linked records and separate learner histories. With the camera and tray disabled, Arthur retrieved the corrected outcome and selected the floor at 0.85, again seeing the Ball. The 128-look cap per learner bounds additional H12 predictions, outcomes, sightings and interventions. [Matched decisions](evidence/phase-h12-decisions.csv) · [Pre-action predictions and resulting records](evidence/phase-h12-live-records.txt) · [Restore evidence](evidence/phase-h12-restore.txt) · [Matched source audit](evidence/phase-h12-comparison-source.txt)
+
+With the scene running in Unity, open **Physical development → Ball / switch learner → Choose look**. The tray reports the selected site, predicted probability and measured hit or miss. The 1280 × 720 native capture displayed the corrected floor observation and the settled Ball. It remains local because the scene includes private avatars.
+
+## Verification and performance
+
+Release .NET passed 139/139 and Unity 6000.3.19f1 Edit Mode passed 140/140. The amended protocol at `0164d8a5b93499b1a453602d55fdd53f70d21525` ran both native placements and the six scored look decisions in the expected paired checkpoints. The first corrected restore found the floor but also exposed a presentation frame that read `Camera.main.backgroundColor` when the camera was disabled. Commit `402fcc9748bf5e9485d2ca96294a434306c5ad38` guards that write and adds a direct paused camera-off frame check before the restored look. The final fresh-process rerun preserved the world bytes through that frame, saw the Ball, and completed with no camera null reference. [Camera-off source audit](evidence/phase-h12-restore-source.txt)
+
+Five warmed decisions in the comparison process took 19.5–48.7 μs each including record append. The first cold call took about 3 ms including initialization. This is a small single-process measurement. H12 adds no per-tick search and leaves the checkpoint schema unchanged. Eight alternating Release kernel pairs per population measured median H11/H12 rates of 38,576/38,183 ticks/s for four-person Living and 23,553/23,552 ticks/s for the 12-person cast. The ranges overlapped. Both four-person variants allocated 390,120 bytes during 2,000 timed ticks and wrote 27,575-byte checkpoints with the task inactive. The kernel test excludes the native station. [Paired rates](evidence/phase-h12-kernel-paired.csv)
+
 ## Remaining implementation
 
 | Track | Open work | Next dependency |

@@ -1,5 +1,9 @@
 # Implementation progress
 
+## Phase H12 · corrective investigation of the physical Ball · November 28, 2026
+
+The Ball tray now supports a learner-selected floor or shelf look. It stores the two predictions before sampling and links separate physical evidence to the next decision. Retained, masked and unified conditions each found the Ball in one of two native contexts. Retained experience changed the selected site but did not improve the aggregate result. Arthur's unseen relocation caused a miss, and that miss redirected his next look one tick later. The auditory, whole-body coordination, tactile and unified-retargeting work remains open with explicit dependencies. [H12 report and continuation](EXPERIENCE_DRIVEN_COGNITION_H12.md)
+
 ## Phase H11 · Minimum Viable Squire and controlled unloading · November 28, 2026
 
 The 46-workstream audit now links runtime owners and measured evidence to each milestone. The 20-item Minimum Viable Squire register identifies the split rigs, missing live acoustic observations, and missing links between physical behavior and the three libraries. The unladen cohort completed 0/24 qualified forward attempts. Two reactive trials unloaded for the full plateau and failed controlled return. In the backward reproduction, leg geometry reversed the response produced by torso lean alone. Arthur's restored 0.74 N grip completed the familiar supported task and the same-checkpoint 0.18 N mask failed. Next is a single evidence-driven Ball decision with genuine candidate selection, in parallel with isolating leg extension and span in the posture controller. [H11 evidence](FOUNDATIONAL_INTEGRATION_H11.md) · [Dependency register](MINIMUM_VIABLE_SQUIRE.md)

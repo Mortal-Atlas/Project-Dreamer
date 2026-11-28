@@ -1,0 +1,7 @@
+context,condition,start_hash,tick,site,floor_p,shelf_p,seen,brier,source,prediction,outcome,x_m,y_m,z_m,microseconds
+shelf,Retained,ee2284c70c4a336e992dd4da4b57101d2e77649c1ffc9796edf0635c232acc81,101,Shelf,0.20,0.85,True,0.0225,space:h12:look:2,space:h12:prediction:3,space:h12:look:3,-0.86810,0.17500,1.88590,2998.00
+shelf,Masked,ee2284c70c4a336e992dd4da4b57101d2e77649c1ffc9796edf0635c232acc81,101,Floor,0.50,0.50,False,0.2500,,space:h12:prediction:3,space:h12:look:3,-0.86810,0.17500,1.88590,19.60
+shelf,Unified,ee2284c70c4a336e992dd4da4b57101d2e77649c1ffc9796edf0635c232acc81,101,Shelf,0.20,0.85,True,0.0225,space:h12:look:2,space:h12:prediction:3,space:h12:look:3,-0.86810,0.17500,1.88590,21.60
+relocated,Retained,a9e5e90237c4b9b53b287a2bf8e63c6a171940b8815648d738340d460f87c20b,204,Shelf,0.20,0.85,False,0.7225,space:h12:look:2,space:h12:prediction:3,space:h12:look:3,-0.52312,0.12500,1.88498,48.70
+relocated,Masked,a9e5e90237c4b9b53b287a2bf8e63c6a171940b8815648d738340d460f87c20b,204,Floor,0.50,0.50,True,0.2500,,space:h12:prediction:3,space:h12:look:3,-0.52312,0.12500,1.88498,21.70
+relocated,Unified,a9e5e90237c4b9b53b287a2bf8e63c6a171940b8815648d738340d460f87c20b,204,Shelf,0.20,0.85,False,0.7225,space:h12:look:2,space:h12:prediction:3,space:h12:look:3,-0.52312,0.12500,1.88498,19.50

@@ -1,5 +1,9 @@
 # Isolated Unity observer experiment
 
+## H12 two-choice Ball inspection
+
+Run [the audited launcher](Run-VisualPlacementAudit.ps1) with **-Study BallChoice**. Use **Development** for two real placements and native preparation, **HeldOut** for the matched retained, masked and unified look policies, and **Supplement** for the corrected-state fresh restore. The existing **Choose look** button supplies the observation path. [H12 protocol and results](../../docs/EXPERIENCE_DRIVEN_COGNITION_H12.md)
+
 ## H11 minimum supported integration
 
 Run the guarded audit with **-Study Unloading** and **-Phase Development** or **-Phase HeldOut**. The committed cohort specifies the movement timeline and force, slip, guard, stability and return gates. Use **HouseholdPracticeSmoke.TrainH11** followed by **HouseholdPracticeSmoke.CompareH11** in separate DX12 processes for the matched supported grip comparison. The harness saves a scratch-only archive, verifies the restored learner's slip memory and tests retained, masked and engineered grip commands without appending the counterfactuals to their history. [H11 reproduction and evidence](../../docs/FOUNDATIONAL_INTEGRATION_H11.md)
@@ -24,7 +28,7 @@ Run **HouseholdArmSmoke.Run**, **HouseholdArmSmoke.ObserverClosed**, **Household
 
 ## H5 household ball verification
 
-Copy **HouseholdBallSmoke.cs** to **Assets/Editor** in the product named **Dreamer Audit Isolated Smoke**. The harness verifies the product name and writes that scratch product’s primary world checkpoint. Preserve the scratch checkpoint before reusing it for other studies. The harness creates a **world.checkpoint.before-h5** backup on the first H5 run when a prior primary exists.
+Copy **HouseholdBallSmoke.cs** and **VisualPlacementStudy.cs** to **Assets/Editor** in the product named **Dreamer Audit Isolated Smoke**. The harness verifies the product name and writes that scratch product’s primary world checkpoint. Preserve the scratch checkpoint before reusing it for other studies. The harness creates a **world.checkpoint.before-h5** backup on the first H5 run when a prior primary exists.
 
 Use separate Unity 6000.3.19f1 DX12 processes with **-executeMethod** and the following entry points in order.
 

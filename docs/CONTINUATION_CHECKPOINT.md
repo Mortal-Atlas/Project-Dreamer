@@ -2,6 +2,14 @@
 
 Updated November 28, 2026.
 
+## Phase H12 experience-driven Ball investigation
+
+- Branch `feature/embodiment-contact-lab`, [draft PR #8](https://github.com/Mortal-Atlas/Project-Dreamer/pull/8) targeting protected `main`. H11 baseline `353d120654052cdfa10ea32cd5187f909a53b200`. The H12 protocol was amended at `0164d8a5b93499b1a453602d55fdd53f70d21525` to keep both selected windows within the existing sensor range. Keep the original truncated native evidence separately. [Protocol and evidence](EXPERIENCE_DRIVEN_COGNITION_H12.md)
+- **Choose look** in Physical Development's Ball tray selects one of two visible investigation sites inside a researcher-assigned objective. Library I applies a scoped last-look rule, Library II instantiates two candidates, and Library III stores pre-action expectation and actual hit or miss as separate records. Native Ball placement, earlier mode controls, and existing world save format carry forward. [H12 code and experiment](EXPERIENCE_DRIVEN_COGNITION_H12.md)
+- Native Arthur placed the Ball on the shelf and Alice moved it to the floor. Matched retained and unified selected the shelf in both contexts and the mask selected the floor. Each scored 1/2 on first look. The live contradiction at tick 204 caused Arthur to switch to the floor at tick 205. Keep both the old and corrected records in the settled checkpoint. [Measured outcomes](EXPERIENCE_DRIVEN_COGNITION_H12.md#native-results-and-causal-comparison)
+- Release .NET passed 139/139 and Unity Edit Mode passed 140/140. The corrected-state fresh process restored 31,162 bytes and reproduced the expected floor sighting while camera and tray were closed. Keep the first camera-off fault documented and the guarded frame check in the harness. [Verification and cost](EXPERIENCE_DRIVEN_COGNITION_H12.md#verification-and-performance)
+- Next, emit one measured Ball–surface impulse as a fixed-tick sound observation with directional uncertainty and no source ID. Compare auditory-cue, silent and blocked conditions in the two-choice task. Then widen the task to unfamiliar geometry and both learners. In parallel, isolate leg extension versus sagittal span before another guarded unloading qualification. Keep live hearing, tactile calibration, native skin mapping, active-contact restore and independent goal formation open. [Deferred deliverables and dependencies](EXPERIENCE_DRIVEN_COGNITION_H12.md#remaining-implementation)
+
 ## Phase H11 foundational integration
 
 - Branch `feature/embodiment-contact-lab`, [draft PR #8](https://github.com/Mortal-Atlas/Project-Dreamer/pull/8) targeting protected `main`. H10 baseline `1499759c464af9ddeca6ad3ff3a2e67b745e9f41`. Initial protocol `ded7d147aa91db5d9e05656b5e1c021d545b98c0` found Ball contact across all 48 trials. Retain that cohort. The amended unladen protocol is frozen at `673ed1c0e4dfce9977ce778b7354e6275361a7d8`. [H11 report](FOUNDATIONAL_INTEGRATION_H11.md)

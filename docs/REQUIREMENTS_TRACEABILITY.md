@@ -528,6 +528,16 @@ The clock checkpoint extends K evidence for §§5–7, 116, 124, 133 and 169. Pa
 | H11 §§14–17 · causal learning, libraries and individual continuity | [Matched native retention, cap masking and fresh restore](FOUNDATIONAL_INTEGRATION_H11.md#causal-developmental-slice) | Verified for a familiar supported grasp | Library I generalized physical knowledge, Library II candidate actions, independent goal selection and evidence-linked transfer remain open. |
 | H11 §§19–21 · runtime independence and regression | [Run protocol, verification and measurements](FOUNDATIONAL_INTEGRATION_H11.md) | See measured scope | Maintain package independence, owner MCP, fixed-tick schedule, observer parity and protected-branch synchronization. |
 
+## Phase H12 experience-driven cognition
+
+| Requirement | Implementation and evidence | Status | Open work |
+| --- | --- | --- | --- |
+| H12 §§4–12, 23–24 | [Two-choice Ball model and ledger](../Assets/DreamMachine/Core/Sim/HouseholdBallSearch.cs) · [Preregistered physical relocation and matched checks](EXPERIENCE_DRIVEN_COGNITION_H12.md) | Bounded household task | Independently generated goals, unfamiliar layouts, and acquired knowledge across tasks. |
+| H12 §§13–15 | [H11 native unloading reference and leg diagnosis](FOUNDATIONAL_INTEGRATION_H11.md#backward-transfer-diagnosis) | Deferred | Independently vary sagittal span and vertical extension before new held-out unloading. |
+| H12 §§16–19 | [Contact inputs and sensory dependency](MINIMUM_VIABLE_SQUIRE.md#observations-and-authority) | Deferred | Emit native Ball impacts, map per-learner observations, introduce sided contact IDs and test multisensory behavior. |
+| H12 §§20–22 | [Physical and visual skeleton audit](MINIMUM_VIABLE_SQUIRE.md#shared-body-and-skinned-alignment-findings) | Deferred | Authoritative joint frames and live skinned pose validation, reusable muscle/actuator coordination. |
+| H12 §§1–3, 25–30 | [H12 verification, outstanding work and reproduction](EXPERIENCE_DRIVEN_COGNITION_H12.md) | Scoped to the cognitive slice | Preserve other workstreams and existing scientific results. |
+
 ## Physical development and motor vocabulary addendum
 
 The [nervous-system audit](PHYSICAL_NERVOUS_SYSTEM_SPECIFICATION.md#existing-system-audit) identifies existing fixture evidence and integration gaps. The [acceptance plan](PHYSICAL_NERVOUS_SYSTEM_SPECIFICATION.md#experimental-acceptance) records matched tests and scope for the related master requirements §§5–6, 12–21, 46–49, 56–57, 62–64, 92, 128–132, 137, 156–158, 170, 172 and 175.
