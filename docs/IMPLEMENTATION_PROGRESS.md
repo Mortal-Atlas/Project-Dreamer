@@ -1,5 +1,9 @@
 # Implementation progress
 
+## Phase H10 · coupled seated pelvis and bilateral force measurement · November 28, 2026
+
+The Physical Development tray now offers anchored, passive, reactive and anticipatory pelvis modes in the existing household Ball station. Both legs and the torso push against the same native pelvis. The directional study measured 16.06 percentage points more support at the feet and 19.92 N less seat force under anticipatory forward demand than under neutral. Backward response and guard-dependent manipulation still limit stability. H9 completed 7/11 matched placements and H10 anticipatory completed 4/11. Arthur's failed Reactive run and Alice's successful Reactive run survived fresh restarts. Camera-off observation produced identical evidence and checkpoint bytes. Next is an unladen partial seat-unloading gate with planted feet and zero guard impulse. [H10 results, measurements and reproduction](DYNAMIC_PELVIS_H10.md)
+
 C.1.4 and H1 verify active prelift recovery, an anatomical pair registry, pose diagnostics, a native supported grasp, and small scalar acquisition with parameter retention. The Motor attempts tray replays actual laboratory successes and failures. H2 demonstrates Arthur's learner-bound household practice and settled restart. H3 compared fixed, scalar and contact-gated policies on 10 held-out objects. The fixed policy completed 6, scalar 4 and contact feedback 3. Online feedback remained experimental. [H3 evidence](PHYSICAL_HAND_H3.md) [H2 results](PHYSICAL_DEVELOPMENT_H2.md) [H1 report](PHYSICAL_HAND_H1.md) [Body audit](BODY_INTEGRITY_AUDIT.md)
 
 ## Phase H9 · dynamic seated torso and moving perception · November 28, 2026

@@ -1,6 +1,6 @@
 # Master workstream traceability
 
-This register reconciles the November 27, 2026 *Project Dreamer — Master Development Specification* M01–M46 with implementation through H9. The older v348 and original Phase II requirements remain in the specification archive. Their engineering numbers and the conversation crosswalk have separate meanings. The [existing requirement register](REQUIREMENTS_TRACEABILITY.md) retains detailed tests and older numbering. Status here describes the whole workstream. An isolated or integrated result applies only to the named capability.
+This register reconciles the November 27, 2026 *Project Dreamer — Master Development Specification* M01–M46 with implementation through H10. The older v348 and original Phase II requirements remain in the specification archive. Their engineering numbers and the conversation crosswalk have separate meanings. The [existing requirement register](REQUIREMENTS_TRACEABILITY.md) retains detailed tests and older numbering. Status here describes the whole workstream. An isolated or integrated result applies only to the named capability.
 
 ## Foundation, embodiment and learning
 

@@ -29,6 +29,8 @@ Choose **Visual coordination** in the same tray to see H8's timestamped hand and
 
 The **H9** row compares rigid torso, passive compliance, reactive stabilization and anticipatory support. The head follows the physical neck, and the tray shows seat and lumbar support separately. [Phase H9 workflow and measured results](docs/DYNAMIC_SEATED_SUPPORT_H9.md)
 
+Choose **H10 options** in the Ball tray to compare anchored and movable pelvis support. The tray shows the physical legs, seat and bilateral sole forces, body center of mass and guard load. [Phase H10 workflow and measured results](docs/DYNAMIC_PELVIS_H10.md)
+
 The rest of this file is the research notes for the kernel, the experiment, and the limits of the prototype.
 
 A research prototype of a small cognitive architecture. Six baby agents live in one yard with six mentor characters. The babies try to learn two things at once:

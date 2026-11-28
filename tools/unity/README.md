@@ -1,5 +1,9 @@
 # Isolated Unity observer experiment
 
+## H10 seated pelvis and bilateral support
+
+Run [the audited launcher](Run-VisualPlacementAudit.ps1) with **-Study Pelvis** and the guarded scratch product. **-Phase Development** validates fitted body geometry and **-Phase HeldOut** consumes the locked controller and records manipulation and directional support separately. Run **HouseholdArmSmoke.H10Run**, **H10ObserverClosed**, **H10Alice**, **H10Restart** and **H10RestartAlice** in separate processes to verify learner history, pose and passive replay. **H10Anchored**, **H10Passive** and **H10Anticipatory** expose the other controls. [H10 protocol](../../docs/DYNAMIC_PELVIS_H10.md)
+
 ## H9 dynamic seated posture
 
 Use [the audited launcher](Run-VisualPlacementAudit.ps1) with **-Study Seated** and the guarded scratch project. Run **-Phase Development**, then **-Phase HeldOut** after freezing the source. **HouseholdArmSmoke.H9Run**, **H9ObserverClosed**, **H9Alice**, **H9Restart**, **H9Return**, **H9RestartReturn**, **H9Rigid** and **H9Passive** exercise the rendered household and archives in separate processes. [H9 protocol](../../docs/DYNAMIC_SEATED_SUPPORT_H9.md)
