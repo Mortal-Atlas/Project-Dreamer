@@ -181,6 +181,10 @@ namespace DreamMachine.UnityBridge
         public bool Seated => _arm?.Seated != null;
         public PostureReading ReadPosture() => Seated ? _arm.Seated.Read(_arm.Shoulder) : default;
         public long PostureCpuTicks { get; private set; }
+        public bool Pelvic => _arm?.Seated?.Legs != null;
+        public PelvisReading ReadPelvis() => Pelvic ? _arm.Seated.Legs.Reading : default;
+        public (Vector3 Position, Quaternion Rotation, Vector3 Size) ReadLegPart(int index) => _arm.Seated.Legs.Part(index);
+        public long LowerCpuTicks { get; private set; }
         public Vector3 ArmTorsoContactSeconds => _arm == null ? Vector3.zero :
             new Vector3(_arm.UpperTorsoSeconds, _arm.ForearmTorsoSeconds, _arm.HandTorsoSeconds);
         public (Vector3 Position, Quaternion Rotation, Vector3 Size) ReadArmPart(int index) => _arm.ReadPart(index);
@@ -256,11 +260,12 @@ namespace DreamMachine.UnityBridge
                     Vector3.zero, _surfaceMaterial ?? _objectMaterial);
             }
             else _table = Box(New("Table", new Vector3(0, -.025f, .025f)), new Vector3(.40f, .05f, .50f), Vector3.zero, _objectMaterial);
-            _armRest = new Vector3(.106f, _pickupY + .035f, -.408f);
+            _armRest = seated?.Pelvic.HasValue == true
+                ? new Vector3(.186f, _pickupY + .161f, -.349f) : new Vector3(.106f, _pickupY + .035f, -.408f);
             var startPalm = articulated.HasValue ? _armRest : new Vector3(0, _pickupY, StartZ * _scale);
             if (articulated.HasValue)
             {
-                _arm = new NativeArticulatedArm(articulated.Value, seed, startPalm, Body, _padMaterial, seated: seated);
+                _arm = new NativeArticulatedArm(articulated.Value, seed, startPalm, Body, _padMaterial, seated: seated, floor: _table);
                 _palm = _carriage = _arm.Palm;
                 if (articulated.Value.Obstruction)
                     _arm.SetObstacle(Box(New("Reach probe obstruction", new Vector3(.085f, .302f, -.262f)),
@@ -319,6 +324,8 @@ namespace DreamMachine.UnityBridge
             }
             _palm.ResetInertiaTensor();
             _arm?.SetDistal(_palmCollider, _pads, _shafts);
+            _arm?.SetLoadBodies(_fingers);
+            _arm?.Seated?.Legs?.Sample();
             if (visual.HasValue) InitializeVisual(visual.Value, articulated.Value);
             Physics.ContactEvent += Contacts;
         }
@@ -378,6 +385,14 @@ namespace DreamMachine.UnityBridge
             Step(researchLoad, Vector3.zero);
         }
 
+        public void StepWithPelvicDemand(Vector3 researchLoad, Vector3 impulse, Vector3? demand, Vector3? wristProbe = null)
+        {
+            if (!Pelvic || !(impulse.sqrMagnitude <= 1.44f) || !(demand.GetValueOrDefault().sqrMagnitude <= 2f))
+                throw new ArgumentOutOfRangeException(nameof(impulse));
+            if (!Terminal) _arm.Seated.Legs.Disturb(impulse);
+            Step(researchLoad, Vector3.zero, wristProbe, null, 0f, demand);
+        }
+
         public void StepReachProbe(Vector3 target, float yaw, float wristLoad = 0f)
         {
             if (_arm == null || !float.IsFinite(target.sqrMagnitude) || target.sqrMagnitude > 4f ||
@@ -386,7 +401,8 @@ namespace DreamMachine.UnityBridge
             Step(Vector3.zero, Vector3.zero, target, yaw, wristLoad);
         }
 
-        void Step(Vector3 researchLoad, Vector3 researchImpulse, Vector3? reachProbe, float? probeYaw, float wristLoad)
+        void Step(Vector3 researchLoad, Vector3 researchImpulse, Vector3? reachProbe, float? probeYaw, float wristLoad,
+            Vector3? pelvicDemand = null)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(NativeHandLab));
             if (Terminal) return;
@@ -437,6 +453,10 @@ namespace DreamMachine.UnityBridge
                     target = _armRest;
                 _arm.Request(target, reachProbe.HasValue || Phase == GripPhase.Approach, probeYaw);
             }
+            var legs = _arm?.Seated?.Legs;
+            bool carryingLoad = legs != null && closing && OpposingContact && (Phase == GripPhase.Lift || Phase == GripPhase.Hold ||
+                Phase == GripPhase.Transport || Phase == GripPhase.Lower);
+            legs?.Prepare(target, pelvicDemand, carryingLoad ? WeightReference : 0f);
             Array.Clear(_reading, 0, _reading.Length);
             _supportImpulse = 0f; _shelfImpulse = 0f; _supportMoment = Vector3.zero;
             _otherContacts = 0;
@@ -477,6 +497,12 @@ namespace DreamMachine.UnityBridge
                     _arm.Seated.Drive(PhysicsDt, target, _held && closing ? WeightReference : 0f);
                     if (Profile) PostureCpuTicks += Stopwatch.GetTimestamp() - postureStart;
                 }
+                if (legs != null)
+                {
+                    long legStart = Profile ? Stopwatch.GetTimestamp() : 0;
+                    legs.Drive(PhysicsDt);
+                    if (Profile) LowerCpuTicks += Stopwatch.GetTimestamp() - legStart;
+                }
                 DriveFinger(0, left, cap, openOnly);
                 DriveFinger(1, right, cap, openOnly);
                 if (_researchObject) DigitEffort += (Mathf.Abs(_closingForce[0]) + Mathf.Abs(_closingForce[1])) * PhysicsDt;
@@ -488,6 +514,7 @@ namespace DreamMachine.UnityBridge
                 if (Profile) PhysicsCpuTicks += Stopwatch.GetTimestamp() - physicsStart;
                 _arm?.EndSubstep(PhysicsDt);
                 _arm?.Seated?.EndSubstep(PhysicsDt);
+                legs?.EndSubstep(PhysicsDt);
                 if (_placement && _arm == null)
                 {
                     float turn = Vector3.SignedAngle(_carriage.rotation * Vector3.forward, _palm.rotation * Vector3.forward, axis);
@@ -507,6 +534,7 @@ namespace DreamMachine.UnityBridge
             PeakClearance = Mathf.Max(PeakClearance, Clearance);
             Tick++;
             _arm?.Seated?.Sample(WorldSimulation.Dt);
+            legs?.Sample(carryingLoad && OpposingContact ? _object : null);
             if (reachProbe.HasValue) return;
             bool suspended = Phase == GripPhase.Lift || Phase == GripPhase.Hold || Phase == GripPhase.Transport;
             if (suspended && (_last[0].Slip || _last[1].Slip)) SlipTicks++;
@@ -721,6 +749,7 @@ namespace DreamMachine.UnityBridge
             for (int index = 0; index < header.pairCount; index++)
             {
                 var pair = header.GetContactPair(index);
+                if (Pelvic) RecordPelvicContacts(pair);
                 if (_arm?.IsMonitoredContact(pair.colliderInstanceID, pair.otherColliderInstanceID) == true)
                     for (int j = 0; j < pair.contactCount; j++)
                     {
@@ -753,6 +782,31 @@ namespace DreamMachine.UnityBridge
                 }
             }
             if (Profile) SensorCpuTicks += Stopwatch.GetTimestamp() - start;
+        }
+
+        void RecordPelvicContacts(ContactPair pair)
+        {
+            var support = _arm.Seated;
+            var legs = support.Legs;
+            int first = pair.colliderInstanceID, second = pair.otherColliderInstanceID;
+            Collider a = legs.ColliderById(first), b = legs.ColliderById(second);
+            int seat = support.SeatCollider.GetInstanceID();
+            if (a == null && b == null && first != seat && second != seat) return;
+            a ??= PhysicalCollider(first);
+            b ??= PhysicalCollider(second);
+            if (a == null || b == null) return;
+            for (int i = 0; i < pair.contactCount; i++)
+            {
+                var contact = pair.GetContactPoint(i);
+                legs.Record(a, b, contact.position, contact.impulse, contact.normal);
+            }
+        }
+
+        Collider PhysicalCollider(int id)
+        {
+            if (_table.GetInstanceID() == id) return _table;
+            if (_shelf != null && _shelf.GetInstanceID() == id) return _shelf;
+            return _arm.PhysicalCollider(id);
         }
 
         float Overlap(Collider other) => Physics.ComputePenetration(_objectCollider, _object.position, _object.rotation,

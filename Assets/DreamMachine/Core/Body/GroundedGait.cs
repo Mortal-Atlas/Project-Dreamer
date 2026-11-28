@@ -46,11 +46,14 @@ namespace DreamMachine.Body
             }
 
             float down = PelvisHeight(d, walking) - d.AnkleHeight - lift;
-            float cosine = (down * down + forward * forward - d.Thigh * d.Thigh - d.Shin * d.Shin)
-                / (2f * d.Thigh * d.Shin);
+            return FitLeg(d.Thigh, d.Shin, down, forward, lift, supports);
+        }
+
+        public static Leg FitLeg(float thigh, float shin, float down, float forward, float lift = 0f, bool supports = true)
+        {
+            float cosine = (down * down + forward * forward - thigh * thigh - shin * shin) / (2f * thigh * shin);
             float knee = (float)Math.Acos(Math.Max(-1f, Math.Min(1f, cosine)));
-            float hip = (float)(Math.Atan2(-forward, down) -
-                Math.Atan2(d.Shin * Math.Sin(knee), d.Thigh + d.Shin * Math.Cos(knee)));
+            float hip = (float)(Math.Atan2(-forward, down) - Math.Atan2(shin * Math.Sin(knee), thigh + shin * Math.Cos(knee)));
             return new Leg(hip, knee, forward, lift, supports);
         }
     }

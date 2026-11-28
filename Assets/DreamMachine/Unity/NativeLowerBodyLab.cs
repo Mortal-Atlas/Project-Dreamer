@@ -319,7 +319,7 @@ namespace DreamMachine.UnityBridge
             UnityEngine.Object.Destroy(_material);
         }
 
-        sealed class JointDrive
+        internal sealed class JointDrive
         {
             public readonly string Name;
             public readonly float Target, Min, Max;
@@ -388,14 +388,16 @@ namespace DreamMachine.UnityBridge
                 }
             }
 
-            public void Apply(bool enabled, float balanceTorque, float rollTarget, float pitchTarget, float rollReflex, float stepSeconds)
+            public void Apply(bool enabled, float balanceTorque, float rollTarget, float pitchTarget, float rollReflex,
+                float stepSeconds, float tone = 1f)
             {
                 Previous = Angle;
                 Vector3 axis = Axis;
                 float speed = Velocity;
                 // Evaluate spring and damper at the predicted end of the substep.
                 // The projected two-box inertia keeps small distal links from overshooting in one explicit update.
-                const float stiffness = 150f, damping = 5f;
+                float stiffness = 150f * tone;
+                const float damping = 5f;
                 float effectiveDamping = damping + stiffness * stepSeconds;
                 AppliedTarget = Mathf.Clamp(pitchTarget, Min, Max);
                 float effort = enabled ? (stiffness * (AppliedTarget - Previous) - effectiveDamping * speed) /
@@ -407,7 +409,8 @@ namespace DreamMachine.UnityBridge
                 if (RollLimit <= 0) return;
                 RollTarget = rollTarget;
                 PreviousRoll = RollAngle;
-                const float rollStiffness = 220f, rollDamping = 9f;
+                float rollStiffness = 220f * tone;
+                const float rollDamping = 9f;
                 float effectiveRollDamping = rollDamping + rollStiffness * stepSeconds;
                 float rollEffort = enabled ? (rollStiffness * (RollTarget - PreviousRoll) - effectiveRollDamping * RollVelocity) /
                     (1f + effectiveRollDamping * stepSeconds / _rollInertia) + rollReflex : 0f;

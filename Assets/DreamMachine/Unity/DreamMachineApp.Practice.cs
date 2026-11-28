@@ -17,6 +17,7 @@ namespace DreamMachine.UnityBridge
         GameObject _sphereSupport, _ballSupport;
         readonly Transform[] _armParts = new Transform[3];
         Transform[] _postureParts;
+        Transform[] _legParts;
         Transform _armTarget;
         readonly Transform[] _practiceParts = new Transform[7];
         readonly Transform[] _practiceContacts = new Transform[2];
@@ -66,7 +67,14 @@ namespace DreamMachine.UnityBridge
                 ("H9 rigid torso", () => BeginBallTransfer(HouseholdGripPolicy.H9Rigid)),
                 ("H9 compliant", () => BeginBallTransfer(HouseholdGripPolicy.H9Passive)),
                 ("H9 reactive", () => BeginBallTransfer(HouseholdGripPolicy.H9Reactive)),
-                ("H9 anticipatory", () => BeginBallTransfer(HouseholdGripPolicy.H9Anticipatory)));
+                ("H9 anticipatory", () => BeginBallTransfer(HouseholdGripPolicy.H9Anticipatory)),
+                ("H10 options", () => ShowPelvisOptions(true)));
+            _pelvisActions = AddPracticeRow(area, .40f, .48f,
+                ("H10 anchored", () => BeginBallTransfer(HouseholdGripPolicy.H10Anchored)),
+                ("H10 passive", () => BeginBallTransfer(HouseholdGripPolicy.H10Passive)),
+                ("H10 reactive", () => BeginBallTransfer(HouseholdGripPolicy.H10Reactive)),
+                ("H10 anticipatory", () => BeginBallTransfer(HouseholdGripPolicy.H10Anticipatory)),
+                ("H9 options", () => ShowPelvisOptions(false)));
             AddPracticeRow(area, .09f, .19f, ("Earlier attempt", () => SelectPracticeRecord(-1)),
                 ("Later attempt", () => SelectPracticeRecord(1)), ("Live view", StopPracticeReplay));
             AddPracticeRow(area, 0f, .09f, ("Play / pause", () => _practicePlaying = _practiceReplay != null && !_practicePlaying),
@@ -289,6 +297,7 @@ namespace DreamMachine.UnityBridge
                 _practiceFrames.Count == 0 ? null : _practiceFrames[_practiceFrames.Count - 1];
             var arm = pose?.Arm;
             DrawPosturalParts(pose?.Posture);
+            DrawPelvicParts(pose?.Pelvis);
             bool hasArm = arm != null;
             foreach (var part in _armParts) part.gameObject.SetActive(hasArm);
             _armTarget.gameObject.SetActive(hasArm);
@@ -349,9 +358,36 @@ namespace DreamMachine.UnityBridge
             };
             foreach (var part in _postureParts) part.gameObject.SetActive(true);
             _postureParts[0].localPosition = value.Pelvis;
+            _postureParts[0].localRotation = Quaternion.identity;
             _postureParts[1].SetLocalPositionAndRotation(value.Head, value.HeadRotation);
             _postureParts[1].localScale = Vector3.one * value.HeadDiameter;
             _postureParts[2].localPosition = value.Pelvis + NativeSeatedSupport.SeatOffset;
+        }
+
+        void DrawPelvicParts(PracticePelvisFrame lower)
+        {
+            if (lower == null)
+            {
+                if (_legParts != null) foreach (var part in _legParts) part.gameObject.SetActive(false);
+                return;
+            }
+            var support = lower.Support;
+            _postureParts[0].SetLocalPositionAndRotation(support.Position, support.Rotation);
+            _postureParts[2].localPosition = support.SeatPosition;
+            if (_legParts == null)
+            {
+                _legParts = new Transform[6];
+                for (int i = 0; i < _legParts.Length; i++)
+                    _legParts[i] = Piece(_practiceRoot, PrimitiveType.Cube, i < 3 ? "Left lower body" : "Right lower body",
+                        Vector3.zero, Vector3.one, i < 3 ? "#79BDA9" : "#739EB9");
+            }
+            for (int i = 0; i < _legParts.Length; i++)
+            {
+                var part = _legParts[i];
+                part.gameObject.SetActive(true);
+                part.SetLocalPositionAndRotation(lower.Positions[i], lower.Rotations[i]);
+                part.localScale = lower.Sizes[i];
+            }
         }
 
         void PaintPracticeContact(int side, Vector3 point, float force)
@@ -401,7 +437,8 @@ namespace DreamMachine.UnityBridge
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream);
             var first = _practiceFrames[0];
-            int version = ball ? (first.Posture.HasValue ? 7 : first.Vision.HasValue ? 6 : first.Placement != null ? 5 : first.Arm != null ? 4 : 3) : 2;
+            int version = ball ? (first.Pelvis != null ? 8 : first.Posture.HasValue ? 7 : first.Vision.HasValue ? 6 :
+                first.Placement != null ? 5 : first.Arm != null ? 4 : 3) : 2;
             writer.Write(version);
             writer.Write(_practiceFrames.Count);
             foreach (var frame in _practiceFrames) frame.Write(writer, version);
@@ -423,13 +460,13 @@ namespace DreamMachine.UnityBridge
         static PracticeFrame[] ReadPracticeTape(string hash, bool ball = false)
         {
             var path = PracticePath(hash, ball);
-            if (!File.Exists(path) || new FileInfo(path).Length > (ball ? 1600000 : 100000))
+            if (!File.Exists(path) || new FileInfo(path).Length > (ball ? 2300000 : 100000))
                 throw new InvalidDataException("Missing or oversized grip trajectory.");
             byte[] bytes = File.ReadAllBytes(path);
             if (PracticeHash(bytes) != hash) throw new InvalidDataException("Grip trajectory checksum failed.");
             using var reader = new BinaryReader(new MemoryStream(bytes, false));
             int version = reader.ReadInt32();
-            if (ball ? version < 3 || version > 7 : version != 1 && version != 2) throw new InvalidDataException("Unsupported grip trajectory.");
+            if (ball ? version < 3 || version > 8 : version != 1 && version != 2) throw new InvalidDataException("Unsupported grip trajectory.");
             int count = reader.ReadInt32();
             if (count <= 0 || count > (ball ? BallFrameLimit : 240)) throw new InvalidDataException("Invalid grip trajectory frame count.");
             var frames = new PracticeFrame[count];
@@ -451,6 +488,7 @@ namespace DreamMachine.UnityBridge
             public readonly PracticePlacementFrame Placement;
             public readonly VisualPlacementReading? Vision;
             public readonly PostureReading? Posture;
+            public readonly PracticePelvisFrame Pelvis;
             public readonly bool Slip;
             public readonly Vector3 LeftPoint, RightPoint;
 
@@ -467,6 +505,7 @@ namespace DreamMachine.UnityBridge
                 if (lab.Coordinated) Placement = new PracticePlacementFrame(lab);
                 if (lab.VisualCoordination) Vision = lab.VisualReading;
                 if (lab.Seated) Posture = lab.ReadPosture();
+                if (lab.Pelvic) Pelvis = new PracticePelvisFrame(lab);
                 for (int i = 0; i < Positions.Length; i++)
                 {
                     var part = lab.ReadPart(i);
@@ -500,6 +539,7 @@ namespace DreamMachine.UnityBridge
                         ReadVector(reader), ReadVector(reader), ReadVector(reader), ReadVector(reader), ReadVector(reader), ReadRotation(reader),
                         ReadVector(reader), ReadVector(reader), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
                         reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                if (version >= 8) Pelvis = new PracticePelvisFrame(reader);
             }
 
             public void Write(BinaryWriter output, int version)
@@ -540,12 +580,13 @@ namespace DreamMachine.UnityBridge
                     output.Write(post.ContactImpulse); output.Write(post.Penetration);
                     output.Write(post.SeatForce); output.Write(post.SeatSeconds); output.Write(post.SeatImpulse);
                 }
+                if (version >= 8) Pelvis.Write(output);
             }
 
-            static Quaternion ReadRotation(BinaryReader input) =>
+            internal static Quaternion ReadRotation(BinaryReader input) =>
                 new Quaternion(input.ReadSingle(), input.ReadSingle(), input.ReadSingle(), input.ReadSingle());
 
-            static void WriteRotation(BinaryWriter output, Quaternion value)
+            internal static void WriteRotation(BinaryWriter output, Quaternion value)
             { output.Write(value.x); output.Write(value.y); output.Write(value.z); output.Write(value.w); }
 
             static VisualPoseEstimate ReadEstimate(BinaryReader input)
@@ -566,6 +607,63 @@ namespace DreamMachine.UnityBridge
 
             internal static Vector3 ReadVector(BinaryReader reader) => new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
             internal static void WriteVector(BinaryWriter output, Vector3 v) { output.Write(v.x); output.Write(v.y); output.Write(v.z); }
+        }
+
+        sealed class PracticePelvisFrame
+        {
+            public readonly PelvisReading Support;
+            public readonly Vector3[] Positions = new Vector3[6], Sizes = new Vector3[6];
+            public readonly Quaternion[] Rotations = new Quaternion[6];
+
+            public PracticePelvisFrame(NativeHandLab lab)
+            {
+                Support = lab.ReadPelvis();
+                for (int i = 0; i < Positions.Length; i++)
+                    (Positions[i], Rotations[i], Sizes[i]) = lab.ReadLegPart(i);
+            }
+
+            public PracticePelvisFrame(BinaryReader input)
+            {
+                Support = new PelvisReading((PelvicSupportMode)input.ReadByte(), PracticeFrame.ReadVector(input), PracticeFrame.ReadRotation(input),
+                    PracticeFrame.ReadVector(input), PracticeFrame.ReadVector(input), PracticeFrame.ReadVector(input), PracticeFrame.ReadVector(input),
+                    PracticeFrame.ReadVector(input), PracticeFrame.ReadVector(input), PracticeFrame.ReadVector(input),
+                    ReadContact(input), ReadContact(input), ReadContact(input),
+                    input.ReadSingle(), input.ReadSingle(), input.ReadSingle(), input.ReadSingle(), input.ReadSingle(), input.ReadSingle(),
+                    input.ReadSingle(), input.ReadSingle(), input.ReadSingle());
+                for (int i = 0; i < Positions.Length; i++)
+                {
+                    Positions[i] = PracticeFrame.ReadVector(input); Rotations[i] = PracticeFrame.ReadRotation(input);
+                    Sizes[i] = PracticeFrame.ReadVector(input);
+                }
+            }
+
+            public void Write(BinaryWriter output)
+            {
+                output.Write((byte)Support.Mode);
+                PracticeFrame.WriteVector(output, Support.Position); PracticeFrame.WriteRotation(output, Support.Rotation);
+                PracticeFrame.WriteVector(output, Support.Velocity); PracticeFrame.WriteVector(output, Support.Center);
+                PracticeFrame.WriteVector(output, Support.EstimatedCenter); PracticeFrame.WriteVector(output, Support.SafetyForce);
+                PracticeFrame.WriteVector(output, Support.SafetyTorque);
+                PracticeFrame.WriteVector(output, Support.Demand); PracticeFrame.WriteVector(output, Support.SeatPosition);
+                WriteContact(output, Support.Seat); WriteContact(output, Support.Left); WriteContact(output, Support.Right);
+                output.Write(Support.SeatHeight); output.Write(Support.TargetFeet); output.Write(Support.Work); output.Write(Support.Effort);
+                output.Write(Support.CollisionSeconds); output.Write(Support.CollisionImpulse); output.Write(Support.Penetration); output.Write(Support.SafetyImpulse);
+                output.Write(Support.GuardAngularImpulse);
+                for (int i = 0; i < Positions.Length; i++)
+                {
+                    PracticeFrame.WriteVector(output, Positions[i]); PracticeFrame.WriteRotation(output, Rotations[i]);
+                    PracticeFrame.WriteVector(output, Sizes[i]);
+                }
+            }
+
+            static SupportContact ReadContact(BinaryReader input) => new SupportContact(input.ReadSingle(), input.ReadSingle(),
+                input.ReadSingle(), input.ReadSingle(), PracticeFrame.ReadVector(input), input.ReadBoolean());
+
+            static void WriteContact(BinaryWriter output, SupportContact contact)
+            {
+                output.Write(contact.Normal); output.Write(contact.Tangent); output.Write(contact.Duration); output.Write(contact.Slip);
+                PracticeFrame.WriteVector(output, contact.Point); output.Write(contact.Loaded);
+            }
         }
 
         sealed class PracticePlacementFrame

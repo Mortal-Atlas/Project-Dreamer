@@ -13,7 +13,8 @@ namespace DreamMachine.UnityBridge
         int _ballActor = HouseholdLife.SearchActor;
         Vector3 _ballOrigin;
         Transform _ballShelf, _ballTargetMarker;
-        GameObject _sphereActions, _ballActions, _seatedActions;
+        GameObject _sphereActions, _ballActions, _seatedActions, _pelvisActions;
+        bool _showPelvisOptions;
 
         void OpenBallTab()
         {
@@ -38,9 +39,16 @@ namespace DreamMachine.UnityBridge
             }
             if (_sphereActions != null) _sphereActions.SetActive(!ball);
             if (_ballActions != null) _ballActions.SetActive(ball);
-            if (_seatedActions != null) _seatedActions.SetActive(ball);
+            if (_seatedActions != null) _seatedActions.SetActive(ball && !_showPelvisOptions);
+            if (_pelvisActions != null) _pelvisActions.SetActive(ball && _showPelvisOptions);
             if (_practiceText != null) _practiceText.rectTransform.anchorMin = new Vector2(.055f, ball ? .49f : .40f);
             RefreshPractice();
+        }
+
+        void ShowPelvisOptions(bool show)
+        {
+            _showPelvisOptions = show;
+            SetBallTab(true);
         }
 
         void BeginBallTransfer(HouseholdGripPolicy policy)
@@ -72,6 +80,7 @@ namespace DreamMachine.UnityBridge
                 intent.TargetTop == 0f ? HouseholdLife.BallShelfTop : 0f);
             int seed = _sim.Find(home.PersonId(intent.Actor)).Spec.BirthSeed;
             var seated = HouseholdBallControl.SeatedMode(policy);
+            var pelvic = HouseholdBallControl.PelvicMode(policy);
             bool visual = HouseholdBallControl.UsesDepth(policy);
             bool coordinated = visual || policy == HouseholdGripPolicy.CoordinatedPlacement;
             bool articulated = coordinated || policy == HouseholdGripPolicy.Articulated;
@@ -81,7 +90,8 @@ namespace DreamMachine.UnityBridge
                 exploration: policy == HouseholdGripPolicy.Feedback ? GraspExploration.ForceOnly : GraspExploration.Off, household: setup,
                 articulated: articulated ? new ArmBenchSetup(true) : null, coordinated: coordinated,
                 visual: visual ? new VisualBenchSetup(VisualFeedback.Fused) : null,
-                seated: seated.HasValue ? new SeatedBenchSetup(seated.Value) : null);
+                seated: seated.HasValue ? new SeatedBenchSetup(seated.Value,
+                    pelvic: pelvic.HasValue ? new PelvisBenchSetup(pelvic.Value) : null) : null);
             _practiceFrames.Add(new PracticeFrame(_practiceHand));
             _practiceStatus = "Researcher-assigned transfer. Use the Simulation controls to run or step.";
             DrawLiving(WorldSimulation.Dt);
@@ -213,6 +223,10 @@ namespace DreamMachine.UnityBridge
                     HouseholdGripPolicy.H9Passive => "H9 compliant torso",
                     HouseholdGripPolicy.H9Reactive => "H9 reactive support",
                     HouseholdGripPolicy.H9Anticipatory => "H9 anticipatory support",
+                    HouseholdGripPolicy.H10Anchored => "H10 anchored pelvis",
+                    HouseholdGripPolicy.H10Passive => "H10 passive pelvis",
+                    HouseholdGripPolicy.H10Reactive => "H10 reactive pelvis",
+                    HouseholdGripPolicy.H10Anticipatory => "H10 anticipatory pelvis",
                     _ => intention.Value.Policy.ToString()
                 };
                 _practiceText.text += $"Assigned destination  {intention.Value.TargetX:F2}, {intention.Value.TargetZ:F2}  |  {policy}\n";
@@ -224,7 +238,9 @@ namespace DreamMachine.UnityBridge
             if (pose?.Arm != null && !pose.Vision.HasValue)
                 _practiceText.text += $"Elbow {pose.Arm.Joints.y:F0}°  |  wrist error {Vector3.Distance(pose.Arm.Target, pose.Positions[1]) * 1000f:F0} mm\n" +
                     $"Torso contact {pose.Arm.ContactSeconds:F2} s  |  depth {pose.Arm.Penetration * 1000f:F1} mm\n";
-            if (pose?.Posture is PostureReading posture && pose.Vision.HasValue)
+            if (pose?.Pelvis != null && pose.Posture.HasValue)
+                _practiceText.text += FormatPelvis(pose.Pelvis.Support, pose.Posture.Value, pose.Vision.Value);
+            else if (pose?.Posture is PostureReading posture && pose.Vision.HasValue)
                 _practiceText.text += FormatPosture(posture, pose.Vision.Value);
             else if (pose?.Vision is VisualPlacementReading visual)
                 _practiceText.text += FormatVisual(visual, pose);
@@ -269,6 +285,16 @@ namespace DreamMachine.UnityBridge
                 $"Seat {post.SeatForce:F1} N  |  active torque {post.Command.magnitude:F2} N·m\n" +
                 $"Shoulder (bench m)  {post.Shoulder.x:F2}, {post.Shoulder.y:F2}, {post.Shoulder.z:F2}\n" +
                 $"{EstimateText("Hand", visual.Hand)}\n{EstimateText("Ball", visual.Ball)}\n";
+        }
+
+        static string FormatPelvis(PelvisReading p, PostureReading post, VisualPlacementReading visual)
+        {
+            string support = p.Mode == PelvicSupportMode.Anchored ? "fixed anchor" : $"limit {p.SafetyForce.magnitude:F1} N";
+            return $"Seat {p.Seat.Normal:F1} N  |  left {p.Left.Normal:F1} N  |  right {p.Right.Normal:F1} N\n" +
+                $"Torso {Quaternion.Angle(Quaternion.identity, post.TorsoRotation):F1}°  |  head {Quaternion.Angle(Quaternion.identity, post.HeadRotation):F1}°  |  {support}\n" +
+                $"Mass center (bench m)  {p.Center.x:F2}, {p.Center.y:F2}, {p.Center.z:F2}\n" +
+                $"Leg work {p.Work:F2} J  |  lumbar torque {post.Command.magnitude:F2} N·m\n" +
+                $"{EstimateText("Ball", visual.Ball)}\n";
         }
 
         static string EstimateText(string label, VisualPoseEstimate estimate)

@@ -3,13 +3,13 @@ param(
     [Parameter(Mandatory)][string]$ProjectPath,
     [Parameter(Mandatory)][ValidateSet('Development', 'HeldOut', 'Supplement')][string]$Phase,
     [Parameter(Mandatory)][string]$LogFile,
-    [ValidateSet('Visual', 'Seated')][string]$Study = 'Visual',
+    [ValidateSet('Visual', 'Seated', 'Pelvis')][string]$Study = 'Visual',
     [string]$Unity = 'C:\Program Files\Unity\Hub\Editor\6000.3.19f1\Editor\Unity.exe'
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Study -eq 'Seated' -and $Phase -eq 'Supplement') {
-    throw 'The seated study has Development and HeldOut cohorts.'
+if ($Study -ne 'Visual' -and $Phase -eq 'Supplement') {
+    throw 'This study has Development and HeldOut cohorts.'
 }
 $source = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $scratch = (Resolve-Path -LiteralPath $ProjectPath).Path
@@ -23,6 +23,7 @@ $scope = @('Assets/DreamMachine', 'Assets/Settings', 'Assets/Scenes/DreamMachine
     'ProjectSettings/QualitySettings.asset', 'ProjectSettings/GraphicsSettings.asset', 'ProjectSettings/ProjectVersion.txt',
     'Packages/manifest.json', 'Packages/packages-lock.json', 'tools/unity/VisualPlacementStudy.cs')
 if ($Study -eq 'Seated') { $scope += @('tools/unity/SeatedPlacementStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
+if ($Study -eq 'Pelvis') { $scope += @('tools/unity/PelvicTransferStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
 if ($Phase -ne 'Development' -and (git -C $source status --porcelain -- $scope)) {
     throw 'Commit the controller, configuration and study before running a scored cohort.'
 }
@@ -49,7 +50,11 @@ $lines.Add("$((Get-FileHash -LiteralPath (Join-Path $scratch $product) -Algorith
 [System.IO.File]::WriteAllLines($manifest, $lines)
 $env:DREAMER_H8_SOURCE_MANIFEST = $manifest
 $entry = if ($Phase -eq 'Development') { 'Develop' } else { $Phase }
-$method = if ($Study -eq 'Visual') { "VisualPlacementStudy.$entry" } else { "SeatedPlacementStudy.$entry" }
+$method = switch ($Study) {
+    'Visual' { "VisualPlacementStudy.$entry" }
+    'Seated' { "SeatedPlacementStudy.$entry" }
+    'Pelvis' { "PelvicTransferStudy.$entry" }
+}
 try {
     $process = Start-Process -FilePath $Unity -ArgumentList "-batchmode -force-d3d12 -projectPath `"$scratch`" -executeMethod $method -logFile `"$LogFile`"" -WindowStyle Hidden -PassThru
     $process.WaitForExit()

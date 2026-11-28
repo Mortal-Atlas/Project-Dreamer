@@ -9,7 +9,8 @@ namespace DreamMachine.Sim
     public enum HouseholdGripPolicy : byte
     {
         Fixed, Light, Feedback, Articulated, CoordinatedPlacement, VisualCoordination,
-        H9Rigid, H9Passive, H9Reactive, H9Anticipatory
+        H9Rigid, H9Passive, H9Reactive, H9Anticipatory,
+        H10Anchored, H10Passive, H10Reactive, H10Anticipatory
     }
 
     public static class HouseholdBallControl
@@ -20,11 +21,23 @@ namespace DreamMachine.Sim
             HouseholdGripPolicy.H9Passive => SeatedSupportMode.Passive,
             HouseholdGripPolicy.H9Reactive => SeatedSupportMode.Reactive,
             HouseholdGripPolicy.H9Anticipatory => SeatedSupportMode.Anticipatory,
+            HouseholdGripPolicy.H10Passive => SeatedSupportMode.Passive,
+            HouseholdGripPolicy.H10Anchored or HouseholdGripPolicy.H10Reactive => SeatedSupportMode.Reactive,
+            HouseholdGripPolicy.H10Anticipatory => SeatedSupportMode.Anticipatory,
             _ => null
         };
 
         public static bool UsesDepth(HouseholdGripPolicy policy) =>
             policy == HouseholdGripPolicy.VisualCoordination || SeatedMode(policy).HasValue;
+
+        public static PelvicSupportMode? PelvicMode(HouseholdGripPolicy policy) => policy switch
+        {
+            HouseholdGripPolicy.H10Anchored => PelvicSupportMode.Anchored,
+            HouseholdGripPolicy.H10Passive => PelvicSupportMode.Passive,
+            HouseholdGripPolicy.H10Reactive => PelvicSupportMode.Reactive,
+            HouseholdGripPolicy.H10Anticipatory => PelvicSupportMode.Anticipatory,
+            _ => null
+        };
     }
 
     public readonly struct HouseholdBallPose

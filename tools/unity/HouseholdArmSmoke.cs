@@ -20,18 +20,32 @@ internal static class HouseholdArmSmoke
     const string Key = "Dreamer.H6.Household";
     const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
     static string Primary => Path.Combine(Application.persistentDataPath, "world.checkpoint");
-    static bool Seated(string mode) => mode.StartsWith("h9-", StringComparison.Ordinal);
+    static bool Pelvic(string mode) => mode.StartsWith("h10-", StringComparison.Ordinal);
+    static bool Seated(string mode) => Pelvic(mode) || mode.StartsWith("h9-", StringComparison.Ordinal);
     static bool Visual(string mode) => Seated(mode) || mode.StartsWith("h8-", StringComparison.Ordinal);
     static bool Coordinated(string mode) => Visual(mode) || mode.StartsWith("h7-", StringComparison.Ordinal);
-    static string Fixture(string mode) => Seated(mode) ? "phase-h9" : Visual(mode) ? "phase-h8" : Coordinated(mode) ? "phase-h7" : "phase-h6";
+    static string Fixture(string mode) => Pelvic(mode) ? "phase-h10" : Seated(mode) ? "phase-h9" :
+        Visual(mode) ? "phase-h8" : Coordinated(mode) ? "phase-h7" : "phase-h6";
     static string Prefix(string mode) => Fixture(mode) + "-household-";
-    static string Action(string mode) => Coordinated(mode) ? mode.Substring(3) : mode;
+    static string Action(string mode) => Pelvic(mode) ? mode.Substring(4) : Coordinated(mode) ? mode.Substring(3) : mode;
     static string Archive(string mode) => Path.Combine(Application.persistentDataPath, Prefix(mode) + Action(mode) + ".checkpoint");
-    static string RunMode(string mode) => Seated(mode) ? "h9-run" : Visual(mode) ? "h8-run" : Coordinated(mode) ? "h7-run" : "run";
+    static string RunMode(string mode) => Pelvic(mode) ? "h10-run" : Seated(mode) ? "h9-run" :
+        Visual(mode) ? "h8-run" : Coordinated(mode) ? "h7-run" : "run";
     static string Trace(string mode) => Path.Combine(Application.persistentDataPath, Prefix(mode) + Action(mode) + "-trace.csv");
     static bool Restoring(string mode) => Action(mode).EndsWith("restart", StringComparison.Ordinal);
-    static string RestoreSource(string mode) => Action(mode) == "return-restart" ? RunMode(mode).Replace("run", "return") : RunMode(mode);
-    static HouseholdGripPolicy Policy(string mode) => Seated(mode) ? Action(mode) switch
+    static string RestoreSource(string mode) => Action(mode) switch
+    {
+        "return-restart" => RunMode(mode).Replace("run", "return"),
+        "alice-restart" => "h10-alice",
+        _ => RunMode(mode)
+    };
+    static HouseholdGripPolicy Policy(string mode) => Pelvic(mode) ? Action(mode) switch
+    {
+        "anchored" => HouseholdGripPolicy.H10Anchored,
+        "passive" => HouseholdGripPolicy.H10Passive,
+        "anticipatory" => HouseholdGripPolicy.H10Anticipatory,
+        _ => HouseholdGripPolicy.H10Reactive
+    } : Seated(mode) ? Action(mode) switch
     {
         "rigid" => HouseholdGripPolicy.H9Rigid,
         "passive" => HouseholdGripPolicy.H9Passive,
@@ -41,6 +55,10 @@ internal static class HouseholdArmSmoke
 
     static string PlacementButton(string mode) => Policy(mode) switch
     {
+        HouseholdGripPolicy.H10Anchored => "H10 anchored",
+        HouseholdGripPolicy.H10Passive => "H10 passive",
+        HouseholdGripPolicy.H10Reactive => "H10 reactive",
+        HouseholdGripPolicy.H10Anticipatory => "H10 anticipatory",
         HouseholdGripPolicy.H9Rigid => "H9 rigid torso",
         HouseholdGripPolicy.H9Passive => "H9 compliant",
         HouseholdGripPolicy.H9Reactive => "H9 reactive",
@@ -79,6 +97,16 @@ internal static class HouseholdArmSmoke
     public static void H9RestartReturn() => Start("h9-return-restart");
     public static void H9Rigid() => Start("h9-rigid");
     public static void H9Passive() => Start("h9-passive");
+    public static void H10Run() => Start("h10-run");
+    public static void H10ObserverClosed() => Start("h10-closed");
+    public static void H10Alice() => Start("h10-alice");
+    public static void H10Restart() => Start("h10-restart");
+    public static void H10RestartAlice() => Start("h10-alice-restart");
+    public static void H10Return() => Start("h10-return");
+    public static void H10RestartReturn() => Start("h10-return-restart");
+    public static void H10Anchored() => Start("h10-anchored");
+    public static void H10Passive() => Start("h10-passive");
+    public static void H10Anticipatory() => Start("h10-anticipatory");
 
     static void Start(string mode)
     {
@@ -144,8 +172,8 @@ internal static class HouseholdArmSmoke
                 {
                     if (restoredActor != "daughter" || (!Visual(mode) && latest.Success) || !latest.Intent.Before.Equals(home.BallTransfer(0).After))
                         throw new InvalidOperationException("The displaced Ball or the original transfer was replaced.");
-                    Click("Ball / switch learner");
                 }
+                if (restoredActor == "daughter") Click("Ball / switch learner");
                 VerifyReplay(app, world, mode, true);
                 Debug.Log($"{Fixture(mode)}_RESTART mode={mode} actor={restoredActor} tick={world.TickCount} outcome={latest.Outcome} hash={Digest(saved)}");
                 EditorApplication.ExitPlaymode();
@@ -154,14 +182,16 @@ internal static class HouseholdArmSmoke
             bool returning = Action(mode) == "return";
             int priorAttempts = home.BallTransferCount;
             if (Action(mode) == "alice" || returning) Click("Ball / switch learner");
+            if (Pelvic(mode)) Click("H10 options");
             Click(PlacementButton(mode));
             var arm = Get<NativeHandLab>(app, "_practiceHand");
             if (arm == null || !arm.Articulated || arm.Coordinated != Coordinated(mode) || arm.VisualCoordination != Visual(mode) ||
-                arm.Seated != Seated(mode) || !arm.FreeObject || !home.BallTransferRunning)
+                arm.Seated != Seated(mode) || arm.Pelvic != Pelvic(mode) || !arm.FreeObject || !home.BallTransferRunning)
                 throw new InvalidOperationException("Expected the persistent free Ball and supported articulated chain.");
             var intent = home.BallIntent.Value;
             var otherSighting = home.ReadBallBelief(intent.Actor == 2 ? 3 : 2);
-            if (returning && (priorAttempts != 1 || !intent.Before.Equals(home.BallTransfer(0).After) || intent.TargetTop != 0f))
+            if (returning && (priorAttempts != 1 || !intent.Before.Equals(home.BallTransfer(0).After) ||
+                (home.BallTransfer(0).Success && intent.TargetTop != 0f)))
                 throw new InvalidOperationException("The return must start with the same Ball settled on the previous destination.");
             string actor = home.PersonId(intent.Actor);
             if (actor != (Action(mode) == "alice" || returning ? "daughter" : "son")) throw new InvalidOperationException("Wrong learner selected.");
@@ -171,17 +201,25 @@ internal static class HouseholdArmSmoke
             bool captured = false;
             float peakClearance = 0;
             float peakTorso = 0f;
+            float peakPelvis = 0f;
+            Vector3 pelvisStart = arm.ReadPelvis().Position;
             using var trace = File.CreateText(Trace(mode));
             trace.WriteLine("learner,tick,phase,requested_wrist_m,proposed_elbow_m,actual_wrist_m,actual_elbow_m,ball_m,joint_degrees,joint_rad_s,actuator_torque_nm,torso_s,upper_to_hand_s,torso_depth_mm,left_n,right_n,support_n,clearance_m,corrections" +
                 (Coordinated(mode) ? ",tracking,estimated_ball_ms,steady_ticks,observation,drift_m" : "") +
                 (Visual(mode) ? ",hand_tick,ball_tick,hand_conf,ball_conf,correction_m" : "") +
-                (Seated(mode) ? ",torso_deg,head_m,eye_m,shoulder_m,anchor_n,seat_n,active_nm" : ""));
+                (Seated(mode) ? ",torso_deg,head_m,eye_m,shoulder_m,anchor_n,upper_seat_n,active_nm" : "") +
+                (Pelvic(mode) ? ",pelvis_m,com_m,guard_n,seat_n,left_n,right_n,leg_work_j" : ""));
             long begin = Stopwatch.GetTimestamp();
             for (int i = 0; i < 700 && home.BallTransferRunning; i++)
             {
                 bool observeRelease = arm.Phase == GripPhase.Release && arm.PlacementTracked &&
                     arm.PlacementObservation != DreamMachine.Body.PlacementObservation.None;
-                bool capture = Action(mode) == "run" || Action(mode) == "rigid" || Action(mode) == "passive";
+                bool capture = Action(mode) == "run" || Action(mode) == "rigid" || Action(mode) == "passive" || Action(mode) == "anchored";
+                if (Pelvic(mode) && arm.Tick == 48 && !captured && capture)
+                {
+                    Capture(app, Prefix(mode) + Action(mode) + "-support");
+                    captured = true;
+                }
                 if ((Coordinated(mode) ? observeRelease : arm.Phase == GripPhase.Hold) && !captured && capture)
                 {
                     Capture(app, Prefix(mode) + (Action(mode) == "run" ? "" : Action(mode) + "-") + (Coordinated(mode) ? "release" : "hold"));
@@ -205,6 +243,12 @@ internal static class HouseholdArmSmoke
                     peakTorso = Mathf.Max(peakTorso, tilt);
                     sample += FormattableString.Invariant($",{tilt:F4},{Vec(post.Head)},{Vec(post.Eye)},{Vec(post.Shoulder)},{Vec(post.SupportForce)},{post.SeatForce:F4},{Vec(post.Command)}");
                 }
+                if (Pelvic(mode))
+                {
+                    var lower = arm.ReadPelvis();
+                    peakPelvis = Mathf.Max(peakPelvis, Vector3.Distance(pelvisStart, lower.Position));
+                    sample += FormattableString.Invariant($",{Vec(lower.Position)},{Vec(lower.Center)},{Vec(lower.SafetyForce)},{lower.Seat.Normal:F3},{lower.Left.Normal:F3},{lower.Right.Normal:F3},{lower.Work:F4}");
+                }
                 trace.WriteLine(sample);
                 if (arm.Tick != world.TickCount - intent.Start) throw new InvalidOperationException("Clock divergence.");
             }
@@ -227,6 +271,8 @@ internal static class HouseholdArmSmoke
                 throw new InvalidOperationException("The attempt changed another learner's visual knowledge.");
             if (Seated(mode) && (Policy(mode) == HouseholdGripPolicy.H9Rigid ? peakTorso > .01f : peakTorso < 1f))
                 throw new InvalidOperationException("The seated torso did not have the selected physical freedom.");
+            if (Pelvic(mode) && (Policy(mode) == HouseholdGripPolicy.H10Anchored ? peakPelvis > .001f : peakPelvis < .001f))
+                throw new InvalidOperationException("The pelvis did not have the selected physical freedom.");
             VerifyReplay(app, world, mode, Action(mode) == "run");
             byte[] checkpoint = world.CaptureCheckpoint();
             trace.Dispose();
@@ -241,6 +287,8 @@ internal static class HouseholdArmSmoke
             var final = arm.ReadArm();
             double scale = 1000d / Stopwatch.Frequency / arm.Tick;
             int tape = (int)new FileInfo(Path.Combine(Application.persistentDataPath, "motor-trajectories", record.Tape + ".h5")).Length;
+            if (Pelvic(mode))
+                Debug.Log(FormattableString.Invariant($"H10_BODY mode={mode} excursion_mm={1000f*peakPelvis:F3} lower_ms={arm.LowerCpuTicks*scale:F4} contact_ms={arm.SensorCpuTicks*scale:F4}"));
             Debug.Log(FormattableString.Invariant($"{Fixture(mode)}_HOUSE mode={mode} actor={actor} seed={owner.Spec.BirthSeed} tick={world.TickCount} outcome={record.Outcome} clearance_mm={1000 * peakClearance:F2} work_j={final.UpperWork+final.ElbowWork+final.WristWork:F4} torso_s={final.TorsoSeconds:F3} self_s={final.UpperDistalSeconds:F3} peak_torso_deg={peakTorso:F3} cpu_ms={ms:F3} physics_ms={arm.PhysicsCpuTicks*scale:F3} command_ms={arm.CommandCpuTicks*scale:F3} posture_ms={arm.PostureCpuTicks*scale:F3} tracking_ms={arm.TrackingCpuTicks*scale:F3} visual_ms={arm.VisualCpuTicks*scale:F3} fusion_ms={arm.FusionCpuTicks*scale:F3} bytes={checkpoint.Length} tape={tape} hash={Digest(checkpoint)}"));
             EditorApplication.ExitPlaymode();
         }
@@ -272,6 +320,14 @@ internal static class HouseholdArmSmoke
                  !Get<Transform[]>(app, "_postureParts").All(x => x.gameObject.activeSelf) ||
                  Vector3.Distance(Get<Transform[]>(app, "_postureParts")[1].localPosition, body.Head) > .0001f))
                 throw new InvalidOperationException("Recorded head and pelvis could not be reconstructed.");
+            if (Pelvic(mode))
+            {
+                var lower = frame.GetType().GetField("Pelvis")?.GetValue(frame);
+                if (lower == null || lower.GetType().GetField("Support")?.GetValue(lower) is not PelvisReading support ||
+                    !Get<Transform[]>(app, "_legParts").All(x => x.gameObject.activeSelf) ||
+                    Vector3.Distance(Get<Transform[]>(app, "_postureParts")[2].localPosition, support.SeatPosition) > .0001f)
+                    throw new InvalidOperationException("Recorded load-bearing parts were not reconstructed.");
+            }
         }
         if (capture) Capture(app, Prefix(mode) + "replay");
         Click("Live view");

@@ -80,7 +80,7 @@ namespace DreamMachine.UnityBridge
         bool _upperTouch, _forearmTouch, _handTouch;
 
         public NativeArticulatedArm(ArmBenchSetup settings, int seed, Vector3 start, Func<string, Vector3, float, Rigidbody> body,
-            PhysicsMaterial material, bool contactResponse = true, SeatedBenchSetup? seated = null)
+            PhysicsMaterial material, bool contactResponse = true, SeatedBenchSetup? seated = null, Collider floor = null)
         {
             // A documented uniform enlargement fits the existing 250 mm ball bench.
             var anatomy = new HumanoidAnatomy(seed).AtAge(settings.DevelopmentDays);
@@ -92,8 +92,14 @@ namespace DreamMachine.UnityBridge
             _torso.isKinematic = true;
             _torsoShape = _torso.gameObject.AddComponent<BoxCollider>();
             _torsoShape.size = new Vector3(.228f, .319f, .150f);
+            if (seated?.Pelvic.HasValue == true)
+            {
+                // The separate pelvis owns the lower seated envelope. Keep the thorax shell above the hip flexion space.
+                _torsoShape.center = new Vector3(0f, .052f, 0f);
+                _torsoShape.size = new Vector3(.228f, .215f, .150f);
+            }
             Configure(_torsoShape, material);
-            if (seated.HasValue) Seated = new NativeSeatedSupport(seated.Value, anatomy, _torso, body, material);
+            if (seated.HasValue) Seated = new NativeSeatedSupport(seated.Value, anatomy, _torso, body, material, floor);
             Target = start;
             var wrist = BuildCandidate(start, _initialPole);
             _upper = body(UpperName, Shoulder, .43f * _length / .32f);
@@ -117,6 +123,8 @@ namespace DreamMachine.UnityBridge
 
         public void SetDistal(Collider palm, Collider[] pads, Collider[] digits)
         { _distal[0] = palm; _distal[1] = pads[0]; _distal[2] = pads[1]; _distal[3] = digits[0]; _distal[4] = digits[1]; }
+
+        public void SetLoadBodies(Rigidbody[] fingers) => Seated?.SetLoadBodies(_upper, Forearm, Palm, fingers);
 
         public void SetObstacle(Collider obstacle)
         {
@@ -215,13 +223,13 @@ namespace DreamMachine.UnityBridge
             TorsoImpulse += impulse;
         }
 
-        Collider PhysicalCollider(int id)
+        public Collider PhysicalCollider(int id)
         {
             if (id == _torsoId) return _torsoShape;
             if (id == _upperId) return _upperShape;
             if (id == _forearmId) return _forearmShape;
             foreach (var piece in _distal) if (piece.GetInstanceID() == id) return piece;
-            return null;
+            return Seated?.ColliderById(id);
         }
 
         bool IsDistal(int id)
@@ -248,7 +256,7 @@ namespace DreamMachine.UnityBridge
 
         public (Vector3 Position, Quaternion Rotation, Vector3 Size) ReadPart(int index)
         {
-            if (index == 0) return (_torso.position, _torso.rotation, _torsoShape.size);
+            if (index == 0) return (_torso.position + _torso.rotation * _torsoShape.center, _torso.rotation, _torsoShape.size);
             var capsule = index == 1 ? _upperShape : _forearmShape;
             var t = capsule.transform;
             return (t.TransformPoint(capsule.center), t.rotation, new Vector3(2f * capsule.radius, 2f * capsule.radius, capsule.height));

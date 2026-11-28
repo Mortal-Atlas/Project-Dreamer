@@ -9,13 +9,17 @@ namespace DreamMachine.UnityBridge
     {
         public readonly SeatedSupportMode Mode;
         public readonly float Stiffness, InitialPitch, HeadYaw;
+        public readonly PelvisBenchSetup? Pelvic;
 
-        public SeatedBenchSetup(SeatedSupportMode mode, float stiffness = 30f, float initialPitch = 0f, float headYaw = 0f)
+        public SeatedBenchSetup(SeatedSupportMode mode, float stiffness = 30f, float initialPitch = 0f, float headYaw = 0f,
+            PelvisBenchSetup? pelvic = null)
         {
             if (!(mode >= SeatedSupportMode.Rigid && mode <= SeatedSupportMode.Anticipatory &&
-                stiffness >= 20f && stiffness <= 70f && Mathf.Abs(initialPitch) <= 12f && Mathf.Abs(headYaw) <= 28f))
+                stiffness >= 20f && stiffness <= 70f && Mathf.Abs(initialPitch) <= 12f && Mathf.Abs(headYaw) <= 28f &&
+                (!pelvic.HasValue || mode != SeatedSupportMode.Rigid)))
                 throw new ArgumentOutOfRangeException(nameof(stiffness));
             Mode = mode; Stiffness = stiffness; InitialPitch = initialPitch; HeadYaw = headYaw;
+            Pelvic = pelvic;
         }
     }
 
@@ -51,7 +55,7 @@ namespace DreamMachine.UnityBridge
         static readonly Vector3 Lumbar = new Vector3(0f, -.122f, -.018f);
         static readonly Vector3 SkipOwnHead = new Vector3(-.038f, .055f, .103f);
         readonly SeatedBenchSetup _setup;
-        readonly Rigidbody _torso, _head;
+        readonly Rigidbody _torso, _head, _pelvis;
         readonly ConfigurableJoint _spine;
         readonly Quaternion _neckRest;
         readonly Collider _pelvisShape, _headShape, _seatShape;
@@ -61,22 +65,26 @@ namespace DreamMachine.UnityBridge
         float _seatForce, _seatSeconds, _seatImpulse, _seatWindow;
         Vector3 _lastHeadSpeed, _headAcceleration, _command;
 
-        public Vector3 Pelvis { get; }
+        public Vector3 Pelvis => _pelvis.position;
+        public NativeSeatedLegs Legs { get; }
+        public Collider SeatCollider => _seatShape;
         public Vector3 RestEye { get; }
         public Vector3 Eye => _head.position + _head.rotation * SkipOwnHead;
         public Quaternion EyeRotation => _head.rotation;
         public bool DynamicTorso => _setup.Mode != SeatedSupportMode.Rigid;
 
         public NativeSeatedSupport(SeatedBenchSetup setup, HumanoidDimensions anatomy, Rigidbody torso,
-            Func<string, Vector3, float, Rigidbody> body, PhysicsMaterial material)
+            Func<string, Vector3, float, Rigidbody> body, PhysicsMaterial material, Collider floor)
         {
             _setup = setup; _torso = torso;
-            Vector3 neutral = torso.position;
-            Pelvis = neutral + Lumbar;
-            var pelvis = body("body.pelvis", Pelvis, 2.4f);
-            pelvis.isKinematic = true;
-            _pelvisShape = Box(pelvis, PelvisSize, material);
-            var seat = body("fixture.seat", Pelvis + SeatOffset, 4f);
+            var lumbar = setup.Pelvic.HasValue ? new Vector3(Lumbar.x, Lumbar.y, -.087f) : Lumbar;
+            Vector3 seatBase = torso.position + lumbar + Vector3.up * (setup.Pelvic?.SeatHeight ?? 0f);
+            Vector3 pelvisPosition = seatBase + Vector3.right * (setup.Pelvic?.InitialOffset ?? 0f);
+            Vector3 neutral = setup.Pelvic.HasValue ? pelvisPosition - lumbar : torso.position;
+            _pelvis = body("body.pelvis", pelvisPosition, 2.4f);
+            _pelvis.isKinematic = true;
+            _pelvisShape = Box(_pelvis, PelvisSize, material);
+            var seat = body("fixture.seat", seatBase + SeatOffset, 4f);
             seat.isKinematic = true;
             _seatShape = Box(seat, SeatSize, material);
 
@@ -97,7 +105,7 @@ namespace DreamMachine.UnityBridge
                 _torso.isKinematic = false;
                 _torso.ResetCenterOfMass();
                 _torso.ResetInertiaTensor();
-                _spine = Pivot(torso, pelvis, Lumbar, Vector3.zero, 26f, 24f, 19f);
+                _spine = Pivot(torso, _pelvis, lumbar, Vector3.zero, 26f, 24f, 19f);
             }
             else Physics.IgnoreCollision(torso.GetComponent<Collider>(), _pelvisShape);
             Pivot(_head, torso, new Vector3(0f, -.065f, -.008f), headRest - neutral + new Vector3(0f, -.065f, -.008f),
@@ -108,6 +116,7 @@ namespace DreamMachine.UnityBridge
             _pelvisId = _pelvisShape.GetInstanceID();
             _headId = _headShape.GetInstanceID();
             _seatId = _seatShape.GetInstanceID();
+            if (setup.Pelvic.HasValue) Legs = new NativeSeatedLegs(setup.Pelvic.Value, anatomy, _pelvis, _seatShape, floor, body, material);
         }
 
         public void Drive(float dt, Vector3 intent, float heldWeight)
@@ -115,11 +124,15 @@ namespace DreamMachine.UnityBridge
             _hit = _seatHit = false;
             if (DynamicTorso)
             {
-                var upright = Error(Quaternion.identity, _torso.rotation);
+                var upright = Error(Legs?.Lean ?? Quaternion.identity, _torso.rotation);
                 var speed = _torso.angularVelocity;
-                var passive = Vector3.ClampMagnitude(_setup.Stiffness * upright - 2.5f * speed, 18f);
+                var passive = Legs?.Movable == true
+                    ? Vector3.ClampMagnitude(_setup.Stiffness * Error(_pelvis.rotation, _torso.rotation) -
+                        2.5f * (speed - _pelvis.angularVelocity), 18f)
+                    : Vector3.ClampMagnitude(_setup.Stiffness * upright - 2.5f * speed, 18f);
                 _command = U(SeatedPosture.Command(_setup.Mode, N(upright), N(speed), N(intent - Pelvis), 4.4f + heldWeight));
                 _torso.AddTorque(passive + _command);
+                if (Legs?.Movable == true) _pelvis.AddTorque(-passive - _command);
                 _work += Mathf.Abs(Vector3.Dot(_command, speed)) * dt;
                 _effort += _command.magnitude * dt;
             }
@@ -135,6 +148,10 @@ namespace DreamMachine.UnityBridge
         { if (DynamicTorso && angularImpulse != Vector3.zero) _torso.AddTorque(angularImpulse, ForceMode.Impulse); }
 
         public bool Monitors(int id) => id == _seatId || id == _pelvisId || id == _headId;
+        public Collider ColliderById(int id) => id == _headId ? _headShape : id == _seatId ? _seatShape : id == _pelvisId ? _pelvisShape : null;
+
+        public void SetLoadBodies(Rigidbody upper, Rigidbody forearm, Rigidbody palm, Rigidbody[] fingers)
+        { Legs?.SetUpperBodies(_torso, _head, upper, forearm, palm, fingers[0], fingers[1]); }
 
         public void Contact(int first, int second, float impulse, Collider armPiece)
         {

@@ -22,6 +22,8 @@ namespace DreamMachine.Tests
         [TestCase(HouseholdGripPolicy.VisualCoordination, VisualEstimateSource.GeometryObservation, true)]
         [TestCase(HouseholdGripPolicy.H9Passive, VisualEstimateSource.Predicted, false)]
         [TestCase(HouseholdGripPolicy.H9Reactive, VisualEstimateSource.GeometryObservation, true)]
+        [TestCase(HouseholdGripPolicy.H10Passive, VisualEstimateSource.Predicted, false)]
+        [TestCase(HouseholdGripPolicy.H10Reactive, VisualEstimateSource.GeometryObservation, true)]
         public void VisualTransferCommitsPhysicsAndOnlyTheActorsMeasuredSighting(HouseholdGripPolicy policy, VisualEstimateSource source, bool seen)
         {
             var world = Create();
