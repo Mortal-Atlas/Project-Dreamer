@@ -1,5 +1,9 @@
 # Implementation progress
 
+## Phase H13 · hearing through real household contacts · November 28, 2026
+
+The existing supported Ball station now measures actual surface impulses and sends learner-local cues into a bounded investigation policy. Both acting learners redirected and confirmed, and silent and acoustically masked controls did not investigate. Restored experience changed predictions and the unified route tied. A separate native study isolated wrong-direction load transfer to the sagittal span command. Two forward trials passed all gates on the same raised-seat Arthur fit. Stable touch samples reached six physical regions. [H13 protocol, findings and continuation](MULTISENSORY_INVESTIGATION_H13.md)
+
 ## Phase H12 · corrective investigation of the physical Ball · November 28, 2026
 
 The Ball tray now supports a learner-selected floor or shelf look. It stores the two predictions before sampling and links separate physical evidence to the next decision. Retained, masked and unified conditions each found the Ball in one of two native contexts. Retained experience changed the selected site but did not improve the aggregate result. Arthur's unseen relocation caused a miss, and that miss redirected his next look one tick later. The auditory, whole-body coordination, tactile and unified-retargeting work remains open with explicit dependencies. [H12 report and continuation](EXPERIENCE_DRIVEN_COGNITION_H12.md)

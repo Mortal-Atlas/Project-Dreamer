@@ -1,0 +1,7 @@
+learner,tick,receptor,segment,local_x,local_y,local_z,normal_n,tangent_n,contact_s,window_s,slip_ms
+son,1,RightThumbPad,RightThumb,0.036617,-0.061974,0.157997,0.66349,0.00000,0.040,0.050,0.156430
+son,1,LeftSole,LeftFoot,-0.001137,-0.017090,-0.027088,15.04521,0.00000,0.040,0.050,0.000470
+son,1,RightSole,RightFoot,-0.001151,-0.017089,-0.027119,15.09355,0.00000,0.040,0.050,0.000424
+son,1,PelvisSurface,Pelvis,0.003343,-0.046499,0.036265,85.99163,0.00000,0.050,0.050,0.000914
+son,31,RightIndexPad,RightIndex,-0.031635,0.018386,0.164119,1.99722,0.00000,0.015,0.050,0.008407
+son,51,TorsoSurface,Torso,0.033616,-0.055728,0.074751,45.49923,0.00000,0.030,0.050,0.230095

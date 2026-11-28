@@ -2,6 +2,15 @@
 
 Updated November 28, 2026.
 
+## Phase H13 multisensory investigation
+
+- Branch `feature/embodiment-contact-lab`, [draft PR #8](https://github.com/Mortal-Atlas/Project-Dreamer/pull/8) targeting protected `main`. H12 baseline `2d96871d4a556cfbe1ab5e4f0096bccb9361febb`. Hearing protocol frozen at `0e78659b2d728c3fa3fa3520b7187622140fba38`. Keep initial pilot and previous evidence separately. [H13 report](MULTISENSORY_INVESTIGATION_H13.md)
+- **Hear transfer** enables native floor and shelf impact measurement. The shared kernel derives separate head-local cues for Arthur and Alice. The active transfer remains researcher-assigned. An available cue can then independently initiate a look using stored, inferred and firsthand evidence with explicit provenance. [Source and receiver boundary](MULTISENSORY_INVESTIGATION_H13.md#sensory-and-action-boundary)
+- Both acting learners heard, looked and confirmed. Silent or acoustically masked trials produced no investigation. Visual masking preserved the look and made sight unavailable. Retained associations raised forecasts without changing the choice on the two strong cues. The unified comparison tied. Camera-disabled and listener-paused native runs matched byte for byte. The exploratory stale replay redirected Alice after a miss and remained unsuccessful. [Hearing, correction and parity](MULTISENSORY_INVESTIGATION_H13.md#native-hearing-and-investigation-results)
+- H13 axis protocol at `9c35f4dcf13cfc0bf5b1ba04895de9087cac71c7` isolated the wrong backward sign to the span path. Extension-only and combined commands passed on one raised-seat Arthur fit. Other fits remain unqualified. The native tactile probe measured all six stable channels and shared frame IDs now reach the private avatar's pivot lookup. [Leg and anatomy results](MULTISENSORY_INVESTIGATION_H13.md#sagittal-leg-results)
+- Release .NET passed 140/140 and Unity Edit Mode 141/141. H12 and H10 restored in fresh Unity processes, and C.1.4 reproduced its 32 trial outcomes. [Verification and cost](MULTISENSORY_INVESTIGATION_H13.md#performance-and-remaining-work)
+- Next, connect a head-local cue to H9's physical neck and validate moving-head confirmation on one measured impact from a different object or material. Compare cue suppression and genuinely ambiguous sources. Continue native-to-skin calibration and extension qualification separately. Wider attention scheduling, calibrated skin, exact active-contact restoration and unified skinned motion remain open. [H13 dependencies](MULTISENSORY_INVESTIGATION_H13.md#performance-and-remaining-work)
+
 ## Phase H12 experience-driven Ball investigation
 
 - Branch `feature/embodiment-contact-lab`, [draft PR #8](https://github.com/Mortal-Atlas/Project-Dreamer/pull/8) targeting protected `main`. H11 baseline `353d120654052cdfa10ea32cd5187f909a53b200`. The H12 protocol was amended at `0164d8a5b93499b1a453602d55fdd53f70d21525` to keep both selected windows within the existing sensor range. Keep the original truncated native evidence separately. [Protocol and evidence](EXPERIENCE_DRIVEN_COGNITION_H12.md)

@@ -1,5 +1,11 @@
 # Isolated Unity observer experiment
 
+## H13 physical hearing
+
+Run the guarded launcher with **-Study Hearing**. **Development** makes two actual native Ball impacts, **HeldOut** restores those checkpoints and scores receiver conditions and native tactile samples, and **Supplement** compares exposure and world bytes with the human-facing listener paused and camera disabled. [Protocol and measured scope](../../docs/MULTISENSORY_INVESTIGATION_H13.md)
+
+Use **-Study LegAxes** with **Development** and **HeldOut** for the unladen extension/span decomposition. Full traces stay in the scratch product. [Frozen gait dependencies and gates](../../docs/MULTISENSORY_INVESTIGATION_H13.md#sagittal-leg-control-protocol)
+
 ## H12 two-choice Ball inspection
 
 Run [the audited launcher](Run-VisualPlacementAudit.ps1) with **-Study BallChoice**. Use **Development** for two real placements and native preparation, **HeldOut** for the matched retained, masked and unified look policies, and **Supplement** for the corrected-state fresh restore. The existing **Choose look** button supplies the observation path. [H12 protocol and results](../../docs/EXPERIENCE_DRIVEN_COGNITION_H12.md)

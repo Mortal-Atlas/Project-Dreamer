@@ -538,6 +538,16 @@ The clock checkpoint extends K evidence for §§5–7, 116, 124, 133 and 169. Pa
 | H12 §§20–22 | [Physical and visual skeleton audit](MINIMUM_VIABLE_SQUIRE.md#shared-body-and-skinned-alignment-findings) | Deferred | Authoritative joint frames and live skinned pose validation, reusable muscle/actuator coordination. |
 | H12 §§1–3, 25–30 | [H12 verification, outstanding work and reproduction](EXPERIENCE_DRIVEN_COGNITION_H12.md) | Scoped to the cognitive slice | Preserve other workstreams and existing scientific results. |
 
+## Phase H13 multisensory investigation and body coordinates
+
+| Requirement | Implementation and evidence | Status | Open work |
+| --- | --- | --- | --- |
+| H13 §§4–10 · live hearing | [Native substep emitter, personal receiver and matched exposure study](MULTISENSORY_INVESTIGATION_H13.md#sensory-and-action-boundary) | Bounded household event model | Waveforms, moving-physical-head orientation, binaural and background-source acoustics. |
+| H13 §§11–17, 25–27 · investigation and learning | [Stimulus-triggered investigation, directional candidate, per-learner archive and retrieval control](MULTISENSORY_INVESTIGATION_H13.md#preregistered-comparisons) | Bounded to settled household windows | Broader attention scheduling and habituation, independent voluntary goals, legitimate unfamiliar-material transfer. |
+| H13 §§18–22 · body mapping and touch | [Stable body frames and sampled local force channels](MULTISENSORY_INVESTIGATION_H13.md) | Partially integrated | Physically driven avatar validation across fit and motion, actuator abstraction, dense calibrated skin. |
+| H13 §§23–24 · lower-body geometry | [H11 native baseline](FOUNDATIONAL_INTEGRATION_H11.md#backward-transfer-diagnosis) · [H13 isolated span and extension results](MULTISENSORY_INVESTIGATION_H13.md#sagittal-leg-results) | Verified on one fitted configuration | Qualify return and stable unloaded response across fits before any supported rising trial. |
+| H13 §§1–3, 28–32 · reproducibility and root requirements | [Evidence and checkpoint](MULTISENSORY_INVESTIGATION_H13.md) · [Master workstream audit](MASTER_WORKSTREAM_TRACEABILITY.md) | See measured scope | Preserve private assets, paid-service independence, older experiments and mid-contact restore boundary. |
+
 ## Physical development and motor vocabulary addendum
 
 The [nervous-system audit](PHYSICAL_NERVOUS_SYSTEM_SPECIFICATION.md#existing-system-audit) identifies existing fixture evidence and integration gaps. The [acceptance plan](PHYSICAL_NERVOUS_SYSTEM_SPECIFICATION.md#experimental-acceptance) records matched tests and scope for the related master requirements §§5–6, 12–21, 46–49, 56–57, 62–64, 92, 128–132, 137, 156–158, 170, 172 and 175.

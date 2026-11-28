@@ -1,0 +1,17 @@
+﻿# Restored floor checkpoint tick 203
+son seed=303 tick=87 aural:h13:heard:1 firsthand-h13-auditory | Heard an impact | Head-local bearing -22.0 deg; uncertainty 4.0; level 0.44898; duration 0.065s; bright.
+son seed=303 tick=100 aural:h13:outcome:1 firsthand-h13-confirmation | bright:Seen | Prediction aural:h13:prediction:1. Visual space:h5:ball:3.
+son seed=303 tick=100 aural:h13:prediction:1 h13-preaction-prediction | Ball is one possible explanation, look toward Shelf | Stimulus-triggered. Heard aural:h13:heard:1. Retrieved . Direction 0.250; floor 0.000; shelf 0.436. Selected 0.436.
+daughter seed=404 tick=87 aural:h13:heard:1 firsthand-h13-auditory | Heard an impact | Head-local bearing 60.0 deg; uncertainty 4.0; level 0.08740; duration 0.065s; bright.
+daughter seed=404 tick=190 aural:h13:heard:2 firsthand-h13-auditory | Heard an impact | Head-local bearing 2.0 deg; uncertainty 4.0; level 0.85708; duration 0.035s; dull.
+daughter seed=404 tick=100 aural:h13:outcome:1 firsthand-h13-confirmation | bright:Unavailable | Prediction aural:h13:prediction:1. Visual Visual path unavailable..
+daughter seed=404 tick=203 aural:h13:outcome:2 firsthand-h13-confirmation | dull:Seen | Prediction aural:h13:prediction:2. Visual space:h5:ball:3.
+daughter seed=404 tick=100 aural:h13:prediction:1 h13-preaction-prediction | Ball is one possible explanation, look toward Shelf | Stimulus-triggered. Heard aural:h13:heard:1. Retrieved . Direction 0.250; floor 0.390; shelf 0.498. Selected 0.498.
+daughter seed=404 tick=203 aural:h13:prediction:2 h13-preaction-prediction | Ball is one possible explanation, look toward Floor | Stimulus-triggered. Heard aural:h13:heard:2. Retrieved . Direction 0.250; floor 0.439; shelf 0.000. Selected 0.439.
+# Exploratory replay of the previous native shelf impact; the Ball remains on the floor
+son activity=Eat open_level=0.18056
+  decision=1 site= outcome= forecast= retrieved=
+  decision=2 site= outcome= forecast= retrieved=
+daughter activity=Rest open_level=0.47077
+  decision=1 site=Shelf outcome=Miss forecast=0.4356 retrieved=
+  decision=2 site=Direction outcome=Miss forecast=0.1200 retrieved=aural:h13:outcome:3
