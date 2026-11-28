@@ -190,3 +190,7 @@ Independent native comparisons retain 5 ms substeps. C.1.4 reports recovery-spec
 ## H10 coupled seated support
 
 Across 11 matched manipulation cases per policy, median PhysX cost was 1.108 ms per shared tick for H9 Reactive and 1.496 ms for H10 Reactive. H10 also measured lower-body control, contact processing, depth and fusion separately. With the native station inactive, 16 paired four-person Living benchmarks measured 33,460 ticks/s for H9 and 33,495 for H10. Eight paired 12-person runs measured 20,620 and 20,659 ticks/s. Checkpoint size and timed current-thread allocation matched in the four-person benchmark. [Native timing, observed memory, restore cost and paired samples](DYNAMIC_PELVIS_H10.md#native-performance)
+
+## H11 foundational integration
+
+Held-out unladen trials took 1.20–1.27 ms median PhysX time per shared tick across the three policies. The paired Release headless kernel measured four-person Living medians of 33,962 ticks/s for H10 and 34,578 for H11. The 12-person medians were 21,634 and 21,452. Both populations' ranges overlapped. [Full H11 timing and test scope](FOUNDATIONAL_INTEGRATION_H11.md#runtime-independence-regressions-and-cost)
