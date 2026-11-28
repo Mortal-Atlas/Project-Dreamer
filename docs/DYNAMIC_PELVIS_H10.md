@@ -32,7 +32,7 @@ The initial development run exposed thigh–torso and hand–shin overlap. Its l
 
 ### Directional transfer with the wrist held
 
-Entries show baseline → late pulse → return. Feet share is `(left + right) / (seat + left + right)`. Left share is `left / (left + right)`. These are the measured vertical contact forces. H10 Anchored loads its rigid joint and has zero seat load in this fit. H9 has no feet telemetry. Every isolated H10 posture probe registered zero guard load.
+Entries show baseline → late pulse → return. Feet share is `(left + right) / (seat + left + right)`. Left share is `left / (left + right)`. These use measured contact-normal forces. H10 Anchored loads its rigid joint and has zero seat load in this fit. H9 has no feet telemetry. Every isolated H10 posture probe registered zero guard load.
 
 | Policy / demand | Feet share of seat and feet (%) | Left share of feet (%) | Seat force (N) |
 | --- | ---: | ---: | ---: |
@@ -78,7 +78,7 @@ Counts are out of 11 per policy. A settled object can be outside its destination
 
 H10 Reactive completed the raised-seat and staggered-foot cases. Anticipatory also completed home-neutral and looser-tone. The higher shelf failed in all five conditions. Among completed placements, release-window drift, drift through settlement and final horizontal error were 1.76–3.51, 6.17–13.35 and 36.67–42.16 mm for H9, 2.46–5.19, 15.25–22.88 and 36.67–47.38 mm for H10 Reactive, and 1.90–4.36, 9.28–20.15 and 32.73–60.85 mm for H10 Anticipatory. Both active H10 conditions also had one penetration failure and one settlement outside the destination. One passive attempt was still waiting for rest at the limit.
 
-The pelvic disturbance applied about 0.78 N·s to the three movable conditions. The active controls first registered a correction at the next 50 ms sample. Passive failed before the first planned Ball load and the active conditions received one and two load ticks. H9 received all five Ball load ticks and completed without the pelvic impulse, which its fixed reference cannot accept. All three movable conditions failed loaded hold. Peak guard forces across all manipulation trials reached 393, 722 and 773 N for Passive, Reactive and Anticipatory. Peak manipulation penetration across the cohort was 2.57 mm. The constraint and contacts can carry substantial impulse even when the mean guard force falls. Large leg work includes corrective effort during slipping and unstable contacts. These data support isolated directional control and some physically completed placements. They leave guard dependence, high displacements, posterior redistribution, sensory calibration and whole-body balance unresolved. [All 80 outcomes](evidence/phase-h10-heldout-summary.csv) · [Sampled events](evidence/phase-h10-heldout-milestones.csv) · [Verified held-out sources](evidence/phase-h10-heldout-source.txt)
+The pelvic disturbance applied about 0.78 N·s to the three movable conditions. The active controls first registered a correction at the next 50 ms sample. Passive failed before the first planned Ball load and the active conditions received one and two load ticks. H9 received all five Ball load ticks and completed without the pelvic impulse, which its fixed reference cannot accept. All three movable conditions failed loaded hold. Sampled peak guard forces across all manipulation trials reached 393, 722 and 773 N for Passive, Reactive and Anticipatory. Peak manipulation penetration across the cohort was 2.57 mm. The constraint and contacts can carry substantial impulse even when the mean guard force falls. The work metric integrates absolute torque × angular speed, including corrective effort during slipping and unstable contacts. It does not measure physiological energy. These data support isolated directional control and some physically completed placements. They leave guard dependence, high displacements, posterior redistribution, sensory calibration and whole-body balance unresolved. [All 80 outcomes](evidence/phase-h10-heldout-summary.csv) · [Sampled events](evidence/phase-h10-heldout-milestones.csv) · [Verified held-out sources](evidence/phase-h10-heldout-source.txt)
 
 ## Household demonstration and restoration
 
@@ -90,7 +90,7 @@ The world checkpoint records the real settled Ball and links append-only persona
 
 ## Native performance
 
-Median milliseconds per shared tick from the 55 physical manipulation attempts, including failures:
+The table shows median milliseconds per shared tick from the 55 physical manipulation attempts, including failures.
 
 | Policy | PhysX | Lower-body command | Posture command | Sensor and contact processing | Depth | Fusion |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -103,6 +103,25 @@ Median milliseconds per shared tick from the 55 physical manipulation attempts, 
 Unity uses 200 Hz physics, 20 Hz manipulation/force samples, and 10 Hz depth. Commands and perception use bounded arithmetic and prior readings. No language model runs in this loop. One native household station is active at a time. Simultaneous multi-learner native stepping and incremental per-body memory remain unmeasured.
 
 The camera-off household run with trace instrumentation took 2.867 ms per 50 ms shared tick. PhysX accounted for 1.547 ms, lower-body commands for 0.129 ms, posture for 0.033 ms, sensor/contact processing for 0.116 ms, depth for 0.200 ms, and fusion for 0.007 ms. The observed run took 4.898 ms per tick while making explicit captures. Open and closed peak whole-editor working sets were 3.48 and 3.47 GB. The working set covers the entire loaded project. DX12 render submission measured 1.54 ms live and 1.46 ms during replay. Restore publication and validation took 64.56 ms for Arthur and 60.98 ms for Alice. Their respective settled checkpoints were 23,488 and 23,422 bytes, with 426,431 and 366,704 byte evidence tapes.
+
+The paired Release kernel benchmark ran after the isolated Unity process exited. It used the 16 × 16 Laptop grid, seed 11, 30 warm-up ticks and 2,000 timed ticks per process. Sixteen alternating four-person Living pairs measured median throughput of 33,460 ticks/s for H9 and 33,495 for H10, with ranges of 32,029–34,440 and 32,291–35,092. Eight alternating 12-person kernel pairs measured 20,620 and 20,659 ticks/s, with ranges of 20,129–20,996 and 20,369–21,031. The four-person cases each allocated 390,120 current-thread bytes and produced 27,575-byte checkpoints on both revisions. Both populations' paired ranges overlapped. These kernel measurements exclude the native station. [Paired Release samples](evidence/phase-h10-kernel-paired.csv)
+
+## Automated verification and reproduction
+
+Release .NET passed 138/138. Unity 6000.3.19f1 Edit Mode passed 139/139 with zero failures, skips or inconclusive tests. Eight separate DX12 household processes passed the H10 mode, learner, observation and restore assertions. The rendered live, replay, anchored and passive scenes were inspected at 1280 × 720. MCP reported the owner editor in the `DreamMachine` scene with compilation idle. The native experiment and renders ran in a separate product and data directory.
+
+The C.1.4 native regression reproduced the existing recovery counts across 32 attempts at 5 ms. Both active controls recovered 8/8 with no body contact, the combined reference recovered 5/8, and early cancellation alone recovered 0/8. No condition completed a step. [C.1.4 rerun](evidence/phase-h10-c14-regression.csv)
+
+The prior H9 successful transfer and failed return and the H8 successful transfer restored in separate Unity processes with their original checkpoint bytes. The H5–H9 tracked evidence remained unchanged. The isolated H10 suite and native checks reported no `QuaternionToEuler` error or native crash.
+
+Run the Release .NET suite with `dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`. For the native experiment, use a separate Unity project copy with `productName: Dreamer Audit Isolated Smoke`. Run the commands below from the pinned protocol revision to reproduce its audited physical sources and package files.
+
+```powershell
+.\tools\unity\Run-VisualPlacementAudit.ps1 -ProjectPath $scratch -Study Pelvis -Phase Development -LogFile "$env:TEMP\dreamer-h10-dev.log"
+.\tools\unity\Run-VisualPlacementAudit.ps1 -ProjectPath $scratch -Study Pelvis -Phase HeldOut -LogFile "$env:TEMP\dreamer-h10-heldout.log"
+```
+
+For household verification, copy `tools/unity/HouseholdArmSmoke.cs` to the scratch project's `Assets/Editor`. Run `HouseholdArmSmoke.H10Run`, `H10ObserverClosed`, `H10Alice`, `H10Restart`, `H10RestartAlice`, `H10Anchored`, `H10Passive` and `H10Anticipatory` via Unity `-batchmode -force-d3d12 -executeMethod`, each in its own process. Run the first three in that order so the comparison and restore checks have their input artifacts. [Unity harness index](../tools/unity/README.md)
 
 ## Next dependency
 

@@ -186,3 +186,7 @@ In DX12 editor Play Mode, 160 direct household view updates averaged 0.0223 ms e
 ## C.1.4 and H1
 
 Independent native comparisons retain 5 ms substeps. C.1.4 reports recovery-specific work and timing by controller, separate from household kernel throughput. H1 reports native integration, hand command, contact, capture, browser refresh and CPU camera cost, plus an eight-pair Living benchmark against the rebuilt L.4 baseline. [Prelift measurements](LOWER_BODY_C14.md#native-comparisons) [Hand and Living measurements](PHYSICAL_HAND_H1.md#measured-cost)
+
+## H10 coupled seated support
+
+Across 11 matched manipulation cases per policy, median PhysX cost was 1.108 ms per shared tick for H9 Reactive and 1.496 ms for H10 Reactive. H10 also measured lower-body control, contact processing, depth and fusion separately. With the native station inactive, 16 paired four-person Living benchmarks measured 33,460 ticks/s for H9 and 33,495 for H10. Eight paired 12-person runs measured 20,620 and 20,659 ticks/s. Checkpoint size and timed current-thread allocation matched in the four-person benchmark. [Native timing, observed memory, restore cost and paired samples](DYNAMIC_PELVIS_H10.md#native-performance)
