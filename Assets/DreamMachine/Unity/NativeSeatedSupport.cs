@@ -46,7 +46,7 @@ namespace DreamMachine.UnityBridge
         }
     }
 
-    // The pelvis is fixed to the bench. The lumbar joint carries the upper-body load.
+    // A legacy bench fixes the pelvis. A movable pelvis receives the opposite lumbar torque.
     internal sealed class NativeSeatedSupport
     {
         public static readonly Vector3 PelvisSize = new Vector3(.214f, .093f, .138f);
@@ -86,7 +86,9 @@ namespace DreamMachine.UnityBridge
             _pelvisShape = Box(_pelvis, PelvisSize, material);
             var seat = body("fixture.seat", seatBase + SeatOffset, 4f);
             seat.isKinematic = true;
-            _seatShape = Box(seat, SeatSize, material);
+            var seatSize = SeatSize;
+            seatSize.z = setup.Pelvic?.SeatDepth ?? SeatSize.z;
+            _seatShape = Box(seat, seatSize, material);
 
             float headRadius = Mathf.Clamp(.56f * anatomy.Head, .070f, .105f);
             Vector3 headRest = neutral + new Vector3(-.04f, .238f, .021f);

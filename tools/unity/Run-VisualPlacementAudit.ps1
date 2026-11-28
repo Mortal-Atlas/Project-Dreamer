@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][string]$ProjectPath,
     [Parameter(Mandatory)][ValidateSet('Development', 'HeldOut', 'Supplement')][string]$Phase,
     [Parameter(Mandatory)][string]$LogFile,
-    [ValidateSet('Visual', 'Seated', 'Pelvis')][string]$Study = 'Visual',
+    [ValidateSet('Visual', 'Seated', 'Pelvis', 'Unloading')][string]$Study = 'Visual',
     [string]$Unity = 'C:\Program Files\Unity\Hub\Editor\6000.3.19f1\Editor\Unity.exe'
 )
 
@@ -24,6 +24,7 @@ $scope = @('Assets/DreamMachine', 'Assets/Settings', 'Assets/Scenes/DreamMachine
     'Packages/manifest.json', 'Packages/packages-lock.json', 'tools/unity/VisualPlacementStudy.cs')
 if ($Study -eq 'Seated') { $scope += @('tools/unity/SeatedPlacementStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
 if ($Study -eq 'Pelvis') { $scope += @('tools/unity/PelvicTransferStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
+if ($Study -eq 'Unloading') { $scope += @('tools/unity/SeatUnloadingStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
 if ($Phase -ne 'Development' -and (git -C $source status --porcelain -- $scope)) {
     throw 'Commit the controller, configuration and study before running a scored cohort.'
 }
@@ -54,6 +55,7 @@ $method = switch ($Study) {
     'Visual' { "VisualPlacementStudy.$entry" }
     'Seated' { "SeatedPlacementStudy.$entry" }
     'Pelvis' { "PelvicTransferStudy.$entry" }
+    'Unloading' { "SeatUnloadingStudy.$entry" }
 }
 try {
     $process = Start-Process -FilePath $Unity -ArgumentList "-batchmode -force-d3d12 -projectPath `"$scratch`" -executeMethod $method -logFile `"$LogFile`"" -WindowStyle Hidden -PassThru

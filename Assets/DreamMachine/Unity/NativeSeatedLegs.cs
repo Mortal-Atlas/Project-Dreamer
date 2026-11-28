@@ -7,19 +7,29 @@ using NVector2 = System.Numerics.Vector2;
 
 namespace DreamMachine.UnityBridge
 {
+    [Flags]
+    public enum SeatedDemandChannels : byte
+    {
+        Neither = 0, LegGeometry = 1, TorsoLean = 2, Both = LegGeometry | TorsoLean
+    }
+
     public readonly struct PelvisBenchSetup
     {
         public readonly PelvicSupportMode Mode;
-        public readonly float SeatHeight, Stagger, InitialOffset, Tone;
+        public readonly float SeatHeight, Stagger, InitialOffset, Tone, SeatDepth;
+        public readonly SeatedDemandChannels Channels;
 
         public PelvisBenchSetup(PelvicSupportMode mode, float seatHeight = 0f, float stagger = 0f,
-            float initialOffset = 0f, float tone = 1f)
+            float initialOffset = 0f, float tone = 1f, float seatDepth = .23f,
+            SeatedDemandChannels channels = SeatedDemandChannels.Both)
         {
             if (!(mode >= PelvicSupportMode.Anchored && mode <= PelvicSupportMode.Anticipatory &&
                 Mathf.Abs(seatHeight) <= .028f && Mathf.Abs(stagger) <= .045f &&
-                Mathf.Abs(initialOffset) <= .024f && tone >= .65f && tone <= 1.25f))
+                Mathf.Abs(initialOffset) <= .024f && tone >= .65f && tone <= 1.25f &&
+                seatDepth >= .18f && seatDepth <= .29f && (channels & ~SeatedDemandChannels.Both) == 0))
                 throw new ArgumentOutOfRangeException(nameof(mode));
             Mode = mode; SeatHeight = seatHeight; Stagger = stagger; InitialOffset = initialOffset; Tone = tone;
+            SeatDepth = seatDepth; Channels = channels;
         }
     }
 
@@ -83,7 +93,10 @@ namespace DreamMachine.UnityBridge
         bool _collision;
 
         public bool Movable => _guard != null;
-        public Quaternion Lean => Quaternion.Euler(8f * _demand.z, 0f, -7f * _demand.x);
+        bool DemandsLegGeometry => (_setup.Channels & SeatedDemandChannels.LegGeometry) != 0;
+        public Quaternion Lean => (_setup.Channels & SeatedDemandChannels.TorsoLean) != 0
+            ? Quaternion.Euler(8f * _demand.z, 0f, -7f * _demand.x)
+            : Quaternion.identity;
         public PelvisReading Reading { get; private set; }
 
         public NativeSeatedLegs(PelvisBenchSetup setup, HumanoidDimensions anatomy, Rigidbody pelvis, Collider seat, Collider floor,
@@ -165,14 +178,19 @@ namespace DreamMachine.UnityBridge
             _plan = SeatedLoadTransfer.Plan(_setup.Mode, demand, _filteredSupport.x, _filteredSupport.y, _filteredSupport.z,
                 new NVector2(offset.x + .06f * momentum.x, offset.z + .06f * momentum.z), carriedWeight);
             _demand = Vector3.MoveTowards(_demand, new Vector3(_plan.Lean.X, 0f, _plan.Lean.Y), .13f);
-            _lift = Mathf.MoveTowards(_lift, _plan.Lift, .0012f);
-            _bias = Mathf.MoveTowards(_bias, _plan.Bias, .0008f);
+            // A research ablation keeps neutral load feedback while withholding the changed leg geometry.
+            var legPlan = DemandsLegGeometry ? _plan : SeatedLoadTransfer.Plan(_setup.Mode, NVector2.Zero,
+                _filteredSupport.x, _filteredSupport.y, _filteredSupport.z,
+                new NVector2(offset.x + .06f * momentum.x, offset.z + .06f * momentum.z), carriedWeight);
+            _lift = Mathf.MoveTowards(_lift, legPlan.Lift, .0012f);
+            _bias = Mathf.MoveTowards(_bias, legPlan.Bias, .0008f);
             for (int i = 0; i < _contacts.Length; i++) _contacts[i].BeginTick();
         }
 
         public void Drive(float dt)
         {
             _collision = false;
+            var legDemand = DemandsLegGeometry ? _demand : Vector3.zero;
             for (int side = 0; side < 2; side++)
             {
                 int start = side * 3;
@@ -181,8 +199,8 @@ namespace DreamMachine.UnityBridge
                 var foot = _foot[side];
                 float elevation = _lift + handed * _bias;
                 var rest = _setup.Mode < PelvicSupportMode.Reactive ? _rest[side] :
-                    GroundedGait.FitLeg(_thigh, _shin, hip.y - foot.y + elevation, foot.z - hip.z - .052f * _demand.z);
-                float roll = -.10f * _demand.x;
+                    GroundedGait.FitLeg(_thigh, _shin, hip.y - foot.y + elevation, foot.z - hip.z - .052f * legDemand.z);
+                float roll = -.10f * legDemand.x;
                 DriveJoint(start, rest.Hip, roll, dt);
                 DriveJoint(start + 1, rest.Knee, 0f, dt);
                 DriveJoint(start + 2, rest.Ankle, -roll, dt);
