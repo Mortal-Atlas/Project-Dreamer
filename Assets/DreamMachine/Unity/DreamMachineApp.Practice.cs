@@ -282,7 +282,6 @@ namespace DreamMachine.UnityBridge
 
         void DrawPractice()
         {
-            DrawActiveLook();
             bool show = _practiceReplay != null || (_ballTab ? _practiceHand != null : _sim?.PhysicalPractice?.Active == true);
             if (!show) { if (_practiceRoot != null) _practiceRoot.gameObject.SetActive(false); return; }
             if (!_actors.TryGetValue(HouseholdGripSession.Arthur, out var actor)) return;

@@ -33,6 +33,7 @@ namespace DreamMachine.UnityBridge
     public sealed class NativeActivePerception : IDisposable
     {
         public static readonly Vector3 WoodSize = new Vector3(.16f, .12f, .14f);
+        public static readonly Vector3 StationOrigin = new Vector3(-.56f, 0f, 1.88f);
         static readonly Vector3 WristRest = new Vector3(.106f, .16446f, -.408f);
         static readonly Vector3 NeutralEye = new Vector3(-.129f, .626f, -.538f);
         readonly WorldSimulation _world;
@@ -79,7 +80,7 @@ namespace DreamMachine.UnityBridge
             var position = NeutralEye + direction * setup.Range;
             position.y = setup.DropHeight + ObjectSize.y * .5f;
             var shelf = new Vector3(-1f, HouseholdLife.BallShelfTop, -.75f);
-            var bench = new HouseholdHandSetup(new Vector3(-.56f, 0f, 1.88f), position, Quaternion.identity, shelf, shelf, 0f);
+            var bench = new HouseholdHandSetup(StationOrigin, position, Quaternion.identity, shelf, shelf, 0f);
             _lab = new NativeHandLab(_seed, wood ? .15f : .082f, radius, wood ? .63f : HouseholdLife.BallFriction,
                 3.2f, placement: true, objectSetup: wood ? new HandObjectSetup(HandObjectShape.Box, WoodSize) : null,
                 household: bench, articulated: new ArmBenchSetup(true, developmentDays: setup.FitDays),

@@ -307,7 +307,7 @@ namespace DreamMachine.UnityBridge
         static Vector3 GravityTorque(Rigidbody body, Vector3 pivot, float extraMass = 0f) =>
             Vector3.Cross(body.worldCenterOfMass - pivot, -Physics.gravity * (body.mass + extraMass));
 
-        static void Pair(Rigidbody child, Rigidbody parent, Vector3 torque)
+        internal static void Pair(Rigidbody child, Rigidbody parent, Vector3 torque)
         {
             child.AddTorque(torque);
             if (!parent.isKinematic) parent.AddTorque(-torque);

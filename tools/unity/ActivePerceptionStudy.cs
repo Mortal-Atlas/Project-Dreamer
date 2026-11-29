@@ -135,8 +135,8 @@ internal static class ActivePerceptionStudy
     {
         Camera camera = Camera.main;
         Vector3 head = skin.bones[1].position;
-        camera.transform.position = head + new Vector3(-.95f, .77f, 1.30f);
-        camera.transform.LookAt(head + new Vector3(0f, -.21f, .19f));
+        camera.transform.position = head + new Vector3(-.68f, .58f, 1.22f);
+        camera.transform.LookAt(head + new Vector3(.36f, -.23f, .33f));
         var target = new RenderTexture(1280, 720, 24);
         var pixels = new Texture2D(1280, 720, TextureFormat.RGB24, false);
         var old = RenderTexture.active;
@@ -148,6 +148,9 @@ internal static class ActivePerceptionStudy
             foreach (var c in canvases) { c.renderMode = RenderMode.ScreenSpaceCamera; c.worldCamera = camera; c.planeDistance = .44f; }
             Canvas.ForceUpdateCanvases();
             camera.Render();
+            long timestamp = Stopwatch.GetTimestamp();
+            for (int i = 0; i < 8; i++) camera.Render();
+            Debug.Log(FormattableString.Invariant($"H14_RENDER {1000d * (Stopwatch.GetTimestamp() - timestamp) / Stopwatch.Frequency / 8d:F3}ms CPU submission per frame"));
             RenderTexture.active = target;
             pixels.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0);
             pixels.Apply();

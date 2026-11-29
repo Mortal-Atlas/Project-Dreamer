@@ -151,8 +151,7 @@ namespace DreamMachine.UnityBridge
             var neck = Vector3.ClampMagnitude(4.2f * Error(desiredHead, _head.rotation) -
                 .85f * (_head.angularVelocity - (_setup.Mode >= SeatedSupportMode.Reactive ? Vector3.zero : _torso.angularVelocity)), 2.1f);
             NeckTorque = neck;
-            _head.AddTorque(neck);
-            if (DynamicTorso) _torso.AddTorque(-neck);
+            NativeArticulatedArm.Pair(_head, _torso, neck);
             _work += Mathf.Abs(Vector3.Dot(neck, _head.angularVelocity - _torso.angularVelocity)) * dt;
         }
 
