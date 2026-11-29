@@ -141,6 +141,9 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static float ImpactSearchWidth(float uncertainty, float confirmation) =>
+            Math.Clamp(uncertainty * (confirmation >= .7f ? 1.25f : 2f), 5f, 22f);
+
         internal static SoundLookCandidate SoundDirection(System.Numerics.Vector2 body, float worldBearing, float association)
         {
             float angle = worldBearing * (MathF.PI / 180f);

@@ -41,7 +41,7 @@ namespace DreamMachine.UnityBridge
             _practiceText = null;
             _practiceReplay = null;
             _practicePlaying = false;
-            if (_ready && _practiceRoot != null) DrawPractice();
+            if (_ready) DrawPractice();
         }
 
         void OpenPracticeTray() => _workspace?.Toggle(PracticeTray);
@@ -50,7 +50,7 @@ namespace DreamMachine.UnityBridge
         {
             _practiceText = NewLabel(area, "Physical evidence", 18);
             var rect = _practiceText.rectTransform;
-            rect.anchorMin = new Vector2(.055f, .40f);
+            rect.anchorMin = new Vector2(.055f, .57f);
             rect.anchorMax = new Vector2(.945f, .96f);
             rect.offsetMin = rect.offsetMax = Vector2.zero;
             AddPracticeRow(area, .30f, .39f, ("Sphere practice", () => SetBallTab(false)), ("Ball / switch learner", OpenBallTab),
@@ -76,6 +76,8 @@ namespace DreamMachine.UnityBridge
                 ("H10 reactive", () => BeginBallTransfer(HouseholdGripPolicy.H10Reactive)),
                 ("H10 anticipatory", () => BeginBallTransfer(HouseholdGripPolicy.H10Anticipatory)),
                 ("H9 options", () => ShowPelvisOptions(false)));
+            AddPracticeRow(area, .49f, .56f, ("Hear Ball impact", () => BeginActiveLook(ImpactMaterial.Reference)),
+                ("Hear wood impact", () => BeginActiveLook(ImpactMaterial.Wood)), ("Clear preview", ClearActiveLookPreview));
             AddPracticeRow(area, .09f, .19f, ("Earlier attempt", () => SelectPracticeRecord(-1)),
                 ("Later attempt", () => SelectPracticeRecord(1)), ("Live view", StopPracticeReplay));
             AddPracticeRow(area, 0f, .09f, ("Play / pause", () => _practicePlaying = _practiceReplay != null && !_practicePlaying),
@@ -157,6 +159,7 @@ namespace DreamMachine.UnityBridge
 
         void ClearPracticeNative()
         {
+            ClearActiveLook();
             _practiceHand?.Dispose();
             _practiceHand = null;
             _practiceFrames.Clear();
@@ -168,6 +171,7 @@ namespace DreamMachine.UnityBridge
 
         void AdvanceHouseholdTick()
         {
+            if (_activeLook != null && !_activeLook.Complete) { AdvanceActiveLook(); return; }
             if (_sim.Home?.BallTransferRunning == true) { AdvanceBallTransfer(); return; }
             if (_practiceHand?.Terminal == true && _sim.PhysicalPractice.AttemptRunning)
             {
@@ -278,6 +282,7 @@ namespace DreamMachine.UnityBridge
 
         void DrawPractice()
         {
+            DrawActiveLook();
             bool show = _practiceReplay != null || (_ballTab ? _practiceHand != null : _sim?.PhysicalPractice?.Active == true);
             if (!show) { if (_practiceRoot != null) _practiceRoot.gameObject.SetActive(false); return; }
             if (!_actors.TryGetValue(HouseholdGripSession.Arthur, out var actor)) return;
@@ -402,6 +407,7 @@ namespace DreamMachine.UnityBridge
         void RefreshPractice()
         {
             if (_practiceText == null) return;
+            if (_activeLook != null) { RefreshActiveLook(); return; }
             if (_ballTab) { RefreshBall(); return; }
             var session = _sim.PhysicalPractice;
             if (session == null)

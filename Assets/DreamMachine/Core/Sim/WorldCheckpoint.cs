@@ -58,8 +58,8 @@ namespace DreamMachine.Sim
 
         public byte[] CaptureCheckpoint()
         {
-            if (PhysicalPractice?.AttemptRunning == true || Home?.BallTransferRunning == true)
-                throw new InvalidDataException("Wait for the supported grip attempt to finish before saving.");
+            if (PhysicalPractice?.AttemptRunning == true || Home?.BallTransferRunning == true || Home?.ActiveLookRunning == true)
+                throw new InvalidDataException("Wait for the supported physical interaction to finish before saving.");
             using var payload = new MemoryStream();
             using var writer = new BinaryWriter(payload);
             writer.Write((int)Preset);

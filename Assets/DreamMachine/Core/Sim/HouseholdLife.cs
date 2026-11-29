@@ -142,7 +142,7 @@ namespace DreamMachine.Sim
                 p.Thirst = Math.Min(1f, p.Thirst + .0005f);
                 p.Eating = false;
                 if (index == SearchActor && _world.PhysicalPractice?.Active == true) continue;
-                if (ballActor == index) continue;
+                if (ballActor == index || HasActiveLook(index)) continue;
                 if (night && p.Activity != HomeActivity.Sleep)
                 {
                     if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick);

@@ -33,7 +33,7 @@ namespace DreamMachine.UnityBridge
 
         void SetBallTab(bool ball)
         {
-            if (_ballTab != ball && (_sim.PhysicalPractice?.AttemptRunning == true || _sim.Home.BallTransferRunning)) return;
+            if (_ballTab != ball && (_sim.PhysicalPractice?.AttemptRunning == true || _sim.Home.BallTransferRunning || _sim.Home.ActiveLookRunning)) return;
             if (_ballTab != ball)
             {
                 ClearPracticeNative();
@@ -44,7 +44,6 @@ namespace DreamMachine.UnityBridge
             if (_ballActions != null) _ballActions.SetActive(ball);
             if (_seatedActions != null) _seatedActions.SetActive(ball && !_showPelvisOptions);
             if (_pelvisActions != null) _pelvisActions.SetActive(ball && _showPelvisOptions);
-            if (_practiceText != null) _practiceText.rectTransform.anchorMin = new Vector2(.055f, ball ? .49f : .40f);
             RefreshPractice();
         }
 
@@ -69,6 +68,7 @@ namespace DreamMachine.UnityBridge
                 RefreshPractice();
                 return;
             }
+            ClearActiveLook();
             var intent = home.BallIntent.Value;
             _practiceHand?.Dispose();
             _practiceReplay = null;

@@ -1,14 +1,15 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ProjectPath,
-    [Parameter(Mandatory)][ValidateSet('Development', 'HeldOut', 'Supplement')][string]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Development', 'HeldOut', 'Supplement', 'Household')][string]$Phase,
     [Parameter(Mandatory)][string]$LogFile,
-    [ValidateSet('Visual', 'Seated', 'Pelvis', 'Unloading', 'BallChoice', 'Hearing', 'LegAxes')][string]$Study = 'Visual',
+    [ValidateSet('Visual', 'Seated', 'Pelvis', 'Unloading', 'BallChoice', 'Hearing', 'LegAxes', 'Gaze')][string]$Study = 'Visual',
     [string]$Unity = 'C:\Program Files\Unity\Hub\Editor\6000.3.19f1\Editor\Unity.exe'
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Study -notin @('Visual', 'BallChoice', 'Hearing') -and $Phase -eq 'Supplement') {
+if ($Phase -eq 'Household' -and $Study -ne 'Gaze') { throw 'The household cohort is defined for Gaze.' }
+if ($Study -notin @('Visual', 'BallChoice', 'Hearing', 'Gaze') -and $Phase -eq 'Supplement') {
     throw 'This study has Development and HeldOut cohorts.'
 }
 $source = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -26,6 +27,7 @@ if ($Study -eq 'Seated') { $scope += @('tools/unity/SeatedPlacementStudy.cs', 't
 if ($Study -eq 'Pelvis') { $scope += @('tools/unity/PelvicTransferStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
 if ($Study -in @('Unloading', 'LegAxes')) { $scope += @('tools/unity/SeatUnloadingStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
 if ($Study -in @('BallChoice', 'Hearing')) { $scope += @('tools/unity/HouseholdBallSmoke.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
+if ($Study -eq 'Gaze') { $scope += @('tools/unity/ActivePerceptionStudy.cs', 'tools/unity/Run-VisualPlacementAudit.ps1') }
 if ($Phase -ne 'Development' -and (git -C $source status --porcelain -- $scope)) {
     throw 'Commit the controller, configuration and study before running a scored cohort.'
 }
@@ -60,6 +62,7 @@ $method = switch ($Study) {
     'BallChoice' { "HouseholdBallSmoke.H12$entry" }
     'Hearing' { "HouseholdBallSmoke.H13$entry" }
     'LegAxes' { "SeatUnloadingStudy.Axis$entry" }
+    'Gaze' { "ActivePerceptionStudy.$entry" }
 }
 try {
     $process = Start-Process -FilePath $Unity -ArgumentList "-batchmode -force-d3d12 -projectPath `"$scratch`" -executeMethod $method -logFile `"$LogFile`"" -WindowStyle Hidden -PassThru

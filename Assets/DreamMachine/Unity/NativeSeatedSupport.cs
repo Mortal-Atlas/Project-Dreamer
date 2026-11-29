@@ -64,6 +64,8 @@ namespace DreamMachine.UnityBridge
         float _work, _effort, _contact, _impulse, _penetration;
         float _seatForce, _seatSeconds, _seatImpulse, _seatWindow;
         Vector3 _lastHeadSpeed, _headAcceleration, _command;
+        public float? InvestigationYaw { get; set; }
+        public Vector3 NeckTorque { get; private set; }
 
         public Vector3 Pelvis => _pelvis.position;
         public NativeSeatedLegs Legs { get; }
@@ -141,8 +143,14 @@ namespace DreamMachine.UnityBridge
                 _effort += _command.magnitude * dt;
             }
             var desiredHead = (_setup.Mode >= SeatedSupportMode.Reactive ? Quaternion.identity : _torso.rotation) * _neckRest;
+            if (InvestigationYaw is float yaw)
+            {
+                float torsoYaw = Mathf.DeltaAngle(0f, _torso.rotation.eulerAngles.y);
+                desiredHead = Quaternion.Euler(25f, torsoYaw + Mathf.Clamp(Mathf.DeltaAngle(torsoYaw, yaw), -32f, 32f), 0f);
+            }
             var neck = Vector3.ClampMagnitude(4.2f * Error(desiredHead, _head.rotation) -
                 .85f * (_head.angularVelocity - (_setup.Mode >= SeatedSupportMode.Reactive ? Vector3.zero : _torso.angularVelocity)), 2.1f);
+            NeckTorque = neck;
             _head.AddTorque(neck);
             if (DynamicTorso) _torso.AddTorque(-neck);
             _work += Mathf.Abs(Vector3.Dot(neck, _head.angularVelocity - _torso.angularVelocity)) * dt;

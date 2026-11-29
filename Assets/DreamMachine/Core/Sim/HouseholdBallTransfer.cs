@@ -171,7 +171,7 @@ namespace DreamMachine.Sim
 
         public bool StartBallTransfer(int actor, HouseholdGripPolicy policy, bool listen = false)
         {
-            if (actor < 2 || actor >= PersonCount || BallTransferRunning || _ballRecords.Count >= BallRecordLimit ||
+            if (actor < 2 || actor >= PersonCount || BallTransferRunning || ActiveLookRunning || _ballRecords.Count >= BallRecordLimit ||
                 _world.PhysicalPractice?.Active == true || Math.Abs(_items[BallItem].V) > .001f ||
                 _people[actor].Activity == HomeActivity.FindToy || !Available(actor, BallItem) ||
                 !Enum.IsDefined(typeof(HouseholdGripPolicy), policy)) return false;

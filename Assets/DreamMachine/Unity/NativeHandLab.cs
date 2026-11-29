@@ -106,6 +106,7 @@ namespace DreamMachine.UnityBridge
         readonly TactileGrasp _exploration;
         readonly bool _placement;
         readonly HouseholdHandSetup? _household;
+        readonly ImpactMaterial _impactMaterial;
         readonly float _scale, _pickupY, _reachZ, _liftY, _radialGoal, _depthGoal;
         string _pendingOutcome;
         int _restedTicks;
@@ -201,7 +202,7 @@ namespace DreamMachine.UnityBridge
             float orientation = 0f, HandObjectSetup? objectSetup = null, bool contactGated = false,
             bool placement = false, GraspExploration exploration = GraspExploration.Off, Vector2 objectOffset = default,
             HouseholdHandSetup? household = null, ArmBenchSetup? articulated = null, bool coordinated = false,
-            VisualBenchSetup? visual = null, SeatedBenchSetup? seated = null)
+            VisualBenchSetup? visual = null, SeatedBenchSetup? seated = null, ImpactMaterial impactMaterial = ImpactMaterial.Reference)
         {
             if (!Application.isPlaying) throw new InvalidOperationException("Native contact callbacks require Play Mode.");
             _scale = household.HasValue ? HouseholdLife.BallRadius / .028f : 1f;
@@ -217,7 +218,7 @@ namespace DreamMachine.UnityBridge
             _feedback = contactGated ? new ContactGatedGrip(gripCap) : null;
             _exploration = exploration == GraspExploration.Off ? null : new TactileGrasp(gripCap, exploration == GraspExploration.Tactile);
             _placement = placement;
-            if (household.HasValue && (!placement || objectSetup.HasValue || contactGated || exploration == GraspExploration.Tactile))
+            if (household.HasValue && (!placement || (objectSetup.HasValue && !seated.HasValue) || contactGated || exploration == GraspExploration.Tactile))
                 throw new ArgumentException("Household transfer requires the supported placement reference.", nameof(household));
             if (articulated.HasValue && !household.HasValue)
                 throw new ArgumentException("The articulated bench requires household-scale geometry.", nameof(articulated));
@@ -229,13 +230,16 @@ namespace DreamMachine.UnityBridge
                 throw new ArgumentException("The seated fixture requires the embodied depth sensor.", nameof(seated));
             _coordination = coordinated ? new PlacementCoordination() : null;
             _household = household;
+            _impactMaterial = impactMaterial;
             _researchObject = objectSetup.HasValue || household.HasValue;
             if (objectSetup.HasValue)
             {
                 var setup = objectSetup.Value;
+                float minSize = household.HasValue ? .08f : .040f;
+                float maxSize = household.HasValue ? .30f : .078f;
                 if (!Enum.IsDefined(typeof(HandObjectShape), setup.Shape) ||
-                    !(setup.Size.x >= .040f && setup.Size.x <= .078f && setup.Size.y >= .040f && setup.Size.y <= .078f &&
-                        setup.Size.z >= .040f && setup.Size.z <= .078f) || !(setup.CentreOfMass.sqrMagnitude <= .000225f) ||
+                    !(setup.Size.x >= minSize && setup.Size.x <= maxSize && setup.Size.y >= minSize && setup.Size.y <= maxSize &&
+                        setup.Size.z >= minSize && setup.Size.z <= maxSize) || !(setup.CentreOfMass.sqrMagnitude <= .000225f) ||
                     (setup.Shape != HandObjectShape.Box && (setup.Size.x != 2f * radius || setup.Size.z != 2f * radius)) ||
                     (setup.Shape == HandObjectShape.Sphere && setup.Size.y != 2f * radius) ||
                     (setup.Shape == HandObjectShape.Capsule && setup.Size.y < 2f * radius))
@@ -816,8 +820,12 @@ namespace DreamMachine.UnityBridge
             {
                 var impact = new SurfaceImpact(Tick + 1, _impactSubstep,
                     new System.Numerics.Vector3(point.x, point.y, point.z),
-                    new System.Numerics.Vector3(normal.x, normal.y, normal.z), impulse, speed, surface);
-                if (!MeasuredImpact.HasValue || impact.Strength > MeasuredImpact.Value.Strength) MeasuredImpact = impact;
+                    new System.Numerics.Vector3(normal.x, normal.y, normal.z), impulse, speed, surface, _impactMaterial);
+                if (!MeasuredImpact.HasValue || impact.Strength > MeasuredImpact.Value.Strength)
+                {
+                    MeasuredImpact = impact;
+                    CaptureImpactReceiver();
+                }
             }
             if (Profile) ImpactCpuTicks += Stopwatch.GetTimestamp() - start;
         }

@@ -4,6 +4,7 @@ using System.Numerics;
 namespace DreamMachine.Body
 {
     public enum ImpactSurface : byte { Floor, Shelf }
+    public enum ImpactMaterial : byte { Reference, Wood }
     public enum ImpactExposure : byte { Natural, Silent, AcousticBarrier, OpaqueScreen }
     public enum ImpactLookSite : byte { Direction, Floor, Shelf }
 
@@ -23,16 +24,19 @@ namespace DreamMachine.Body
         public readonly Vector3 Point, Normal;
         public readonly float Impulse, ApproachSpeed;
         public readonly ImpactSurface Surface;
+        public readonly ImpactMaterial Material;
 
         public SurfaceImpact(int tick, int substep, Vector3 point, Vector3 normal, float impulse,
-            float approachSpeed, ImpactSurface surface)
+            float approachSpeed, ImpactSurface surface, ImpactMaterial material = ImpactMaterial.Reference)
         {
             Tick = tick; Substep = substep; Point = point; Normal = normal;
-            Impulse = impulse; ApproachSpeed = approachSpeed; Surface = surface;
+            Impulse = impulse; ApproachSpeed = approachSpeed; Surface = surface; Material = material;
         }
 
-        public float Strength => Math.Clamp(20f * Impulse * (1f + ApproachSpeed), 0f, 3f);
-        public float DecaySeconds => Surface == ImpactSurface.Shelf ? .065f : .035f;
+        public float Strength => Math.Clamp((Material == ImpactMaterial.Wood ? 13f : 20f) * Impulse * (1f + ApproachSpeed), 0f, 3f);
+        public float DecaySeconds => Material == ImpactMaterial.Wood
+            ? (Surface == ImpactSurface.Shelf ? .047f : .026f)
+            : (Surface == ImpactSurface.Shelf ? .065f : .035f);
     }
 
     public readonly struct AuditoryCue

@@ -808,7 +808,7 @@ namespace DreamMachine.UnityBridge
             try
             {
                 if (_remote != null && _remote.Active) return;
-                if (_sim.Home?.BallTransferRunning == true || _sim.PhysicalPractice?.AttemptRunning == true ||
+                if (_sim.Home?.BallTransferRunning == true || _sim.Home?.ActiveLookRunning == true || _sim.PhysicalPractice?.AttemptRunning == true ||
                     _sim.PhysicalPractice?.Active == true && _practiceHand != null && !_practiceHand.Settled)
                 {
                     _practiceStatus = "Save after the physical interaction settles.";
@@ -838,7 +838,7 @@ namespace DreamMachine.UnityBridge
         void RestoreWorld()
         {
             if (_remote != null && _remote.Active) return;
-            if (_sim.Home?.BallTransferRunning == true || _sim.PhysicalPractice?.AttemptRunning == true)
+            if (_sim.Home?.BallTransferRunning == true || _sim.Home?.ActiveLookRunning == true || _sim.PhysicalPractice?.AttemptRunning == true)
             {
                 _practiceStatus = "Finish the physical interaction before restoring.";
                 RefreshPractice();
@@ -1216,6 +1216,11 @@ namespace DreamMachine.UnityBridge
         void SaveAge()
         {
             if (_sim == null) return;
+            if (_sim.Home?.ActiveLookRunning == true)
+            {
+                _hud?.SetResult("Save after the impact investigation ends.");
+                return;
+            }
             string stage = "age";
             float age = _sim.MinAgeDays();
             if (age >= WorldSimulation.AgeOf(LifeStage.Adult)) stage = "adult";
