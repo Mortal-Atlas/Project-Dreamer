@@ -58,6 +58,8 @@ internal static class ActivePerceptionStudy
         if (state != PlayModeStateChange.EnteredPlayMode) return;
         if (SessionState.GetString(Key, "") == "household")
         {
+            if (Object.FindAnyObjectByType<DreamMachineApp>() == null)
+                new GameObject("DreamMachine").AddComponent<DreamMachineApp>();
             EditorApplication.update += VerifyHousehold;
             return;
         }
@@ -89,7 +91,6 @@ internal static class ActivePerceptionStudy
             using var meshes = new MeshWitness(skin);
             int startTick = world.TickCount;
             Click("Physical development");
-            byte[] closed = null;
             for (int i = 0; i < 80 && !trial.Complete; i++)
             {
                 Call(app, "AdvanceHouseholdTick");
@@ -98,7 +99,7 @@ internal static class ActivePerceptionStudy
             }
             if (!trial.Complete || trial.Outcome != ImpactConfirmation.Seen)
                 throw new InvalidOperationException("The household trial did not confirm the wood block.");
-            closed = world.CaptureCheckpoint();
+            byte[] closed = world.CaptureCheckpoint();
             Click("Physical development");
             if (!closed.SequenceEqual(world.CaptureCheckpoint()))
                 throw new InvalidOperationException("Opening the tray changed the settled checkpoint.");
@@ -200,15 +201,22 @@ internal static class ActivePerceptionStudy
         }
         else
         {
-            var initial = WorldSimulation.LoadCheckpoint(Path.Combine(Application.persistentDataPath, "phase-h14-retention.checkpoint"));
+            string checkpoint = Path.Combine(Application.persistentDataPath, "phase-h14-retention.checkpoint");
+            var timer = Stopwatch.StartNew();
+            var initial = WorldSimulation.LoadCheckpoint(checkpoint);
+            timer.Stop();
             if (initial?.Find("son").State.Library.GetOrNull("active:h14:result:1")?.Statement != "dull:seen")
                 throw new InvalidDataException("Expected independently acquired wood sighting after a fresh Unity process.");
+            byte[] restored = initial.CaptureCheckpoint();
+            if (!restored.SequenceEqual(File.ReadAllBytes(checkpoint)))
+                throw new InvalidDataException("The restored world changed settled checkpoint bytes.");
+            Debug.Log($"H14 restored {restored.Length} bytes in {timer.Elapsed.TotalMilliseconds:F2}ms at tick {initial.TickCount}.");
             string id = initial.Home.PersonId(2);
             int seed = initial.Population.Find(id).BirthSeed;
             var first = initial.Find(id).State.Library.GetOrNull("active:h14:result:1");
             foreach (var memory in new[] { ImpactMemory.Retained, ImpactMemory.Masked, ImpactMemory.Unified })
             {
-                var branch = WorldSimulation.RestoreCheckpoint(initial.CaptureCheckpoint());
+                var branch = WorldSimulation.RestoreCheckpoint(restored);
                 Trial(memory.ToString(), branch, 2, new ActivePerceptionSetup(-26f, .97f, 11f, ImpactMaterial.Wood,
                     memory: memory, exposure: ImpactExposure.OpaqueScreen), summary, trace);
                 string content = branch.Find(id).State.Library.GetOrNull("active:h14:plan:2").Appendices[0].Evidence;
