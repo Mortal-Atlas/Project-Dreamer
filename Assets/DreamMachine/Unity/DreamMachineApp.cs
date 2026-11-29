@@ -1073,7 +1073,10 @@ namespace DreamMachine.UnityBridge
             Quaternion orbit = Quaternion.Euler(_orbitPitch, _orbitYaw, 0f);
             if (practiceView) look = _practiceRoot.position + Vector3.up * .08f + orbit * Vector3.right * .22f;
             if (practiceView && _ballTab) look = _practiceRoot.position + new Vector3(-.13f, .23f, -.26f) + orbit * Vector3.right * .20f;
-            Vector3 offset = orbit * new Vector3(0f, 0f, practiceView ? (_ballTab ? -2.05f : -1.30f) : -_zoom);
+            bool impactView = _activeLookRoot != null && _practiceText != null;
+            if (impactView) look = _activeLookRoot.position + new Vector3(-.13f, .32f, -.14f) + orbit * Vector3.right * .40f;
+            float distance = impactView ? 2.05f : practiceView ? (_ballTab ? 2.05f : 1.30f) : _zoom;
+            Vector3 offset = orbit * (Vector3.back * distance);
             Camera.main.transform.position = look + offset;
             Camera.main.transform.LookAt(look);
         }

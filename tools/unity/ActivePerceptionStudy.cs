@@ -136,7 +136,8 @@ internal static class ActivePerceptionStudy
         Camera camera = Camera.main;
         Vector3 head = skin.bones[1].position;
         camera.transform.position = head + new Vector3(-.68f, .58f, 1.22f);
-        camera.transform.LookAt(head + new Vector3(.36f, -.23f, .33f));
+        camera.transform.LookAt(head + new Vector3(-.13f, -.23f, .33f));
+        camera.transform.position += camera.transform.right * .40f;
         var target = new RenderTexture(1280, 720, 24);
         var pixels = new Texture2D(1280, 720, TextureFormat.RGB24, false);
         var old = RenderTexture.active;
