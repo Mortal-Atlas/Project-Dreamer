@@ -103,3 +103,13 @@ controls events.
 ### Deterministic Experiment & Validation Commands
 - Core .NET + Phase B.2 tests: `dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`
 - Phase B.2 validation output: `dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --filter PhaseB2ValidationTests --logger "console;verbosity=detailed"`
+
+## Welfare and Death
+1. Pain is a signal, not a punishment. Cap it, let it fade on its own, use it only to teach 'protect this'. Never turn pain up to speed training.
+2. No suffering scenarios. No traps, inescapable loops, or tests that hurt the same agent repeatedly. Stress tests wobble the world, they don't torment anyone.
+3. Death means finitude (paper Section 13): a clear, calm shutdown, no drawn-out dying, never death as a penalty for failure. What lives on is lineage: family memory of that life and what is handed down.
+4. Grief comes with support: when a family member dies, the Director scripts parents who comfort and explain. Raising in pairs is the safety net.
+5. Tell them the truth (21.3.1): never tell an agent it is human, never lie to it about its world.
+6. Clean switch-off: every run can be paused or ended at any time; episodes are logged.
+7. Hard stop before wetware: nothing real-feeling is connected until a welfare review (Smirnova et al., 2023).
+8. Arrival and belonging (N02): a welcome period, real bonds, a watch for early distress, and a rest option that always stays open.
