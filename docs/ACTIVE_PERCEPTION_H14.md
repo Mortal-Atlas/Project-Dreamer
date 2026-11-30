@@ -13,3 +13,21 @@ In Unity, open **Physical development**, select the learner with **Ball / switch
 - The household smoke opens the actual Scene tray, runs physical wood investigation on the shared clock with the tray closed, checks settled bytes across opening and dismissal, bakes the mesh before and after, and renders a DX12 preview. No private avatar is needed to exercise the fixture.
 
 Use the existing guarded [Unity audit launcher](../tools/unity/Run-VisualPlacementAudit.ps1) with `-Study Gaze` and run phases `Development`, `HeldOut`, `Supplement` and `Household` separately in that order. The last three require committed source. Keep the default production save and private assets outside the isolated Unity product. No live PhysX contact state is serialized.
+
+## Kernel checks
+
+`ActiveGazeTests` locks the learner-side rules those cohorts score. The tests run in the shared Edit Mode sources through `dotnet test`. They leave PhysX contact, neck motion, and the eye ray fan to the Unity phases.
+
+An active plan turns toward a peripheral local bearing and confirms after two consecutive sightings inside 5°. A requested turn past the limit stops at ±32°. Three settled misses at the requested yaw advance the search, and the third candidate exhausts it inside that limit. A static plan keeps the starting yaw, confirms a peripheral sighting with no correction, and does not open a search.
+
+At an unsaturated impulse, wood radiates less than the reference Ball. The wood floor ring is 26 ms and the reference floor ring is 35 ms, so both floor cues are dull. The reference shelf ring is 65 ms and is bright. Transmission 0 and the station's 0.001 acoustic barrier both remove a wood cue that transmission 1 still delivers. Birth seeds 303 and 404 produce different levels from the same impact. Two-degree bearing quantization can still land on the same reported angle.
+
+A reserved look blocks a checkpoint and a ball transfer. The auditory observation, the pre-action forecast, and the visual result are separate Library III entries. A second completion leaves the first result in place. The first forecast is 0.50. After a `dull:seen` wood result, the retained and unified policies use a narrower search than the mask, and they match each other. Restoring the checkpoint keeps the son's birth seed and that result. The daughter has no copy of it. With the same cue, her retained width matches his masked width, and her own forecast stays 0.50.
+
+## Physical cohorts
+
+Development, HeldOut, Supplement, and Household are the measurement and are still open. The station, trial list, and launcher are present from `09b19ef` through `4fe913ff`. This recovery ran on a host with the .NET SDK and no Unity 6000.3.19f1 editor. The Linux editor archive for that exact version is 4.5 GB. The scratch project uses the committed package set, a Unity license, and a DX12 frame for Household. Importing that editor here would be a new environment rather than the frozen cohorts.
+
+Release .NET passed 145 tests and skipped `WindowsShareLockPreventsReplacementAndPreservesBothGenerations`, which needs a Windows share lock. Six of the passing tests are `ActiveGazeTests`. One Release Living benchmark, with the native station inactive, measured 43,471.6 ticks/s over 2,000 ticks on this host (0.046 s, 16×16 grid, two learners). It allocated 390,120 bytes and wrote a 27,575-byte checkpoint, the same sizes as the H13 paired samples. The rate is a single sample on a different machine from those pairs. [Sample](evidence/phase-h14-kernel.csv)
+
+The Unity editor, the four gaze cohorts, DX12 household capture, and camera-off parity remain to be run in order with `-Study Gaze`. Private renders and full native traces stay in the isolated product.

@@ -548,6 +548,13 @@ The clock checkpoint extends K evidence for §§5–7, 116, 124, 133 and 169. Pa
 | H13 §§23–24 · lower-body geometry | [H11 native baseline](FOUNDATIONAL_INTEGRATION_H11.md#backward-transfer-diagnosis) · [H13 isolated span and extension results](MULTISENSORY_INVESTIGATION_H13.md#sagittal-leg-results) | Verified on one fitted configuration | Qualify return and stable unloaded response across fits before any supported rising trial. |
 | H13 §§1–3, 28–32 · reproducibility and root requirements | [Evidence and checkpoint](MULTISENSORY_INVESTIGATION_H13.md) · [Master workstream audit](MASTER_WORKSTREAM_TRACEABILITY.md) | See measured scope | Preserve private assets, paid-service independence, older experiments and mid-contact restore boundary. |
 
+## Phase H14 active gaze and hearing
+
+| Requirement | Implementation and evidence | Status | Open work |
+| --- | --- | --- | --- |
+| H14 · moving-head gaze from a local impact cue | [Seated station, neck target, and head ray fan](../Assets/DreamMachine/Unity/NativeActivePerception.cs) · [Frozen trial list](ACTIVE_PERCEPTION_H14.md#frozen-evaluation-protocol) | Preregistered | Run Development, HeldOut, Supplement, and Household on Unity 6000.3.19f1. Score active versus static gaze, wood versus Ball, and the three hearing and sight controls. |
+| H14 · learner hearing, search, and separate memory | [Active gaze](../Assets/DreamMachine/Core/Body/ActiveGaze.cs) · [Household look records](../Assets/DreamMachine/Core/Sim/HouseholdActiveLook.cs) · [Kernel checks](ACTIVE_PERCEPTION_H14.md#kernel-checks) | Kernel checks passed | Physical confirmation, neck torque, and eye-ray outcomes come from the Unity cohorts. Binaural timing and waveforms stay open. |
+
 ## Physical development and motor vocabulary addendum
 
 The [nervous-system audit](PHYSICAL_NERVOUS_SYSTEM_SPECIFICATION.md#existing-system-audit) identifies existing fixture evidence and integration gaps. The [acceptance plan](PHYSICAL_NERVOUS_SYSTEM_SPECIFICATION.md#experimental-acceptance) records matched tests and scope for the related master requirements §§5–6, 12–21, 46–49, 56–57, 62–64, 92, 128–132, 137, 156–158, 170, 172 and 175.

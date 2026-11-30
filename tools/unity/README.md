@@ -1,5 +1,9 @@
 # Isolated Unity observer experiment
 
+## H14 active gaze and hearing
+
+Run the guarded launcher with **-Study Gaze**. **Development** drops one Ball, one wooden box, and one opaque screen and saves the wood retention checkpoint. **HeldOut** restores that clean start and scores the six frozen active/static pairs plus silence, acoustic barrier, and opaque screen. **Supplement** reloads the wood checkpoint in a fresh process and branches retained, masked, and unified memory on a blocked wood exposure. **Household** opens the scene tray, confirms the wood block on the shared clock, and renders the DX12 preview. Run the phases separately in that order. HeldOut, Supplement, and Household require committed source. [Protocol and kernel checks](../../docs/ACTIVE_PERCEPTION_H14.md)
+
 ## H13 physical hearing
 
 Run the guarded launcher with **-Study Hearing**. **Development** makes two actual native Ball impacts, **HeldOut** restores those checkpoints and scores receiver conditions and native tactile samples, and **Supplement** compares exposure and world bytes with the human-facing listener paused and camera disabled. [Protocol and measured scope](../../docs/MULTISENSORY_INVESTIGATION_H13.md)

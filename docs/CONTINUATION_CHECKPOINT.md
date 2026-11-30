@@ -1,6 +1,12 @@
 # Continuation checkpoint
 
-Updated November 28, 2026.
+Updated November 30, 2026.
+
+## Phase H14 active gaze and hearing
+
+- Branch `feature/embodiment-contact-lab`, [draft PR #8](https://github.com/Mortal-Atlas/Project-Dreamer/pull/8) targeting protected `main`. H13 baseline `dd5957b09602e533d94950d3464cb18c49cb7033`. The seated station, neck torque, head ray fan, wood and Ball materials, and the frozen trial list landed in `09b19ef` through `4fe913ff`. [Protocol and kernel checks](ACTIVE_PERCEPTION_H14.md)
+- `ActiveGazeTests` covers corrective gaze, the ±32° limit, static hold, search exhaustion, silence and 0.001 transmission, wood versus reference radiation, append-only Library III records, retained versus masked versus unified search width, and separation of the two learners. Release .NET passed 145 tests and skipped the Windows share-lock test. One Living benchmark on this host measured 43,471.6 ticks/s with the station inactive. Allocation stayed 390,120 bytes and the checkpoint stayed 27,575 bytes, matching the H13 paired samples. [Kernel sample](evidence/phase-h14-kernel.csv)
+- Development, HeldOut, Supplement, and Household still need Unity 6000.3.19f1. This host has the kernel only. The Linux editor archive for that version is 4.5 GB, and Household renders a DX12 frame in the guarded scratch product. Run the phases in that order with [the audited launcher](../tools/unity/Run-VisualPlacementAudit.ps1) `-Study Gaze`. Keep private captures and full traces local.
 
 ## Phase H13 multisensory investigation
 
