@@ -1,0 +1,58 @@
+# Third-party dependencies and data sources
+
+Checked 2026-11-30 from the file or record named below. "Confirmed" means that file's own text was opened at the revision in the link. "Unverified" means that file was not opened, or the manifest pin differs from the revision that was opened. Nothing in this list was added to the project by the senses scaffold.
+
+The repo has no top-level license of its own. Local VRM character files are not in git. Their embedded terms stay in [ASSET_AND_LICENSE_REGISTRY.md](ASSET_AND_LICENSE_REGISTRY.md) and were not re-read here.
+
+## Planned or sidecar sources
+
+| Source | Role here | License as stated | Status |
+| --- | --- | --- | --- |
+| [FlyWire connectivity v783](https://zenodo.org/records/10676866) | Planned connectome data. Not imported. | Zenodo record `10676866` metadata `license.id` is `cc-by-4.0`. | Confirmed for that record. Other FlyWire images and code repos were not opened: unverified. |
+| [Brian2 `81804b1`](https://github.com/brian-team/brian2/blob/81804b18cc2cf0d8159f972f8f6585c906ce4bdc/LICENSE) | Offline sidecar. `brian2-sim/requirements.txt` asks for `brian2>=2.5.0`. | `LICENSE` says CeCILL 2.1. | Confirmed at that commit. The installed wheel was not opened. |
+| [NumPy `v1.26.4`](https://github.com/numpy/numpy/blob/v1.26.4/LICENSE.txt) | Sidecar requirement `numpy>=1.24`. | `LICENSE.txt` is the 3-clause BSD text. | Confirmed for v1.26.4 only. The unpinned requirement's other versions were not opened. |
+| [Pink Trombone `dd2e944`](https://github.com/IMAGINARY/pink-trombone/blob/dd2e9447e1e101139aa37a949dd1e6f2ba0842b6/README.md) | Planned articulatory voice. Not vendored. | No `LICENSE` file in that tree. The README "License" section is the MIT permission text. | README text confirmed. Files under `vendor/` were not opened: unverified. |
+| [rhasspy/piper `73c04d81`](https://github.com/rhasspy/piper/blob/73c04d81d5590ecc46e522de3601ce7fb29fc2be/LICENSE.md) | Older Piper engine. Not vendored. README says development moved. | `LICENSE.md` is the MIT text. | Confirmed at that commit. |
+| [OHF-Voice/piper1-gpl `a95d40da`](https://github.com/OHF-Voice/piper1-gpl/blob/a95d40da48580e4052988dd1cdc87e6873ec6c8c/COPYING) | Current Piper engine named by the rhasspy README. Not vendored. | `COPYING` is GNU GPL 3.0. | Confirmed at that commit. |
+| [Piper voices `v1.0.0` list](https://github.com/rhasspy/piper/blob/73c04d81d5590ecc46e522de3601ce7fb29fc2be/VOICES.md) | Planned voice models. Not downloaded. | `VOICES.md` links ONNX files and states no license. | Unverified. Each voice needs its own card before use. |
+| [MediaPipe `v0.10.21`](https://github.com/google-ai-edge/mediapipe/blob/v0.10.21/LICENSE) | Planned pose teacher. Not in the manifest. | `LICENSE` is Apache 2.0. | Confirmed at that tag. No project pin exists. |
+
+## Packages in `Packages/manifest.json`
+
+| Package | Manifest version | License file opened | Status |
+| --- | --- | --- | --- |
+| [com.coplaydev.unity-mcp](https://github.com/CoplayDev/unity-mcp/blob/81542a7e86292b5c4c21b1782c5af23b567f45ce/LICENSE) | git `#main`, lock `81542a7e` | `LICENSE` is MIT. | Confirmed at the lock revision. `#main` can move. |
+| [com.unity.inputsystem](https://github.com/Unity-Technologies/InputSystem/blob/1.19.0/LICENSE.md) | 1.19.0 | `LICENSE.md` is the Unity Companion License. | Confirmed at that tag. |
+| [com.vrmc.gltf and com.vrmc.vrm](https://github.com/vrm-c/UniVRM/blob/v0.131.4/LICENSE.txt) | UniVRM `v0.131.4` | Root `LICENSE.txt` is MIT. | Confirmed at that tag. |
+| [com.unity.ugui](https://github.com/Unity-Technologies/uGUI/blob/main/com.unity.ugui/LICENSE.md) | 2.0.0 | Default-branch `LICENSE.md` is the Unity Companion License. | Pin not opened: unverified for 2.0.0. |
+| [com.unity.cinemachine](https://github.com/Unity-Technologies/com.unity.cinemachine/blob/main/com.unity.cinemachine/LICENSE.md) | 3.1.8 | Default-branch `LICENSE.md` is the Unity Companion License. | Pin not opened: unverified for 3.1.8. |
+| [com.unity.probuilder](https://github.com/Unity-Technologies/com.unity.probuilder/blob/master/LICENSE.md) | 6.1.4 | Default-branch `LICENSE.md` is the Unity Companion License. | Pin not opened: unverified for 6.1.4. |
+| [Unity Graphics repo](https://github.com/Unity-Technologies/Graphics/blob/master/LICENSE.md) (URP 17.3.0 and Visual Effect Graph 17.3.0) | 17.3.0 | Default-branch `LICENSE.md` is the Unity Companion License. | Pin not opened: unverified for 17.3.0. |
+| [com.unity.cloud.gltfast](https://github.com/Unity-Technologies/com.unity.cloud.gltfast/blob/main/LICENSE.md) | 6.21.0 | Default-branch `LICENSE.md` is Apache 2.0. Tag `v6.21.0` was not found. | Pin not opened: unverified for 6.21.0. |
+| com.unity.ai.assistant | 2.22.0-pre.1 | Not opened. | Unverified. |
+| com.unity.ai.inference | 2.6.1 | Not opened. | Unverified. |
+| com.unity.ai.navigation | 2.0.13 | Not opened. | Unverified. |
+| com.unity.collab-proxy | 2.12.4 | Not opened. | Unverified. |
+| com.unity.ide.rider | 3.0.40 | Not opened. | Unverified. |
+| com.unity.ide.visualstudio | 2.0.26 | Not opened. | Unverified. |
+| com.unity.multiplayer.center | 1.0.1 | Not opened. | Unverified. |
+| com.unity.timeline | 1.8.12 | Not opened. | Unverified. |
+| com.unity.test-framework | 1.6.0 | Not opened. | Unverified. |
+| com.unity.visualscripting | 1.9.11 | Not opened. | Unverified. |
+| `com.unity.modules.*` | 1.0.0 | Built-in editor modules. No separate `LICENSE` file in this repo. | Unverified. |
+
+`Packages/packages-lock.json` also resolves transitive Unity packages (Burst, Collections, Mathematics, Newtonsoft JSON, Splines, and others). Their `LICENSE` files were not opened: unverified.
+
+## Test packages and toolchain
+
+| Source | Where | License statement found | Status |
+| --- | --- | --- | --- |
+| [NUnit 3.14.0](https://github.com/nunit/nunit/blob/v3.14.0/LICENSE.txt) | `DreamMachine.Core.Tests.csproj` | `LICENSE.txt` is the MIT permission text. | Confirmed at that tag. |
+| [NUnit3TestAdapter 4.6.0](https://api.nuget.org/v3-flatcontainer/nunit3testadapter/4.6.0/nunit3testadapter.nuspec) | same csproj | Nuspec `<license>` is `MIT`. | License file inside the package not opened: unverified. |
+| [Microsoft.NET.Test.Sdk 17.11.1](https://api.nuget.org/v3-flatcontainer/microsoft.net.test.sdk/17.11.1/microsoft.net.test.sdk.nuspec) | same csproj | Nuspec `<license>` is `MIT`. | License file inside the package not opened: unverified. |
+| .NET SDK 8.0.428 | Local test host | Not opened. | Unverified. |
+| [actions/checkout@v4](https://github.com/actions/checkout), [game-ci/unity-builder@v4](https://github.com/game-ci/unity-builder), [actions/upload-artifact@v4](https://github.com/actions/upload-artifact) | `.github/workflows/android-apk.yml` | Not opened. | Unverified. |
+
+## Already recorded elsewhere
+
+Speech and audition candidates (Kokoro, Bark, Brian2Hears, and others) are reviewed in [PHASE_II_DEPENDENCIES.md](PHASE_II_DEPENDENCIES.md). Research-only stacks are in [RESEARCH_INTEGRATION.md](RESEARCH_INTEGRATION.md). Those reviews were not repeated here.
