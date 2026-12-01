@@ -35,8 +35,8 @@ namespace DreamMachine.Tests
         {
             var director = new FamilyDirector();
             var lost = new LostEpisode();
-            Assert.IsFalse(lost.TryBegin(director, LocationId.Home));
-            Assert.IsTrue(lost.TryBegin(director, LocationId.Mall));
+            Assert.IsFalse(lost.TryBegin(director, LocationId.Home, FamilySeats.Son, TownContract.WalkStage));
+            Assert.IsTrue(lost.TryBegin(director, LocationId.Mall, FamilySeats.Son, TownContract.WalkStage));
             Assert.IsTrue(director.Comforting);
             int guard = 0;
             while (lost.Active && guard++ < 10) lost.Step();
@@ -46,7 +46,7 @@ namespace DreamMachine.Tests
             Assert.IsTrue(lost.Reunited);
             Assert.IsTrue(lost.Comforted);
             Assert.IsTrue(lost.TalkAfter);
-            Assert.IsFalse(lost.TryBegin(director, LocationId.Store));
+            Assert.IsFalse(lost.TryBegin(director, LocationId.Store, FamilySeats.Son, TownContract.WalkStage));
         }
 
         [Test]
