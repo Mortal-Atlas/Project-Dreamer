@@ -32,6 +32,15 @@ namespace DreamMachine.Social
         public int HolidayOverlay = -1;
         public string LoadedScene = "TownHome";
         public string PreloadedScene = "";
+        public const float DefaultBlendSeconds = 0.6f;
+        public float BlendSeconds;
+        public bool Blending;
+        public string BlendFrom = "";
+        public string HandOffSpawn = "";
+        public CarriedAgent[] Party = System.Array.Empty<CarriedAgent>();
+
+        public int ResidentCount =>
+            PreloadReady && PreloadedScene != LoadedScene ? 2 : (string.IsNullOrEmpty(LoadedScene) ? 0 : 1);
 
         public void Follow(Outing outing, IPlaceAssets assets, int holidayDecoration)
         {
@@ -52,6 +61,41 @@ namespace DreamMachine.Social
             Preloaded = outing.Destination;
             PreloadReady = false;
             UsingPlaceholder = !have;
+        }
+
+        /// <summary>
+        /// Preloads the next set and starts the door blend. The current set stays loaded.
+        /// Does not change <see cref="Party"/>.
+        /// </summary>
+        public bool HandOff(string locationId, string spawnId, float blendSeconds)
+        {
+            if (!(blendSeconds >= 0f)) return false;
+            if (!LocationSets.TrySpawn(locationId, spawnId)) return false;
+            BlendFrom = LoadedScene ?? "";
+            HandOffSpawn = spawnId;
+            BlendSeconds = blendSeconds;
+            bool changing = BlendFrom != locationId;
+            PreloadedScene = locationId;
+            PreloadReady = changing;
+            Blending = changing && blendSeconds > 0f;
+            AmbienceHook.Notify(locationId, blendSeconds);
+            return true;
+        }
+
+        /// <summary>Unloads the previous set after the blend. Party tokens stay as they were.</summary>
+        public bool FinishHandOff()
+        {
+            if (string.IsNullOrEmpty(PreloadedScene)) return false;
+            PreviousUnloaded = LoadedScene != PreloadedScene;
+            LoadedScene = PreloadedScene;
+            PreloadReady = false;
+            Blending = false;
+            return true;
+        }
+
+        public bool GoTo(string locationId, string spawnId, float blendSeconds)
+        {
+            return HandOff(locationId, spawnId, blendSeconds) && FinishHandOff();
         }
     }
 }
