@@ -115,3 +115,6 @@ InitTestScene*.unity*
 
 # Local Asset Store and Mixamo downloads. Never push these.
 /Assets/ThirdParty/
+
+# Offline pose clips. Commit one only after its source license allows redistribution.
+/TrainingClips/
