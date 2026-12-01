@@ -44,6 +44,8 @@ At a completed tick, a single v1 envelope contains the binary payload, format id
 
 Standalone latch/Discovery Room experiments, immutable archive volumes, remote CLI sessions and Unity native physics are separate save formats or ownership domains. Version 1 covers the embedded household kernel, including the ordinary tick-based night learning it runs.
 
+Household checkpoint version 8 appends the four rigs: development age, four stage skills, and the 16 joint angles and targets. Bone lengths, mass, and capsule radii are rebuilt from that age and the birth seed. A version 7 or older household file still loads. Those rigs come back at the built-in defaults: parents adult, children newborn, neutral pose, lie stage.
+
 ### Windows recovery follow-up
 
 Isolated temporary fixtures cover a Windows read-share lock that prevents replacement, a truncated payload, incomplete header, invalid magic, and missing payload. Failed publication preserves both the primary and its prior generation and cleans its own pending file. These tests also preserve all bytes of the corrupted primary rather than rolling back automatically. Earlier tests cover a pending artifact left by an interrupted write and a missing primary with backup. Process termination during an actual publication, storage exhaustion and sudden power loss remain untested. The file flush and Windows rename/replace behavior do not establish directory-entry durability under power loss.
