@@ -5,6 +5,7 @@ namespace DreamMachine.UnityBridge
 {
     /// <summary>
     /// Draws kernel bone joints as child transforms. Does not step the sim or size the body.
+    /// When a VRM is attached, spring-bone and cloth colliders must reuse BodyClearance capsules.
     /// </summary>
     public sealed class ProceduralRigView : MonoBehaviour
     {

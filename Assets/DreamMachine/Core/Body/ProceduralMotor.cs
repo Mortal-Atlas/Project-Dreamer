@@ -66,8 +66,12 @@ namespace DreamMachine.Body
         public float ComX, ComY;
         public float SupportMin, SupportMax;
         public bool Balanced;
+        public float MaxPenetration;
+        public int TouchCount;
+        public readonly SelfTouch[] Touches = new SelfTouch[8];
         readonly float[] _world;
         readonly float[] _seen;
+        readonly float[] _safe;
 
         public ProceduralMotor(int birthSeed)
         {
@@ -83,7 +87,8 @@ namespace DreamMachine.Body
             EndX = new float[n];
             EndY = new float[n];
             EndZ = new float[n];
-            Refresh();
+            _safe = new float[n];
+            ClearPose();
         }
 
         public MotorStage Stage => MotorStages.Unlocked(Skills);
@@ -99,7 +104,12 @@ namespace DreamMachine.Body
         {
             if (jointRadians == null) return;
             int n = jointRadians.Length < JointNames.Count ? jointRadians.Length : JointNames.Count;
-            for (int i = 0; i < n; i++) Target[ChannelBone[i]] = jointRadians[i];
+            float age = BodyClearance.Age01(Rig);
+            for (int i = 0; i < n; i++)
+            {
+                int bone = ChannelBone[i];
+                Target[bone] = BodyClearance.Clamp(bone, age, jointRadians[i]);
+            }
         }
 
         /// <summary>Teacher writes JointNames.Count radians into its buffer. A false result leaves targets unchanged.</summary>
@@ -144,16 +154,26 @@ namespace DreamMachine.Body
         public void Tick(float dt)
         {
             if (dt < 0f) dt = 0f;
+            ClampTargets();
             float blend = dt <= 0f ? 0f : 1f - (float)Math.Exp(-Gain(Stage) * dt);
             int n = ProceduralRig.BoneCount;
             for (int i = 0; i < n; i++) Angle[i] += (Target[i] - Angle[i]) * blend;
-            Refresh();
+            ClearPose();
         }
 
         public void SnapToTargets()
         {
+            ClampTargets();
             for (int i = 0; i < ProceduralRig.BoneCount; i++) Angle[i] = Target[i];
-            Refresh();
+            ClearPose();
+        }
+
+        /// <summary>Poses the current angles and measures overlap. Does not change angles.</summary>
+        public float MeasureCurrentPenetration()
+        {
+            Rig.Pose(Angle, _world, JointX, JointY, JointZ, EndX, EndY, EndZ);
+            int ignored = 0;
+            return BodyClearance.MaxPenetration(this, null, ref ignored, 0);
         }
 
         public void CopyLimbState(float[] angles, float[] effort)
@@ -164,6 +184,52 @@ namespace DreamMachine.Body
             if (effort == null) return;
             int m = effort.Length < n ? effort.Length : n;
             for (int i = 0; i < m; i++) effort[i] = 0f;
+        }
+
+        void ClampTargets()
+        {
+            float age = BodyClearance.Age01(Rig);
+            for (int i = 0; i < ProceduralRig.BoneCount; i++)
+                Target[i] = BodyClearance.Clamp(i, age, Target[i]);
+        }
+
+        void ClearPose()
+        {
+            int n = ProceduralRig.BoneCount;
+            for (int pass = 0; pass < 6; pass++)
+            {
+                Rig.Pose(Angle, _world, JointX, JointY, JointZ, EndX, EndY, EndZ);
+                int touches = 0;
+                float depth = BodyClearance.MaxPenetration(this, Touches, ref touches, Touches.Length);
+                TouchCount = touches;
+                MaxPenetration = depth;
+                if (depth <= BodyClearance.PenetrationSlop)
+                {
+                    for (int i = 0; i < n; i++) _safe[i] = Angle[i];
+                    Refresh();
+                    Remeasure();
+                    return;
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    Angle[i] += (_safe[i] - Angle[i]) * 0.5f;
+                    Target[i] = Angle[i];
+                }
+            }
+            for (int i = 0; i < n; i++)
+            {
+                Angle[i] = _safe[i];
+                Target[i] = _safe[i];
+            }
+            Refresh();
+            Remeasure();
+        }
+
+        void Remeasure()
+        {
+            int touches = 0;
+            MaxPenetration = BodyClearance.MaxPenetration(this, Touches, ref touches, Touches.Length);
+            TouchCount = touches;
         }
 
         public void Refresh()

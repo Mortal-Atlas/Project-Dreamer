@@ -13,6 +13,7 @@ Kernel scaffolding for a growing humanoid and a developmental motor. The househo
 - `Perceive(float[])` copies `JointNames` radians (hip, knee, shoulder, elbow, head, torso) onto those bones. It does not accept a parent walker, genome, or skill value. Neck, hand, and foot hinges stay at 0 because that pose has no channel for them.
 - Support depends on the open stage. Lie and roll use the spine plus a trunk patch. Crawl uses the knees and hands with a 2 cm pad. Stand and walk use the two feet, with the heel 32% of foot length behind the ankle. The root stays upright in every stage. The stage does not lay the body on the floor.
 - Positive bone angle swings the rest direction toward +X (forward). +Y is up. Lateral offsets are +Z to the left. This sign is not calibrated to `GroundedGait`.
+- `BodyClearance` clamps every joint target to a baby-versus-adult range. Each bone is a capsule whose radius is a fraction of that bone's current length, so it grows with the shared anatomy curve. Pairs that are not parent and child are listed once. Overlap deeper than 1 mm rejects the pose step and pulls those joint targets back toward the last clear pose. A gap from that slop out to 8 mm is a self-touch event whose patch ids are the matching `BodySegment` values. Surface contact is kept. There is still no translated fall: a fall in the collision test is only a sequence of poses.
 
 ## What is stubbed
 
@@ -22,12 +23,12 @@ Kernel scaffolding for a growing humanoid and a developmental motor. The househo
 | `IGrabAnchor`, `GrabSites` | same | Names torso, both hands, and head support as a bone plus a fraction along it. `FixedGrabAnchor` only stores that site. No `ConfigurableJoint`, carry, or feed. |
 | `ILimbSense` | same | `ProceduralMotor.CopyLimbState` copies bone angles and writes effort 0. No sense reads it. |
 
-`ProceduralRigView` (`Assets/DreamMachine/Unity/ProceduralRigView.cs`) is a viewer. `Show` places empty child transforms at the kernel joint positions: Unity `(x, y, z) = (-lateral, up, forward)`. If a `Rigidbody` is on the view root it is held still with `linearVelocity`, `angularVelocity`, and `linearDamping`. The view does not create that body, does not simulate, and is not in `DreamMachine.unity`.
+`ProceduralRigView` (`Assets/DreamMachine/Unity/ProceduralRigView.cs`) is a viewer. `Show` places empty child transforms at the kernel joint positions: Unity `(x, y, z) = (-lateral, up, forward)`. If a `Rigidbody` is on the view root it is held still with `linearVelocity`, `angularVelocity`, and `linearDamping`. The view does not create that body, does not simulate, and is not in `DreamMachine.unity`. When VRM models are attached, their spring-bone and cloth colliders must use these same capsules and the same growth scale. Do not give the character a second collider set or a mesh collider.
 
 ## Gaps
 
 1. `WorldSimulation` does not construct or tick a `ProceduralMotor`. Sleep growth of this rig is not tied to the household clock. `WalkLearner` is still the family's walker.
-2. No root translation, prone or supine orientation, contact, joint limits, torque, or self-collision. Balance is a center-of-mass interval, not a physical recovery.
+2. No root translation, prone or supine orientation, or torque. A fall is not simulated. Balance is a center-of-mass interval, not a physical recovery. Joint limits and capsule rejection are in `BodyClearance`.
 3. Masses are placeholder densities. Shoulder attachment is the top of the spine bone. The living view still hangs the arms at 82% of the torso.
 4. Skill is not saved, does not decay, and does not reinforce a stage that is already open. Nothing schedules which stage an observed pose belongs to.
 5. Pose teacher, grab joints, and proprioception stop at the interfaces above. Senses, NPCs, and the archive do not call them.
@@ -35,7 +36,7 @@ Kernel scaffolding for a growing humanoid and a developmental motor. The househo
 
 ## Verification
 
-Kernel tests are `ProceduralMovementTests` in the shared Edit Mode sources. They cover sleep versus awake growth, the head fractions, the ordered stage gate, and a perceived pose that tracks while awake and can leave the foot support. The cloud run does not include the Unity editor, so the view script is unchecked. H14 cohorts stay blocked on a local Unity 6000.3.19f1 run and were not part of this slice.
+Kernel tests are `ProceduralMovementTests` and `SelfCollisionTests`. They cover sleep versus awake growth, the head fractions, the ordered stage gate, a perceived pose that tracks while awake, elbow limits at newborn and adult size, an arm fold that would enter the body and is rejected, and lie, roll, crawl, stand, walk, plus a scripted fall-and-recover pose sequence at both sizes with no capsule penetration. That fall is a list of joint targets only. The rig does not translate and does not simulate a physical fall. The cloud run does not include the Unity editor, so the view script is unchecked. H14 cohorts stay blocked on a local Unity 6000.3.19f1 run and were not part of this slice.
 
 ## Not in this slice
 
