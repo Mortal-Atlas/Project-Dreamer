@@ -8,7 +8,7 @@ namespace DreamMachine.Sim
 {
     /// <summary>
     /// One pass of the family scaffolds on the household tick. Unity only reads it.
-    /// A tick does not allocate. Ollama is not contacted; a missing model stays on the scripted line.
+    /// A tick does not allocate. Ollama is asked off the tick; a missing model stays on a scripted line.
     /// </summary>
     public sealed class HouseholdSkeleton : IUtteranceSink
     {
@@ -78,7 +78,7 @@ namespace DreamMachine.Sim
             }
             _colors = new CpuIdColorTable(rows);
             Colors.Read(_colors);
-            Dialogue = new MentorDialogue(new ScriptedOllama { NeverReady = true });
+            Dialogue = new MentorDialogue(new OllamaHttpClient());
             Mentor = new MentorPost { Seat = FamilySeats.Mother, BornAdult = true, CareUntilMilestone = 1 };
             VoiceRenderGate.MarkNearest(ListenerDistance, Seats, RenderMark, VoiceRenderGate.DefaultNearest);
         }

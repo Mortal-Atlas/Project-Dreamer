@@ -32,8 +32,8 @@ namespace DreamMachine.Tests
             Assert.AreEqual(babyHeight, home.Motors[FamilySeats.Son].Rig.StandingHeight);
             AssertPainCapped(home);
             for (int i = 0; i < 4; i++) world.Tick();
-            Assert.AreEqual(MentorDialogue.ScriptedLine, home.LastLine);
-            Assert.IsTrue(home.Dialogue.Client is ScriptedOllama);
+            Assert.AreEqual("We can walk to the store.", home.LastLine);
+            Assert.IsTrue(home.Dialogue.Client is OllamaHttpClient);
             AssertPainCapped(home);
         }
 
@@ -128,8 +128,14 @@ namespace DreamMachine.Tests
             }
         }
 
-        static WorldSimulation World() =>
-            WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 7);
+        static WorldSimulation World()
+        {
+            OllamaHttpClient.SharedPost = new ImmediateHttpPost
+            {
+                Json = "{\"message\":{\"content\":\"We can walk to the store.\"}}"
+            };
+            return WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 7);
+        }
 
         static string FindManifest()
         {

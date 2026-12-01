@@ -120,5 +120,25 @@ namespace DreamMachine.Tests
             Assert.AreEqual("", other.Ask(director, FamilySeats.Son, 5, "where is the toy", false, 1, false));
             Assert.AreEqual(0, other.QueueCount);
         }
+
+        [Test]
+        public void FakeChatReplyReturnsOnTheTickAndASlowFrameUsesTheSmallModel()
+        {
+            var http = new OllamaHttpClient(new ImmediateHttpPost
+            {
+                Json = "{\"message\":{\"content\":\"The bread is on the table.\"}}"
+            });
+            var dialogue = new MentorDialogue(http);
+            var director = new FamilyDirector();
+            Assert.AreEqual("", dialogue.Ask(director, 1, 0, "Where is the bread?", false, 1, false));
+            Assert.AreEqual(MentorDialogue.DefaultModel, dialogue.LoadedModel);
+            Assert.AreEqual("The bread is on the table.", dialogue.Poll(0));
+            dialogue.LastFrameMilliseconds = 25f;
+            dialogue.Ask(director, 1, 1, "Where is the milk?", false, 1, false);
+            Assert.AreEqual(MentorDialogue.SmallModel, dialogue.LoadedModel);
+            var empty = new MentorDialogue(new OllamaHttpClient(new ImmediateHttpPost { Json = "{}" }));
+            empty.Ask(director, 1, 2, "Where is the cup?", false, 1, false);
+            Assert.AreEqual(MentorDialogue.UnsureLine, empty.Poll(2));
+        }
     }
 }
