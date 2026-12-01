@@ -36,6 +36,31 @@ namespace DreamMachine.Tests
             Assert.AreEqual(9, sink.Last.Tick);
             Assert.AreEqual((byte)PhonemeClass.Vowel, sink.Last.Phoneme);
             Assert.AreEqual(0.7f, sink.Last.Loudness);
+
+            MouthState open = MouthState.Create();
+            open.Jaw = 1f;
+            open.LipOpening = 1f;
+            open.TonguePosition = 0.2f;
+            VowelWeights vowels = MouthState.BlendVowels(open);
+            Assert.Greater(vowels.A, vowels.I);
+        }
+
+        [Test]
+        public void ClosedLipsTouchAndOpenLipsClear()
+        {
+            Assert.Greater(MouthState.UpperLipId, 19);
+            Assert.AreEqual(MouthState.LowerLipId, MouthState.UpperLipId + 1);
+            MouthState mouth = MouthState.Create();
+            mouth.LipOpening = 0f;
+            mouth.Refresh();
+            Assert.Greater(mouth.LipPressure, 0.9f);
+            Assert.AreEqual(mouth.LipPressure, mouth.PressureOf(MouthState.UpperLipId));
+            Assert.AreEqual(mouth.LipPressure, mouth.PressureOf(MouthState.LowerLipId));
+            mouth.LipOpening = 1f;
+            mouth.Refresh();
+            Assert.AreEqual(0f, mouth.LipPressure);
+            mouth.Tick(0f);
+            Assert.LessOrEqual(mouth.LipPain, MouthState.PainCap);
         }
 
         [Test]

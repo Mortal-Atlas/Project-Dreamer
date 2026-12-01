@@ -172,6 +172,12 @@ namespace DreamMachine.Body
 
         public void NudgeToward(byte heardClass, float heardPitch)
         {
+            CommandFromFelt(heardClass, heardPitch, Shape.TonguePosition, Shape.TongueDiameter, Shape.Lips, Shape.Velum);
+        }
+
+        /// <summary>Motor command from a heard class plus the mouth the child feels. Felt values are not a parent tract.</summary>
+        public void CommandFromFelt(byte heardClass, float heardPitch, float feltTongue, float feltDiameter, float feltLips, float feltVelum)
+        {
             if (heardPitch < 40f) heardPitch = 40f;
             if (heardPitch > 800f) heardPitch = 800f;
             float pitchStep = heardPitch - Shape.PitchHz;
@@ -179,11 +185,21 @@ namespace DreamMachine.Body
             if (pitchStep < -8f) pitchStep = -8f;
             Shape.PitchHz += pitchStep;
             TractShape goal = Canon((PhonemeClass)heardClass);
-            Shape.TonguePosition = Move(Shape.TonguePosition, goal.TonguePosition);
-            Shape.TongueDiameter = Move(Shape.TongueDiameter, goal.TongueDiameter);
-            Shape.Lips = Move(Shape.Lips, goal.Lips);
-            Shape.Velum = Move(Shape.Velum, goal.Velum);
+            Shape.TonguePosition = Move(feltTongue, goal.TonguePosition);
+            Shape.TongueDiameter = Move(feltDiameter, goal.TongueDiameter);
+            Shape.Lips = Move(feltLips, goal.Lips);
+            Shape.Velum = Move(feltVelum, goal.Velum);
             Shape.GlottalTension = Move(Shape.GlottalTension, goal.GlottalTension);
+        }
+
+        public void ApplyCommand(ref MouthState mouth)
+        {
+            mouth.TonguePosition = Shape.TonguePosition;
+            mouth.TongueDiameter = Shape.TongueDiameter;
+            mouth.LipOpening = Shape.Lips;
+            mouth.Jaw = Shape.Lips;
+            mouth.Velum = Shape.Velum;
+            mouth.Refresh();
         }
 
         public void Speak(int speakerId, int tick, float loudness, IUtteranceSink sink)

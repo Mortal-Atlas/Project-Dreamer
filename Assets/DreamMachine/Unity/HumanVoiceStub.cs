@@ -8,6 +8,14 @@ namespace DreamMachine.UnityBridge
     /// </summary>
     public sealed class HumanVoiceStub : MonoBehaviour, IHumanVoiceRender, IPiperPlayback
     {
+        public int NearestCap = VoiceRenderGate.DefaultNearest;
+
+        public int SelectHeard(float[] distance, int count, byte[] render)
+        {
+            int cap = NearestCap > 0 ? NearestCap : VoiceRenderGate.DefaultNearest;
+            return VoiceRenderGate.MarkNearest(distance, count, render, cap);
+        }
+
         public void Render(in SourceFilterEvent frame) { }
 
         public void Speak(int speakerId, int tick, string text) { }
