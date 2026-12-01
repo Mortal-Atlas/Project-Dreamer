@@ -223,6 +223,34 @@ namespace DreamMachine.UnityBridge
             RigPivot("rightEye").localScale = new Vector3(1f, blink, 1f);
         }
 
+        public void ApplyAgeGait(LocomotionSample sample)
+        {
+            Walking = sample.Traveling;
+            if (_rootSpin != null)
+                _rootSpin.localRotation = Quaternion.Euler(0f, sample.Yaw * Mathf.Rad2Deg, 0f);
+            if (_pelvis != null)
+            {
+                float stand = Dimensions.PelvisHeight > 0.01f ? Dimensions.PelvisHeight : _pelvis.localPosition.y;
+                float drop = sample.Gait == AgeGait.Crawl ? stand * 0.62f : stand * sample.PelvisDrop;
+                _pelvis.localPosition = Vector3.up * Mathf.Max(0.08f, stand - drop);
+                float pitch = sample.Gait == AgeGait.Crawl ? 68f : sample.Breath * 35f;
+                _pelvis.localRotation = Quaternion.Euler(pitch, 0f, sample.Gait == AgeGait.Cruise ? sample.Yaw * 8f : 0f);
+            }
+            if (_chest != null)
+            {
+                float breath = 1f + sample.Breath;
+                _chest.localScale = new Vector3(1f, breath, 1f);
+            }
+            SetJoint("leftHip", sample.LeftHip);
+            SetJoint("rightHip", sample.RightHip);
+            SetJoint("leftKnee", sample.LeftKnee);
+            SetJoint("rightKnee", sample.RightKnee);
+            SetJoint("leftShoulder", sample.LeftShoulder);
+            SetJoint("rightShoulder", sample.RightShoulder);
+            if (_head != null)
+                _head.localRotation = Quaternion.Euler(sample.HeadPitch * Mathf.Rad2Deg, sample.HeadYaw * Mathf.Rad2Deg, 0f);
+        }
+
         public void SetJoint(string joint, float radians)
         {
             Transform pivot;
@@ -286,13 +314,14 @@ namespace DreamMachine.UnityBridge
                 new Vector3(0.92f, 0.49f, 0.58f), 0, true);
             if (look.Outfit == "wrap" || look.Outfit == "robe")
             {
-                Primitive(torsoGeometry, PrimitiveType.Cube, source, cloth,
-                    new Vector3(0f, 0.16f, 0f), new Vector3(0.94f, 0.29f, 0.62f), 0);
+                Transform skirt = Primitive(torsoGeometry, PrimitiveType.Capsule, source, cloth,
+                    new Vector3(0f, 0.16f, 0f), new Vector3(0.94f, 0.22f, 0.62f), 0);
+                skirt.gameObject.AddComponent<SpringSway>().Bind(0.5f, 0.22f, true);
             }
             if (look.IsLeader)
             {
-                Primitive(torsoGeometry, PrimitiveType.Cube, source, accent, new Vector3(0f, 0.50f, -0.30f), new Vector3(0.91f, 0.66f, 0.10f), 0);
-                Primitive(torsoGeometry, PrimitiveType.Cube, source, accent, new Vector3(0f, 0.58f, 0.32f), new Vector3(0.29f, 0.48f, 0.08f), 0);
+                Primitive(torsoGeometry, PrimitiveType.Capsule, source, accent, new Vector3(0f, 0.50f, -0.30f), new Vector3(0.72f, 0.5f, 0.08f), 0);
+                Primitive(torsoGeometry, PrimitiveType.Capsule, source, accent, new Vector3(0f, 0.58f, 0.32f), new Vector3(0.22f, 0.36f, 0.08f), 0);
             }
             if (look.IsBaby)
             {
@@ -303,13 +332,14 @@ namespace DreamMachine.UnityBridge
                 Color seam = Color.Lerp(cloth, accent, .55f);
                 Primitive(infant.transform, PrimitiveType.Capsule, source, cloth, new Vector3(0f, .49f, .04f),
                     new Vector3(.97f, .50f, .64f), 0);
-                Primitive(infant.transform, PrimitiveType.Cube, source, seam, new Vector3(0f, .49f, .36f),
-                    new Vector3(.028f, .60f, .026f), 0);
-                Primitive(toddler.transform, PrimitiveType.Cube, source, seam, new Vector3(0f, .44f, .34f),
-                    new Vector3(.54f, .46f, .065f), 0);
+                Primitive(infant.transform, PrimitiveType.Capsule, source, seam, new Vector3(0f, .49f, .36f),
+                    new Vector3(.05f, .30f, .05f), 0);
+                Transform bib = Primitive(toddler.transform, PrimitiveType.Capsule, source, seam, new Vector3(0f, .44f, .34f),
+                    new Vector3(.42f, .28f, .06f), 0);
+                bib.gameObject.AddComponent<SpringSway>().Bind(0.45f, 0.18f, true);
                 foreach (float side in new[] { -.22f, .22f })
-                    Primitive(toddler.transform, PrimitiveType.Cube, source, seam, new Vector3(side, .70f, .31f),
-                        new Vector3(.095f, .36f, .045f), 0);
+                    Primitive(toddler.transform, PrimitiveType.Capsule, source, seam, new Vector3(side, .70f, .31f),
+                        new Vector3(.07f, .18f, .05f), 0);
                 infant.SetActive(false);
                 toddler.SetActive(false);
                 body.BindEarlyClothes(infant, toddler);
@@ -367,8 +397,8 @@ namespace DreamMachine.UnityBridge
                 Grip = arm ? Pivot(body, tip, side + "Grip", Vector3.zero) : null,
                 FirstMesh = Primitive(root, PrimitiveType.Capsule, source, cloth, Vector3.zero, Vector3.one, 0, true),
                 SecondMesh = Primitive(hinge, PrimitiveType.Capsule, source, skin, Vector3.zero, Vector3.one, 0, true),
-                EndMesh = Primitive(tip, arm ? PrimitiveType.Sphere : PrimitiveType.Cube, source,
-                    arm ? skin : Hex("#2B2B2B"), Vector3.zero, Vector3.one, 0, true)
+                EndMesh = Primitive(tip, PrimitiveType.Sphere, source,
+                    arm ? skin : Hex("#3A3330"), Vector3.zero, Vector3.one, 0, true)
             });
         }
 
@@ -389,12 +419,12 @@ namespace DreamMachine.UnityBridge
                 Primitive(eye, PrimitiveType.Sphere, source, eyeWhite, Vector3.zero, Vector3.one * headR * 0.38f, 0);
                 Primitive(eye, PrimitiveType.Sphere, source, pupil, Vector3.forward * (headR * 0.12f), Vector3.one * headR * 0.18f, 0);
             }
-            Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(-headR * 0.32f, headR * 0.38f, z), new Vector3(headR * 0.28f, headR * 0.08f, headR * 0.08f), 0);
-            Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(headR * 0.32f, headR * 0.38f, z), new Vector3(headR * 0.28f, headR * 0.08f, headR * 0.08f), 0);
-            Primitive(jaw, PrimitiveType.Cube, source, mouth, Vector3.zero, new Vector3(headR * 0.36f, headR * 0.08f, headR * 0.08f), 0);
+            Primitive(head, PrimitiveType.Capsule, source, hair, new Vector3(-headR * 0.32f, headR * 0.38f, z), new Vector3(headR * 0.16f, headR * 0.05f, headR * 0.08f), 0);
+            Primitive(head, PrimitiveType.Capsule, source, hair, new Vector3(headR * 0.32f, headR * 0.38f, z), new Vector3(headR * 0.16f, headR * 0.05f, headR * 0.08f), 0);
+            Primitive(jaw, PrimitiveType.Capsule, source, mouth, Vector3.zero, new Vector3(headR * 0.34f, headR * 0.07f, headR * 0.08f), 0);
             if (look.FacialHair == "short-beard")
             {
-                Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(0f, -headR * 0.55f, z * 0.7f), new Vector3(headR * 0.7f, headR * 0.28f, headR * 0.35f), 0);
+                Primitive(head, PrimitiveType.Sphere, source, hair, new Vector3(0f, -headR * 0.55f, z * 0.7f), new Vector3(headR * 0.7f, headR * 0.28f, headR * 0.35f), 0);
             }
         }
 
@@ -407,32 +437,38 @@ namespace DreamMachine.UnityBridge
                 {
                     float a = i / 8f * Mathf.PI * 2f;
                     var pos = new Vector3(Mathf.Cos(a) * headR * 0.95f, headR * 0.55f, Mathf.Sin(a) * headR * 0.95f);
-                    Primitive(head, PrimitiveType.Cube, source, accent, pos, Vector3.one * headR * 0.22f, 0);
+                    Primitive(head, PrimitiveType.Sphere, source, accent, pos, Vector3.one * headR * 0.22f, 0);
                 }
             }
             if (style == "long")
             {
-                Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(0f, headR * 0.2f, -headR * 0.2f), new Vector3(headR * 1.5f, headR * 0.35f, headR * 1.1f), 0);
-                Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(-headR * 0.7f, -headR * 0.8f, -headR * 0.1f), new Vector3(headR * 0.28f, headR * 1.6f, headR * 0.28f), 0);
-                Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(headR * 0.7f, -headR * 0.8f, -headR * 0.1f), new Vector3(headR * 0.28f, headR * 1.6f, headR * 0.28f), 0);
+                HairStrand(head, source, hair, new Vector3(0f, headR * 0.2f, -headR * 0.2f), new Vector3(headR * 1.35f, headR * 0.28f, headR * 0.9f));
+                HairStrand(head, source, hair, new Vector3(-headR * 0.7f, -headR * 0.55f, -headR * 0.1f), new Vector3(headR * 0.22f, headR * 0.9f, headR * 0.22f));
+                HairStrand(head, source, hair, new Vector3(headR * 0.7f, -headR * 0.55f, -headR * 0.1f), new Vector3(headR * 0.22f, headR * 0.9f, headR * 0.22f));
             }
             else if (style == "bob")
             {
-                Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(0f, headR * 0.15f, 0f), new Vector3(headR * 2.1f, headR * 0.7f, headR * 2.1f), 0);
+                HairStrand(head, source, hair, new Vector3(0f, headR * 0.15f, 0f), new Vector3(headR * 1.9f, headR * 0.45f, headR * 1.9f));
             }
             else if (style == "bun")
             {
                 Primitive(head, PrimitiveType.Sphere, source, hair, new Vector3(0f, headR * 1.05f, -headR * 0.1f), Vector3.one * headR * 0.7f, 0);
-                Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(0f, headR * 0.45f, -headR * 0.15f), new Vector3(headR * 1.8f, headR * 0.35f, headR * 1.6f), 0);
+                HairStrand(head, source, hair, new Vector3(0f, headR * 0.45f, -headR * 0.15f), new Vector3(headR * 1.6f, headR * 0.28f, headR * 1.4f));
             }
             else if (style == "swept")
             {
-                Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(headR * 0.15f, headR * 0.75f, 0f), new Vector3(headR * 1.5f, headR * 0.28f, headR * 1.3f), 0);
+                HairStrand(head, source, hair, new Vector3(headR * 0.15f, headR * 0.75f, 0f), new Vector3(headR * 1.4f, headR * 0.22f, headR * 1.2f));
             }
             else
             {
-                Primitive(head, PrimitiveType.Cube, source, hair, new Vector3(0f, headR * 0.72f, 0f), new Vector3(headR * 1.7f, headR * 0.32f, headR * 1.7f), 0);
+                HairStrand(head, source, hair, new Vector3(0f, headR * 0.72f, 0f), new Vector3(headR * 1.55f, headR * 0.26f, headR * 1.55f));
             }
+        }
+
+        static void HairStrand(Transform head, Material source, Color hair, Vector3 local, Vector3 scale)
+        {
+            Transform strand = Primitive(head, PrimitiveType.Capsule, source, hair, local, scale, 0);
+            strand.gameObject.AddComponent<SpringSway>().Bind(0.5f, 0.18f, false);
         }
 
         static Transform Pivot(SegmentedBody body, Transform parent, string joint, Vector3 localPos)

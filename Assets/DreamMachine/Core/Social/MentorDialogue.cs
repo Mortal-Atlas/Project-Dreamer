@@ -238,8 +238,7 @@ namespace DreamMachine.Social
         int _pendingTick = -1;
         bool _waiting;
         bool _comfort;
-        readonly string[] _repeatText = new string[8];
-        readonly int[] _repeatCount = new int[8];
+        readonly RepeatMark[] _repeats = new RepeatMark[16];
 
         public MentorDialogue(IOllamaClient client)
         {
@@ -256,7 +255,7 @@ namespace DreamMachine.Social
             bool distressUnsettled, int timesAsked, bool withdrewAfterComfort)
         {
             EscalationTopic topic = EscalationRules.TopicOf(question);
-            int repeats = NoteRepeat(speakerId, question);
+            int repeats = NoteRepeat(speakerId, topic);
             if (timesAsked > repeats) repeats = timesAsked;
             bool unsettled = distressUnsettled || (director != null && director.DistressUnsettled(tick));
             bool withdrew = withdrewAfterComfort || (director != null && director.WithdrewAfterComfort);
@@ -321,17 +320,41 @@ namespace DreamMachine.Social
                 || text.IndexOf("off-topic", StringComparison.Ordinal) >= 0;
         }
 
-        int NoteRepeat(int speakerId, string question)
+        int NoteRepeat(int speakerId, EscalationTopic topic)
         {
-            int slot = speakerId < 0 ? 0 : speakerId % _repeatText.Length;
-            string text = question ?? "";
-            if (_repeatText[slot] == text) _repeatCount[slot]++;
-            else
+            if (topic == EscalationTopic.None) return 1;
+            int free = -1;
+            for (int i = 0; i < _repeats.Length; i++)
             {
-                _repeatText[slot] = text;
-                _repeatCount[slot] = 1;
+                if (!_repeats[i].Used)
+                {
+                    if (free < 0) free = i;
+                    continue;
+                }
+                if (_repeats[i].Speaker != speakerId) continue;
+                if (_repeats[i].Topic != topic)
+                {
+                    _repeats[i].Topic = topic;
+                    _repeats[i].Count = 1;
+                    return 1;
+                }
+                _repeats[i].Count++;
+                return _repeats[i].Count;
             }
-            return _repeatCount[slot];
+            if (free < 0) free = 0;
+            _repeats[free].Used = true;
+            _repeats[free].Speaker = speakerId;
+            _repeats[free].Topic = topic;
+            _repeats[free].Count = 1;
+            return 1;
+        }
+
+        struct RepeatMark
+        {
+            public int Speaker;
+            public EscalationTopic Topic;
+            public int Count;
+            public bool Used;
         }
 
         void Enqueue(int speakerId, int tick, string question, EscalationTopic topic, EscalationState state)

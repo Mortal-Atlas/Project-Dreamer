@@ -40,7 +40,19 @@ namespace DreamMachine.UnityBridge
         void BuildLivingRoom()
         {
             var root = new GameObject("Household play and rest area").transform;
-            Piece(root, PrimitiveType.Cube, "Terrace", new Vector3(0, -.055f, 1.45f), new Vector3(6.60f, .10f, 4.55f), "#C4B59A");
+            Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -0.08f, 1.2f), new Vector3(8.4f, 0.08f, 7.4f), "#C4A574");
+            Piece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 1.2f, 4.85f), new Vector3(8.4f, 2.5f, 0.1f), "#F4E7D6");
+            Piece(root, PrimitiveType.Cube, "South wall left", new Vector3(-2.5f, 1.2f, -2.4f), new Vector3(3.3f, 2.5f, 0.1f), "#F4E7D6");
+            Piece(root, PrimitiveType.Cube, "South wall right", new Vector3(2.7f, 1.2f, -2.4f), new Vector3(2.9f, 2.5f, 0.1f), "#F4E7D6");
+            Piece(root, PrimitiveType.Cube, "West wall", new Vector3(-4.15f, 1.2f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
+            Piece(root, PrimitiveType.Cube, "East wall", new Vector3(4.15f, 1.2f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
+            Piece(root, PrimitiveType.Cylinder, "Rug", new Vector3(0.15f, 0.01f, 1.45f), new Vector3(2.6f, 0.02f, 2.6f), "#C47B62");
+            var sofa = new GameObject("Sofa").transform;
+            sofa.SetParent(root, false);
+            sofa.localPosition = new Vector3(-1.7f, 0f, 3.15f);
+            Piece(sofa, PrimitiveType.Capsule, "Sofa seat", new Vector3(0f, 0.28f, 0f), new Vector3(1.5f, 0.22f, 0.55f), "#8E5A4A");
+            Piece(sofa, PrimitiveType.Capsule, "Sofa back", new Vector3(0f, 0.58f, -0.22f), new Vector3(1.5f, 0.36f, 0.16f), "#A56B58");
+            Piece(root, PrimitiveType.Capsule, "Terrace", new Vector3(0, -.02f, 1.45f), new Vector3(6.2f, 0.06f, 4.2f), "#D7C4A4");
             Piece(root, PrimitiveType.Cube, "Play mat", new Vector3(0, -.004f, 1.50f), new Vector3(3.72f, .009f, 2.20f), "#688C80");
             for (int i = 0; i < _livingItems.Length; i++)
             {
@@ -219,7 +231,16 @@ namespace DreamMachine.UnityBridge
                 bool practicing = ballPractice || i == HouseholdLife.SearchActor && _sim.PhysicalPractice?.Active == true;
                 bool sleeping = !practicing && state.Activity == HomeActivity.Sleep && state.Phase == HomePhase.Act;
                 Vector3 previous = actor.Pos;
-                actor.Pos = new Vector3(state.X, 0f, state.Z);
+                Vector3 gait = Vector3.zero;
+                LocomotionSample posed = default;
+                bool haveGait = false;
+                if (_sim.Skeleton != null && i < _sim.Skeleton.Walkers.Length && _sim.Skeleton.Walkers[i] != null)
+                {
+                    posed = _sim.Skeleton.Walkers[i].Pose;
+                    haveGait = true;
+                    if (!sleeping) gait = new Vector3(posed.OffsetX, 0f, posed.OffsetZ);
+                }
+                actor.Pos = new Vector3(state.X, 0f, state.Z) + gait;
                 // Every pillow is on the negative-Z side of its bed.
                 actor.Yaw = Mathf.LerpAngle(actor.Yaw, sleeping ? 0f : state.Yaw, blend);
                 if (actor.State != null) actor.Body.ApplyDevelopmentAge(WorldSimulation.AnatomyAge(actor.State.Physiology.AgeDays));
@@ -249,6 +270,7 @@ namespace DreamMachine.UnityBridge
                     state.Activity != HomeActivity.Inspect;
                 bool seated = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && moved < .002f;
                 actor.Body.ApplyHouseholdPose(attention, acting, seated, sleeping, dt, _sim.SimSeconds);
+                if (haveGait && !sleeping) actor.Body.ApplyAgeGait(posed);
                 Vector3? contact = acting ? ContactPoint(state.Activity, state.Item, actor.Pos) : null;
                 int scan = life.ActiveSocketDecision(i);
                 if (acting && state.Activity == HomeActivity.Sort && scan >= 0)
@@ -287,7 +309,7 @@ namespace DreamMachine.UnityBridge
                 actor.LocalAvatar = HouseholdAvatar.Load(actor.Body);
             }
             if (actor.LocalAvatar == null) return;
-            bool visible = ageAppropriate && !_researchPresentation;
+            bool visible = ageAppropriate;
             actor.LocalAvatar.SetVisible(visible);
             if (visible) actor.LocalAvatar.Follow(attention, contact, seated, sleeping, consuming, _sim.SimSeconds, dt);
         }
@@ -301,7 +323,7 @@ namespace DreamMachine.UnityBridge
             foreach (var actor in _livingActors)
                 if (actor != null)
                 {
-                    bool visible = !_researchPresentation && (_remote == null || !_remote.Active) && HasAgeAppropriateAvatar(actor);
+                    bool visible = (_remote == null || !_remote.Active) && HasAgeAppropriateAvatar(actor);
                     actor.Body.ShowEarlyClothes(!_researchPresentation && (_remote == null || !_remote.Active));
                     actor.LocalAvatar?.SetVisible(visible);
                 }

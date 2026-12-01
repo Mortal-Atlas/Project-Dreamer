@@ -24,6 +24,7 @@ namespace DreamMachine.Sim
         public readonly MentorDialogue Dialogue;
         public readonly MotifSpread Songs = new MotifSpread();
         public readonly IdColorBuffer Colors = new IdColorBuffer();
+        public readonly FamilyWalker[] Walkers = new FamilyWalker[Seats];
         public readonly float[] ListenerDistance = new float[Seats];
         public readonly byte[] RenderMark = new byte[Seats];
         public readonly GridOcclusion Occlusion;
@@ -67,6 +68,8 @@ namespace DreamMachine.Sim
                 }
                 Motors[i] = new ProceduralMotor(seed);
                 if (i <= FamilySeats.Mother) Motors[i].AdvanceGrowth(HumanoidAnatomy.AdultAgeDays, true);
+                Walkers[i] = new FamilyWalker();
+                Walkers[i].AddLocomotionComponents();
                 Skin[i] = new SkinPainMap();
                 Mouths[i] = MouthState.Create();
                 Voices[i] = new BabbleLearner(i <= FamilySeats.Mother ? 1f : 0f);
@@ -105,6 +108,10 @@ namespace DreamMachine.Sim
             for (int i = 0; i < Seats; i++)
             {
                 if (night) Motors[i].AdvanceGrowth(dt / WorldSimulation.DayLength, true);
+                float age = i <= FamilySeats.Mother ? HumanoidAnatomy.AdultAgeDays : ChildAge(world, i);
+                int look = i == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son;
+                Walkers[i].Step(age, dt, world.SimSeconds, !night, SeatX[look], SeatZ[look]);
+                ApplyWalker(i, Walkers[i].Pose);
                 Motors[i].Tick(dt);
                 ApplyTouch(i);
                 Skin[i].Tick(dt);
@@ -214,6 +221,25 @@ namespace DreamMachine.Sim
         void Consolidate(int day)
         {
             for (int i = 0; i < Seats; i++) Memory.Minds[i].Sleep(day);
+        }
+
+        static float ChildAge(WorldSimulation world, int seat)
+        {
+            var child = world.Find(FamilySeats.Keys[seat]);
+            return child != null ? child.Body.AgeDays : 0f;
+        }
+
+        void ApplyWalker(int seat, LocomotionSample pose)
+        {
+            ProceduralMotor motor = Motors[seat];
+            motor.Target[(int)ProceduralBone.LeftThigh] = pose.LeftHip;
+            motor.Target[(int)ProceduralBone.RightThigh] = pose.RightHip;
+            motor.Target[(int)ProceduralBone.LeftShin] = pose.LeftKnee;
+            motor.Target[(int)ProceduralBone.RightShin] = pose.RightKnee;
+            motor.Target[(int)ProceduralBone.LeftUpperArm] = pose.LeftShoulder;
+            motor.Target[(int)ProceduralBone.RightUpperArm] = pose.RightShoulder;
+            motor.Target[(int)ProceduralBone.Head] = pose.HeadYaw;
+            motor.Target[(int)ProceduralBone.Spine] = pose.Breath + pose.PelvisDrop * 0.15f;
         }
 
         void ApplyTouch(int seat)
