@@ -209,6 +209,7 @@ namespace DreamMachine.Social
         public const string SmallModel = "qwen2.5:1.5b";
         public const string ComfortLine = "That's a big question, let's find out together.";
         public const string ScriptedLine = "I'm right here with you.";
+        public const string UnsureLine = "I'm not sure how to answer that...";
         public const int ScriptedLineId = 1;
         public const int DeadlineTicks = 3;
 
@@ -224,6 +225,7 @@ namespace DreamMachine.Social
         int _pendingId;
         int _pendingTick = -1;
         bool _waiting;
+        bool _comfort;
 
         public MentorDialogue(IOllamaClient client)
         {
@@ -248,6 +250,7 @@ namespace DreamMachine.Social
                 _waiting = false;
                 return ComfortLine;
             }
+            _comfort = director != null && director.Comforting;
             string model = LastFrameMilliseconds > SlowFrameMilliseconds ? SmallModel : Model;
             LoadedModel = model;
             _request++;
@@ -264,8 +267,8 @@ namespace DreamMachine.Social
             if (Client.TryTake(_pendingId, out string text))
             {
                 _waiting = false;
-                if (FidelityGate.Passes(text)) return text;
-                return ScriptedLine;
+                if (FidelityGate.Passes(text) && !Uncertain(text)) return text;
+                return _comfort ? ScriptedLine : UnsureLine;
             }
             if (tick - _pendingTick >= DeadlineTicks)
             {
@@ -284,6 +287,19 @@ namespace DreamMachine.Social
             if (choice == JacobChoice.OwnText) spoken = jacobText ?? "";
             else spoken = ScriptedLine;
             return true;
+        }
+
+        static bool Uncertain(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return true;
+            string text = line.ToLowerInvariant();
+            return text.IndexOf("not sure", StringComparison.Ordinal) >= 0
+                || text.IndexOf("don't know", StringComparison.Ordinal) >= 0
+                || text.IndexOf("do not know", StringComparison.Ordinal) >= 0
+                || text.IndexOf("can't say", StringComparison.Ordinal) >= 0
+                || text.IndexOf("cannot say", StringComparison.Ordinal) >= 0
+                || text.IndexOf("off topic", StringComparison.Ordinal) >= 0
+                || text.IndexOf("off-topic", StringComparison.Ordinal) >= 0;
         }
 
         void Enqueue(int speakerId, int tick, string question, EscalationTopic topic, EscalationState state)

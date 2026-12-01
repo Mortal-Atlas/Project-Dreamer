@@ -20,8 +20,15 @@ namespace DreamMachine.Tests
             var second = new MentorDialogue(rude);
             second.Ask(director, 1, 2, "Tell me a story", false, 1, false);
             rude.Advance();
-            Assert.AreEqual(MentorDialogue.ScriptedLine, second.Poll(2));
+            Assert.AreEqual(MentorDialogue.UnsureLine, second.Poll(2));
             Assert.IsFalse(FidelityGate.Passes("You are an NPC in Aincrad."));
+
+            var unsure = new ScriptedOllama { ReadyAfterTicks = 0, Reply = "I'm not sure what you mean." };
+            unsure.Advance();
+            var third = new MentorDialogue(unsure);
+            third.Ask(director, 1, 3, "What is for lunch?", false, 1, false);
+            unsure.Advance();
+            Assert.AreEqual(MentorDialogue.UnsureLine, third.Poll(3));
         }
 
         [Test]

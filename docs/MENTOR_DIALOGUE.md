@@ -24,7 +24,7 @@ ollama pull qwen2.5:3b
 
 `Ask` either escalates or calls `BeginChat` and returns. `Poll` reads a finished reply. `OllamaHttpClient` posts `/api/generate` on a background task. Tests use `ScriptedOllama` and do not open a socket.
 
-A line must be short and in character. It must not claim the listener is a simulation, a human, or an NPC, and it must not use Sword Art Online terms. A failed line becomes "I'm right here with you."
+A line must be short and in character. It must not claim the listener is a simulation, a human, or an NPC, and it must not use Sword Art Online terms. A reply that fails that check, or that says it is not sure, does not know, or is off topic, becomes "I'm not sure how to answer that...". A timeout, and a scripted line while the director is already comforting, stays "I'm right here with you." The choice is fixed. Nothing is picked at random.
 
 These questions escalate before any model call: own nature, death and loss, wanting out, being hurt, fear of being left, the outside world, bodies and babies, and big beliefs. So do unsettled distress, a question asked three times, and withdrawal after comfort. The mentor comforts and says "That's a big question, let's find out together." The question waits for Jacob: his own text, the scripted line, or Say Nothing. The director is not paused.
 
