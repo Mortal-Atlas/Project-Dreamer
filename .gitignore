@@ -112,3 +112,6 @@ InitTestScene*.unity*
 
 # Auto-generated scenes by play mode tests
 /[Aa]ssets/[Ii]nit[Tt]est[Ss]cene*.unity*
+
+# Offline pose clips. Commit one only after its source license allows redistribution.
+/TrainingClips/
