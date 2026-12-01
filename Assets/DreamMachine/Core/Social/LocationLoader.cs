@@ -42,25 +42,46 @@ namespace DreamMachine.Social
         public int ResidentCount =>
             PreloadReady && PreloadedScene != LoadedScene ? 2 : (string.IsNullOrEmpty(LoadedScene) ? 0 : 1);
 
+        public static string SetFor(LocationId id)
+        {
+            switch (id)
+            {
+                case LocationId.Store: return "store";
+                case LocationId.School: return "school";
+                case LocationId.Mall: return "mall";
+                case LocationId.Woods: return "playground";
+                case LocationId.Beach: return "beach";
+                case LocationId.Party: return "street";
+                default: return "home";
+            }
+        }
+
         public void Follow(Outing outing, IPlaceAssets assets, int holidayDecoration)
         {
             HolidayOverlay = holidayDecoration;
             string next = TownLocations.Get(outing.Destination).SceneName;
             bool have = assets != null && assets.HasGeometry(next);
+            string setId = SetFor(outing.Destination);
+            string spawn = LocationSets.DefaultSpawn(setId);
             if (outing.TicksLeft > 0 || outing.Here != outing.Destination)
             {
                 Preloaded = outing.Destination;
-                PreloadedScene = next;
                 PreloadReady = true;
                 UsingPlaceholder = !have;
+                HandOff(setId, spawn, DefaultBlendSeconds);
                 return;
             }
             PreviousUnloaded = Loaded != outing.Destination;
             Loaded = outing.Destination;
-            LoadedScene = next;
             Preloaded = outing.Destination;
-            PreloadReady = false;
             UsingPlaceholder = !have;
+            if (GoTo(setId, spawn, 0f)) PreloadReady = false;
+            else
+            {
+                LoadedScene = setId;
+                PreloadedScene = setId;
+                PreloadReady = false;
+            }
         }
 
         /// <summary>

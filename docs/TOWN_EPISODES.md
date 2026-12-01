@@ -1,6 +1,6 @@
 # Town episodes
 
-**Pending welfare review.** Do not ship the lost-child episode until the Psychology Professor signs this script.
+**Pending welfare review.** `LostEpisode.Enabled` defaults to off. Do not turn it on until the Psychology Professor signs this script.
 
 ## Location loading
 
@@ -10,10 +10,13 @@ Scenes used here, besides the existing home scene which this change does not edi
 
 | Place | Scene name |
 | --- | --- |
-| Home | `TownHome` |
-| Street / stroller route | town street uses the walk between home and store |
-| Store | `TownStore` |
-| Park / woods edge | `TownWoods` |
+| Home | `home` (door only; the room scene stays `DreamMachine`) |
+| Street / stroller route | `street` |
+| Store | `store` |
+| Playground / woods edge | `playground` |
+| School, bus, beach, alley, mall | same scene id, already in Editor Build Settings |
+
+`Follow` preloads that set id while travel ticks remain and calls `GoTo(setId, spawn, blend)` on arrival. `GoTo` runs the door blend hand-off and `AmbienceHook.Notify`. The audio branch can point that hook at `AmbienceDirector.TransitionTo`. That type is not in this branch.
 
 ## Lost child
 

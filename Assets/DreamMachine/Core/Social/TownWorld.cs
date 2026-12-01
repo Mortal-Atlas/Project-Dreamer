@@ -212,7 +212,8 @@ namespace DreamMachine.Social
         enum Phase : byte { Separated, Helper, Reunited, Explain, Done }
 
         readonly bool[] _used = new bool[FamilySeats.Count];
-        public bool Enabled = true;
+        public bool Enabled;
+        public int Logged;
         public bool Active { get; private set; }
         public bool Previewing { get; private set; }
         public bool Accidental { get; private set; }
@@ -315,6 +316,7 @@ namespace DreamMachine.Social
         {
             _phase = Phase.Done;
             Active = false;
+            if (!Previewing) Logged++;
         }
 
         public bool LogPin(BoundedMind mind)

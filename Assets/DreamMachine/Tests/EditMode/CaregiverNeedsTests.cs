@@ -37,5 +37,33 @@ namespace DreamMachine.Tests
             Assert.Less(body.Hunger, CaregiverNeeds.HungerCeiling);
             Assert.Greater(body.Energy, CaregiverNeeds.EnergyFloor);
         }
+
+        [Test]
+        public void HouseholdTickFeedsAStarvingChildInsideTheCap()
+        {
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 11);
+            world.EnableHouseholdLife();
+            SimChild son = world.Find("son");
+            SimChild daughter = world.Find("daughter");
+            son.Body.Hunger = 0.96f;
+            son.Body.Energy = 0.04f;
+            daughter.Body.Hunger = 0.96f;
+            daughter.Body.Energy = 0.04f;
+            int sonSlot = 0;
+            int daughterSlot = 1;
+            for (int i = 0; i < world.Children.Count; i++)
+            {
+                if (world.Children[i] == son) sonSlot = i;
+                if (world.Children[i] == daughter) daughterSlot = i;
+            }
+            for (int i = 0; i < 8; i++) world.Tick();
+            Assert.Greater(world.Care.Responses, 0);
+            Assert.LessOrEqual(world.Care.HungerStreak(sonSlot), CaregiverNeeds.CapTicks);
+            Assert.LessOrEqual(world.Care.EnergyStreak(sonSlot), CaregiverNeeds.CapTicks);
+            Assert.LessOrEqual(world.Care.HungerStreak(daughterSlot), CaregiverNeeds.CapTicks);
+            Assert.LessOrEqual(world.Care.EnergyStreak(daughterSlot), CaregiverNeeds.CapTicks);
+            Assert.Less(son.Body.Hunger, 0.96f);
+            Assert.Greater(son.Body.Energy, 0.04f);
+        }
     }
 }

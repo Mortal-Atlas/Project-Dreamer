@@ -34,7 +34,7 @@ namespace DreamMachine.Tests
         public void LostChildReachesStaffAndCannotHappenTwice()
         {
             var director = new FamilyDirector();
-            var lost = new LostEpisode();
+            var lost = new LostEpisode { Enabled = true };
             Assert.IsFalse(lost.TryBegin(director, LocationId.Home, FamilySeats.Son, TownContract.WalkStage));
             Assert.IsTrue(lost.TryBegin(director, LocationId.Mall, FamilySeats.Son, TownContract.WalkStage));
             Assert.IsTrue(director.Comforting);

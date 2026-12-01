@@ -1,3 +1,4 @@
+using System.IO;
 using DreamMachine.Brain;
 using DreamMachine.Social;
 using NUnit.Framework;
@@ -14,6 +15,7 @@ namespace DreamMachine.Tests
             loader.Follow(walk, new MissingPlaceAssets(), -1);
             Assert.Greater(walk.TicksLeft, 0);
             Assert.AreEqual(LocationId.Store, loader.Preloaded);
+            Assert.AreEqual("store", loader.PreloadedScene);
             Assert.AreEqual(LocationId.Home, loader.Loaded);
             Assert.IsTrue(loader.PreloadReady);
             Assert.IsTrue(loader.UsingPlaceholder);
@@ -21,9 +23,28 @@ namespace DreamMachine.Tests
             while (!arrived) arrived = walk.Step();
             loader.Follow(walk, new MissingPlaceAssets(), 2);
             Assert.AreEqual(LocationId.Store, loader.Loaded);
+            Assert.AreEqual("store", loader.LoadedScene);
+            Assert.AreEqual("store-door", loader.HandOffSpawn);
             Assert.IsTrue(loader.PreviousUnloaded);
             Assert.AreEqual(2, loader.HolidayOverlay);
             Assert.IsFalse(loader.PreloadReady);
+            string build = FindUp("ProjectSettings", "EditorBuildSettings.asset");
+            string text = File.ReadAllText(build);
+            foreach (string scene in new[] { "street", "store", "playground", "school", "bus", "beach", "alley", "mall" })
+                Assert.IsTrue(text.Contains("Assets/Scenes/Sets/" + scene + ".unity"), scene);
+        }
+
+        static string FindUp(string folder, string file)
+        {
+            var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
+            while (dir != null)
+            {
+                string path = Path.Combine(dir.FullName, folder, file);
+                if (File.Exists(path)) return path;
+                dir = dir.Parent;
+            }
+            Assert.Fail(file + " was not found");
+            return "";
         }
 
         [Test]
@@ -32,6 +53,9 @@ namespace DreamMachine.Tests
             var director = new FamilyDirector();
             var episode = new LostEpisode();
             var mind = new BoundedMind(4);
+            Assert.IsFalse(episode.Enabled);
+            Assert.IsFalse(episode.TryBegin(director, LocationId.Store, FamilySeats.Son, TownContract.WalkStage));
+            episode.Enabled = true;
             Assert.IsFalse(episode.TryBegin(director, LocationId.Home, FamilySeats.Son, TownContract.WalkStage));
             Assert.IsFalse(episode.TryBegin(director, LocationId.Store, FamilySeats.Son, 2));
             Assert.IsTrue(episode.TryBegin(director, LocationId.Store, FamilySeats.Son, TownContract.WalkStage));
@@ -52,6 +76,7 @@ namespace DreamMachine.Tests
             int calm = 0;
             while (episode.Distress > LostEpisode.DistressCalm && calm++ < 12) episode.Fade();
             Assert.LessOrEqual(episode.Distress, LostEpisode.DistressCalm);
+            Assert.Greater(episode.Logged, 0);
             Assert.IsTrue(episode.LogPin(mind));
             Assert.IsTrue(mind.HasPin(LostEpisode.PinWhat, episode.Ticks));
             Assert.IsFalse(episode.TryBegin(director, LocationId.Mall, FamilySeats.Son, TownContract.WalkStage));
@@ -61,7 +86,7 @@ namespace DreamMachine.Tests
         public void UnsettledDistressReunitesImmediately()
         {
             var director = new FamilyDirector();
-            var episode = new LostEpisode();
+            var episode = new LostEpisode { Enabled = true };
             Assert.IsTrue(episode.TryBegin(director, LocationId.Mall, FamilySeats.Daughter, TownContract.WalkStage));
             episode.Step(false);
             Assert.IsFalse(episode.Active);
