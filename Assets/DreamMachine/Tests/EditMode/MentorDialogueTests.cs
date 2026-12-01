@@ -104,21 +104,20 @@ namespace DreamMachine.Tests
 
             var director = new FamilyDirector();
             var dialogue = new MentorDialogue(new ScriptedOllama { NeverReady = true });
-            Assert.AreEqual("", dialogue.Ask(director, FamilySeats.Daughter, 1, "where is the cup", false, 1, false));
-            Assert.AreEqual("", dialogue.Ask(director, FamilySeats.Daughter, 2, "where is the cup", false, 1, false));
-            Assert.AreEqual(0, dialogue.QueueCount);
-            Assert.AreEqual(0, director.ConsoleCount);
-            string line = dialogue.Ask(director, FamilySeats.Daughter, 3, "where is the cup", false, 1, false);
+            dialogue.Ask(director, 2, 1, "will I die", false, 1, false);
+            Assert.AreEqual(EscalationState.None, dialogue.Queue[0].State);
+            dialogue.Ask(director, 2, 2, "am I dead", false, 1, false);
+            Assert.AreEqual(EscalationState.None, dialogue.Queue[1].State);
+            string line = dialogue.Ask(director, 2, 3, "this grief", false, 1, false);
             Assert.AreEqual(MentorDialogue.ComfortLine, line);
-            Assert.AreEqual(EscalationState.RepeatedAsking, dialogue.Queue[0].State);
-            Assert.AreEqual(1, director.ConsoleCount);
+            Assert.AreEqual(EscalationState.RepeatedAsking, dialogue.Queue[2].State);
             Assert.IsFalse(director.Paused);
-            Assert.IsFalse(director.Ended);
 
-            var other = new MentorDialogue(new ScriptedOllama { NeverReady = true });
-            Assert.AreEqual("", other.Ask(director, FamilySeats.Son, 4, "where is the ball", false, 1, false));
-            Assert.AreEqual("", other.Ask(director, FamilySeats.Son, 5, "where is the toy", false, 1, false));
-            Assert.AreEqual(0, other.QueueCount);
+            dialogue.Ask(director, 10, 4, "will I die", false, 1, false);
+            Assert.AreEqual(EscalationState.None, dialogue.Queue[3].State);
+            dialogue.Ask(director, 10, 5, "who made me", false, 1, false);
+            Assert.AreEqual(EscalationTopic.OwnNature, dialogue.Queue[4].Topic);
+            Assert.AreEqual(EscalationState.None, dialogue.Queue[4].State);
         }
     }
 }

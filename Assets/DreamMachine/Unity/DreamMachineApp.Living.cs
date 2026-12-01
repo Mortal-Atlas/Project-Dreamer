@@ -26,6 +26,9 @@ namespace DreamMachine.UnityBridge
         Text _lifeText;
         int _lifeFocus = 2, _historyDaysBack;
         bool _researchPresentation;
+        bool _showDreams = true;
+        readonly Transform[] _sleepDreams = new Transform[4];
+        readonly TextMesh[] _sleepDreamText = new TextMesh[4];
 
         void EnableLivingPresentation()
         {
@@ -40,7 +43,20 @@ namespace DreamMachine.UnityBridge
         void BuildLivingRoom()
         {
             var root = new GameObject("Household play and rest area").transform;
-            Piece(root, PrimitiveType.Cube, "Terrace", new Vector3(0, -.055f, 1.45f), new Vector3(6.60f, .10f, 4.55f), "#C4B59A");
+            Transform floor = Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -0.08f, 1.2f), new Vector3(8.4f, 0.08f, 7.4f), "#C4A574");
+            if (floor.GetComponent<Collider>() == null) floor.gameObject.AddComponent<BoxCollider>();
+            Piece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 1.2f, 4.85f), new Vector3(8.4f, 2.5f, 0.1f), "#F4E7D6");
+            Piece(root, PrimitiveType.Cube, "South wall left", new Vector3(-2.5f, 1.2f, -2.4f), new Vector3(3.3f, 2.5f, 0.1f), "#F4E7D6");
+            Piece(root, PrimitiveType.Cube, "South wall right", new Vector3(2.7f, 1.2f, -2.4f), new Vector3(2.9f, 2.5f, 0.1f), "#F4E7D6");
+            Piece(root, PrimitiveType.Cube, "West wall", new Vector3(-4.15f, 1.2f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
+            Piece(root, PrimitiveType.Cube, "East wall", new Vector3(4.15f, 1.2f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
+            Piece(root, PrimitiveType.Cylinder, "Rug", new Vector3(0.15f, 0.01f, 1.45f), new Vector3(2.6f, 0.02f, 2.6f), "#C47B62");
+            var sofa = new GameObject("Sofa").transform;
+            sofa.SetParent(root, false);
+            sofa.localPosition = new Vector3(-1.7f, 0f, 3.15f);
+            Piece(sofa, PrimitiveType.Capsule, "Sofa seat", new Vector3(0f, 0.28f, 0f), new Vector3(1.5f, 0.22f, 0.55f), "#8E5A4A");
+            Piece(sofa, PrimitiveType.Capsule, "Sofa back", new Vector3(0f, 0.58f, -0.22f), new Vector3(1.5f, 0.36f, 0.16f), "#A56B58");
+            Piece(root, PrimitiveType.Capsule, "Terrace", new Vector3(0, -.02f, 1.45f), new Vector3(6.2f, 0.06f, 4.2f), "#D7C4A4");
             Piece(root, PrimitiveType.Cube, "Play mat", new Vector3(0, -.004f, 1.50f), new Vector3(3.72f, .009f, 2.20f), "#688C80");
             for (int i = 0; i < _livingItems.Length; i++)
             {
@@ -51,8 +67,15 @@ namespace DreamMachine.UnityBridge
             Piece(_livingItems[0], PrimitiveType.Cube, "Picture card", new Vector3(0, .045f, 0), new Vector3(.34f, .08f, .23f), "#EBCFA2");
             Piece(_livingItems[0], PrimitiveType.Cylinder, "Printed moon", new Vector3(-.07f, .086f, 0), new Vector3(.10f, .004f, .10f), "#2E535B");
             Piece(_livingItems[0], PrimitiveType.Cube, "Printed house", new Vector3(.07f, .086f, 0), new Vector3(.07f, .004f, .09f), "#C46C55");
-            Piece(_livingItems[HouseholdLife.BallItem], PrimitiveType.Sphere, "Ball", Vector3.zero,
+            Transform ball = Piece(_livingItems[HouseholdLife.BallItem], PrimitiveType.Sphere, "Ball", Vector3.zero,
                 Vector3.one * (2f * HouseholdLife.BallRadius), "#E3A540");
+            if (ball.GetComponent<SphereCollider>() == null) ball.gameObject.AddComponent<SphereCollider>();
+            if (ball.GetComponent<Rigidbody>() == null)
+            {
+                var ballBody = ball.gameObject.AddComponent<Rigidbody>();
+                ballBody.mass = 0.25f;
+                ballBody.linearDamping = 0.2f;
+            }
             Piece(_livingItems[HouseholdLife.BallItem], PrimitiveType.Sphere, "Ball seam", Vector3.zero,
                 new Vector3(.253f, .05f, .253f), "#F4D09F");
             _ballShelf = Piece(root, PrimitiveType.Cube, "Ball transfer table", Vector3.zero,
@@ -141,6 +164,66 @@ namespace DreamMachine.UnityBridge
             return boat;
         }
 
+        void ShowIntent(Actor actor, bool visible, Vector3 goal)
+        {
+            Transform mark = actor.Body.transform.Find("Intent");
+            if (mark == null)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                go.name = "Intent";
+                go.transform.SetParent(actor.Body.transform, false);
+                var col = go.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                go.transform.localScale = Vector3.one * 0.06f;
+                var rend = go.GetComponent<Renderer>();
+                var mat = new Material(_unlit);
+                mat.color = new Color(1f, 0.85f, 0.35f, 0.7f);
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", mat.color);
+                rend.material = mat;
+                mark = go.transform;
+            }
+            mark.gameObject.SetActive(visible);
+            if (visible) mark.position = goal + Vector3.up * 0.15f;
+        }
+
+        void ShowDream(int index, Actor actor, bool visible, HomeExperience replay)
+        {
+            if (_sleepDreams[index] == null)
+            {
+                var root = new GameObject("Dream").transform;
+                root.SetParent(actor.Body.transform, false);
+                root.localPosition = new Vector3(0f, 1.35f, 0f);
+                var bubble = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                bubble.name = "Dream bubble";
+                bubble.transform.SetParent(root, false);
+                bubble.transform.localScale = new Vector3(0.42f, 0.28f, 0.08f);
+                var col = bubble.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                var rend = bubble.GetComponent<Renderer>();
+                var mat = new Material(_unlit);
+                mat.color = new Color(0.62f, 0.55f, 0.85f, 0.55f);
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", mat.color);
+                rend.material = mat;
+                var caption = new GameObject("Dream caption").AddComponent<TextMesh>();
+                caption.transform.SetParent(root, false);
+                caption.transform.localPosition = new Vector3(0f, -0.22f, 0f);
+                caption.characterSize = 0.02f;
+                caption.fontSize = 48;
+                caption.anchor = TextAnchor.MiddleCenter;
+                caption.alignment = TextAlignment.Center;
+                caption.color = new Color(0.95f, 0.9f, 1f);
+                _sleepDreams[index] = root;
+                _sleepDreamText[index] = caption;
+            }
+            _sleepDreams[index].gameObject.SetActive(visible);
+            if (!visible) return;
+            float drift = Mathf.Sin(_sim.SimSeconds * 0.7f + index) * 0.06f;
+            _sleepDreams[index].localPosition = new Vector3(drift, 1.35f + Mathf.Sin(_sim.SimSeconds * 0.4f) * 0.04f, 0f);
+            string where = replay.Target >= 0 && replay.Target < HouseholdLife.ItemCount ? HouseholdLife.ItemName(replay.Target) : "a memory";
+            _sleepDreamText[index].text = replay.Tick == 0 && replay.Target == 0 ? "dreaming" : replay.Activity + "\n" + where;
+            if (Camera.main != null) _sleepDreamText[index].transform.rotation = Camera.main.transform.rotation;
+        }
+
         void DrawLivingSearch(HouseholdLife life, float blend)
         {
             int red = -1, striped = -1;
@@ -217,19 +300,32 @@ namespace DreamMachine.UnityBridge
                 var state = life.ReadPerson(i);
                 bool ballPractice = ballActor == i;
                 bool practicing = ballPractice || i == HouseholdLife.SearchActor && _sim.PhysicalPractice?.Active == true;
-                bool sleeping = !practicing && state.Activity == HomeActivity.Sleep && state.Phase == HomePhase.Act;
+                bool goingToBed = !practicing && state.Activity == HomeActivity.Sleep;
+                bool sleeping = goingToBed && state.Phase == HomePhase.Act;
                 Vector3 previous = actor.Pos;
-                actor.Pos = new Vector3(state.X, 0f, state.Z);
-                // Every pillow is on the negative-Z side of its bed.
-                actor.Yaw = Mathf.LerpAngle(actor.Yaw, sleeping ? 0f : state.Yaw, blend);
-                if (actor.State != null) actor.Body.ApplyDevelopmentAge(WorldSimulation.AnatomyAge(actor.State.Physiology.AgeDays));
+                Vector3 gait = Vector3.zero;
+                LocomotionSample posed = default;
+                bool haveGait = false;
+                BedSlot bed = BedRest.Select(i);
+                if (_sim.Skeleton != null && i < _sim.Skeleton.Walkers.Length && _sim.Skeleton.Walkers[i] != null)
+                {
+                    posed = _sim.Skeleton.Walkers[i].Pose;
+                    haveGait = true;
+                    if (!goingToBed) gait = new Vector3(posed.OffsetX, 0f, posed.OffsetZ);
+                }
+                Vector3 goal = new Vector3(state.X, 0f, state.Z) + gait;
+                if (goingToBed) goal = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
+                var driver = actor.Body.GetComponent<EmbodimentDriver>();
+                if (driver == null) driver = actor.Body.gameObject.AddComponent<EmbodimentDriver>();
+                if (haveGait) driver.Offer(posed, goal, goingToBed);
+                float ageDays = actor.State != null ? actor.State.Physiology.AgeDays : HumanoidAnatomy.AdultAgeDays;
+                float development = haveGait && !posed.Scripted ? BodyGrowth.DevelopmentDays(ageDays) : HumanoidAnatomy.AdultAgeDays;
+                actor.Body.ApplyDevelopmentAge(development);
                 actor.Body.ShowEarlyClothes(!_researchPresentation);
+                actor.Pos = actor.Body.transform.position;
                 float moved = Vector3.Distance(previous, actor.Pos);
                 actor.GaitDistance += moved;
-                actor.Body.transform.position = actor.Pos;
-                MentorMotion.WriteAngles("idle", _sim.SimSeconds, actor.Spec.BirthSeed, _poseBuf);
-                SmoothAndApply(actor, _poseBuf, dt);
-                actor.Body.ApplyGroundedGait(actor.GaitDistance, moved, actor.Yaw);
+                ShowIntent(actor, haveGait && posed.Intent && _researchPresentation, goal);
                 Vector3? attention = null;
                 if (state.Person >= 0)
                 {
@@ -248,7 +344,12 @@ namespace DreamMachine.UnityBridge
                 bool acting = state.Phase == HomePhase.Act && state.Activity != HomeActivity.Sleep && state.Activity != HomeActivity.Rest &&
                     state.Activity != HomeActivity.Inspect;
                 bool seated = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && moved < .002f;
-                actor.Body.ApplyHouseholdPose(attention, acting, seated, sleeping, dt, _sim.SimSeconds);
+                if (haveGait)
+                {
+                    var hands = actor.Body.GetComponentsInChildren<GraspPoint>();
+                    for (int h = 0; h < hands.Length; h++) hands[h].Reaching = acting && posed.Hesitation < 0.2f;
+                }
+                ShowDream(i, actor, sleeping && _showDreams, state.Replay >= 0 ? life.Experience(state.Replay) : default);
                 Vector3? contact = acting ? ContactPoint(state.Activity, state.Item, actor.Pos) : null;
                 int scan = life.ActiveSocketDecision(i);
                 if (acting && state.Activity == HomeActivity.Sort && scan >= 0)
@@ -287,7 +388,7 @@ namespace DreamMachine.UnityBridge
                 actor.LocalAvatar = HouseholdAvatar.Load(actor.Body);
             }
             if (actor.LocalAvatar == null) return;
-            bool visible = ageAppropriate && !_researchPresentation;
+            bool visible = ageAppropriate;
             actor.LocalAvatar.SetVisible(visible);
             if (visible) actor.LocalAvatar.Follow(attention, contact, seated, sleeping, consuming, _sim.SimSeconds, dt);
         }
@@ -298,10 +399,11 @@ namespace DreamMachine.UnityBridge
         void ToggleResearchPresentation()
         {
             _researchPresentation = !_researchPresentation;
+            _showDreams = !_researchPresentation;
             foreach (var actor in _livingActors)
                 if (actor != null)
                 {
-                    bool visible = !_researchPresentation && (_remote == null || !_remote.Active) && HasAgeAppropriateAvatar(actor);
+                    bool visible = (_remote == null || !_remote.Active) && HasAgeAppropriateAvatar(actor);
                     actor.Body.ShowEarlyClothes(!_researchPresentation && (_remote == null || !_remote.Active));
                     actor.LocalAvatar?.SetVisible(visible);
                 }
@@ -351,6 +453,12 @@ namespace DreamMachine.UnityBridge
             text.AppendLine($"Attention  {target}\nSelection  {p.Reason}");
             if (child != null) text.AppendLine($"Energy {child.Body.Energy:P0}  ·  Hunger {child.Body.Hunger:P0}");
             text.AppendLine($"Thirst {p.Thirst:P0}  ·  Planned {p.Prediction}");
+            if (_sim.Skeleton != null && _lifeFocus < _sim.Skeleton.Walkers.Length && _sim.Skeleton.Walkers[_lifeFocus] != null)
+            {
+                var motor = _sim.Skeleton.Walkers[_lifeFocus].Pose;
+                text.AppendLine($"Motor {motor.Stage}  ·  shown {motor.Stage}  ·  scale {motor.HeightScale:0.00}  ·  overlaps {motor.Overlaps}");
+                if (motor.Intent) text.AppendLine($"Intent  hesitation {motor.Hesitation:0.00}s");
+            }
             if (p.KnowledgeEvidence >= 0) text.AppendLine($"Learned affordance  {p.Knowledge}  ·  evidence {p.KnowledgeEvidence}");
             text.AppendLine($"Attempts {p.Attempts}  ·  Outcomes {p.Successes}\nWitnessed {p.Observed}  ·  Imitated {p.Imitated}");
             if (_lifeFocus == HouseholdLife.SearchActor) AppendSpatialSearch(text, home);
@@ -376,7 +484,12 @@ namespace DreamMachine.UnityBridge
                         text.AppendLine($"Socket {slot + 1}  ·  aspect {visible.Aspect}  ·  edge {visible.Edge}");
                     }
             }
-            if (p.Replay >= 0) text.AppendLine($"Night replay  {home.Experience(p.Replay).Activity}  ·  tick {home.Experience(p.Replay).Tick}");
+            if (p.Replay >= 0)
+            {
+                var dream = home.Experience(p.Replay);
+                string where = dream.Target >= 0 && dream.Target < HouseholdLife.ItemCount ? HouseholdLife.ItemName(dream.Target) : "home";
+                text.AppendLine(_showDreams ? $"Dreaming now  {dream.Activity} at {where}  ·  tick {dream.Tick}" : $"Night replay  {dream.Activity}  ·  tick {dream.Tick}");
+            }
             int historyDay = Mathf.Max(0, _sim.DayIndex - _historyDaysBack);
             int dayStart = Mathf.FloorToInt(historyDay * WorldSimulation.DayLength / WorldSimulation.Dt);
             int dayEnd = Mathf.FloorToInt((historyDay + 1) * WorldSimulation.DayLength / WorldSimulation.Dt);

@@ -15,7 +15,7 @@ namespace DreamMachine.UnityBridge
         [ReadOnly] public NativeArray<float> Temperature;
         [ReadOnly] public NativeArray<float> Water;
         [ReadOnly] public NativeArray<float> Smoke;
-        public NativeArray<float> Rgba;
+        [WriteOnly] public NativeArray<GridPixel> Output;
 
         public void Execute(int index)
         {
@@ -46,11 +46,12 @@ namespace DreamMachine.UnityBridge
                 g = g * (1f - s) + 0.45f * s;
                 b = b * (1f - s) + 0.48f * s;
             }
-            int o = index * 4;
-            Rgba[o] = r;
-            Rgba[o + 1] = g;
-            Rgba[o + 2] = b;
-            Rgba[o + 3] = 1f;
+            Output[index] = new GridPixel { R = r, G = g, B = b, A = 1f };
         }
+    }
+
+    public struct GridPixel
+    {
+        public float R, G, B, A;
     }
 }
