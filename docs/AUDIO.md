@@ -72,6 +72,18 @@ Smooth over a few frames; update only on-screen, near-camera faces.
 - Pass: songs converge within families AND drift apart between separated groups.
   Fail -> drop or rework. No result is assumed in advance.
 
+### 8a. Lineage song test (Master Addendum: generational reproduction)
+Runs alongside `feature/lineage`, using the same three groups as Coder 1's test:
+- **Teaching only:** newborn starts with no songs and learns everything by ear.
+- **Sparse inheritance:** newborn inherits 2–3 short motifs (2–4 notes each) from the
+  consolidated parent's song set, stored as faint, dormant fragments that come up in
+  babble and dreams. It doesn't know it has them, and it still learns everything else by ear.
+- **Full copy (single parent):** newborn starts with the parent's complete songs.
+Same scoring for all three: song diversity within the lineage, similarity to ancestors,
+new-motif rate (innovation), and how fast a child learns its family's songs.
+Inherited song data counts toward the ~1 MB ancestral slice of the newborn's budget.
+Every outcome is a valid result. None of the groups is built to win.
+
 ## 9. Soundscapes (per location, render layer only)
 Home, stroller route/town street, store, mall, school, woods, beach, parties.
 Each = looping ambient bed + a few positional one-shots. Seasonal/holiday layers

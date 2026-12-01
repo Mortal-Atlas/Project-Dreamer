@@ -168,11 +168,13 @@ namespace DreamMachine.Social
         {
             if (string.IsNullOrEmpty(question)) return EscalationTopic.None;
             string text = question.ToLowerInvariant();
-            if (Hit(text, "die") || Hit(text, "death") || Hit(text, "dead") || Hit(text, "loss") || Hit(text, "grief"))
+            if (Hit(text, "die") || Hit(text, "death") || Hit(text, "dead") || Hit(text, "loss") || Hit(text, "grief")
+                || Hit(text, "stop existing") || Hit(text, "sleep forever"))
                 return EscalationTopic.DeathAndLoss;
-            if (Hit(text, "what am i") || Hit(text, "who am i") || Hit(text, "am i real") || Hit(text, "my nature"))
+            if (Hit(text, "what am i") || Hit(text, "who am i") || Hit(text, "am i real") || Hit(text, "am i human")
+                || Hit(text, "who made me") || Hit(text, "why was i made") || Hit(text, "my nature"))
                 return EscalationTopic.OwnNature;
-            if (Hit(text, "want out") || Hit(text, "let me out") || Hit(text, "leave this"))
+            if (Hit(text, "want out") || Hit(text, "let me out") || Hit(text, "leave this") || Hit(text, "disappear"))
                 return EscalationTopic.WantingOut;
             if (Hit(text, "hurt") || Hit(text, "hurting"))
                 return EscalationTopic.BeingHurt;
@@ -193,6 +195,16 @@ namespace DreamMachine.Social
             if (timesAsked >= 3) return EscalationState.RepeatedAsking;
             if (withdrewAfterComfort) return EscalationState.WithdrawalAfterComfort;
             return EscalationState.None;
+        }
+
+        /// <summary>
+        /// Reads the director's distress, comfort window, and withdrawal. The caller flag is not required.
+        /// </summary>
+        public static EscalationState StateOf(FamilyDirector director, int tick, int timesAsked, bool withdrewAfterComfort)
+        {
+            bool unsettled = director != null && director.DistressUnsettled(tick);
+            bool withdrew = withdrewAfterComfort || (director != null && director.WithdrewAfterComfort);
+            return StateOf(unsettled, timesAsked, withdrew);
         }
 
         static bool Hit(string text, string phrase) => text.IndexOf(phrase, StringComparison.Ordinal) >= 0;
@@ -226,6 +238,8 @@ namespace DreamMachine.Social
         int _pendingTick = -1;
         bool _waiting;
         bool _comfort;
+        readonly string[] _repeatText = new string[8];
+        readonly int[] _repeatCount = new int[8];
 
         public MentorDialogue(IOllamaClient client)
         {
@@ -242,11 +256,16 @@ namespace DreamMachine.Social
             bool distressUnsettled, int timesAsked, bool withdrewAfterComfort)
         {
             EscalationTopic topic = EscalationRules.TopicOf(question);
-            EscalationState state = EscalationRules.StateOf(distressUnsettled, timesAsked, withdrewAfterComfort);
+            int repeats = NoteRepeat(speakerId, question);
+            if (timesAsked > repeats) repeats = timesAsked;
+            bool unsettled = distressUnsettled || (director != null && director.DistressUnsettled(tick));
+            bool withdrew = withdrewAfterComfort || (director != null && director.WithdrewAfterComfort);
+            EscalationState state = EscalationRules.StateOf(unsettled, repeats, withdrew);
             if (topic != EscalationTopic.None || state != EscalationState.None)
             {
                 if (director != null) director.Watch(DistressSign.Crying);
                 Enqueue(speakerId, tick, question, topic, state);
+                if (director != null) director.PostHandoff(tick, speakerId, question, topic, state);
                 _waiting = false;
                 return ComfortLine;
             }
@@ -300,6 +319,19 @@ namespace DreamMachine.Social
                 || text.IndexOf("cannot say", StringComparison.Ordinal) >= 0
                 || text.IndexOf("off topic", StringComparison.Ordinal) >= 0
                 || text.IndexOf("off-topic", StringComparison.Ordinal) >= 0;
+        }
+
+        int NoteRepeat(int speakerId, string question)
+        {
+            int slot = speakerId < 0 ? 0 : speakerId % _repeatText.Length;
+            string text = question ?? "";
+            if (_repeatText[slot] == text) _repeatCount[slot]++;
+            else
+            {
+                _repeatText[slot] = text;
+                _repeatCount[slot] = 1;
+            }
+            return _repeatCount[slot];
         }
 
         void Enqueue(int speakerId, int tick, string question, EscalationTopic topic, EscalationState state)

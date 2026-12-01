@@ -64,6 +64,7 @@ namespace DreamMachine.Sim
         public readonly List<SimChild> Children = new List<SimChild>();
         public readonly List<PhysiologySample> PhysiologyLog = new List<PhysiologySample>();
         public HouseholdLife Home { get; private set; }
+        public HouseholdSkeleton Skeleton { get; private set; }
         readonly float[] _parentA = new float[10];
         readonly float[] _parentB = new float[10];
         readonly float[] _wetIn = new float[4];
@@ -141,6 +142,7 @@ namespace DreamMachine.Sim
                 child.Z = 0.4f;
                 world.Children.Add(child);
             }
+            world.Skeleton = HouseholdSkeleton.For(world);
             return world;
         }
 
@@ -191,6 +193,7 @@ namespace DreamMachine.Sim
 
         public void Tick()
         {
+            if (Skeleton != null && Skeleton.RunEnded) return;
             Elements.Step(Dt);
             bool night = IsNight;
             Home?.Step(night);
@@ -217,6 +220,7 @@ namespace DreamMachine.Sim
                     PhysiologyLog.Add(PhysiologySample.From(Children[i], day, night ? "night" : "awake"));
                 }
             }
+            Skeleton?.Step(this, night);
         }
 
         public int RunTicks(int count)

@@ -1,0 +1,237 @@
+using System.IO;
+using System.Numerics;
+using DreamMachine.Body;
+using DreamMachine.Brain;
+using DreamMachine.Social;
+
+namespace DreamMachine.Sim
+{
+    /// <summary>
+    /// One pass of the family scaffolds on the household tick. Unity only reads it.
+    /// A tick does not allocate. Ollama is not contacted; a missing model stays on the scripted line.
+    /// </summary>
+    public sealed class HouseholdSkeleton : IUtteranceSink
+    {
+        public const int Seats = FamilySeats.Count;
+
+        public readonly ProceduralMotor[] Motors = new ProceduralMotor[Seats];
+        public readonly SkinPainMap[] Skin = new SkinPainMap[Seats];
+        public readonly MouthState[] Mouths = new MouthState[Seats];
+        public readonly BabbleLearner[] Voices = new BabbleLearner[Seats];
+        public readonly PhonemeStream[] Ears = new PhonemeStream[Seats];
+        public readonly FamilyDirector Director = new FamilyDirector();
+        public readonly MemoryWorld Memory = new MemoryWorld();
+        public readonly MentorDialogue Dialogue;
+        public readonly MotifSpread Songs = new MotifSpread();
+        public readonly IdColorBuffer Colors = new IdColorBuffer();
+        public readonly float[] ListenerDistance = new float[Seats];
+        public readonly byte[] RenderMark = new byte[Seats];
+        public readonly GridOcclusion Occlusion;
+        public VisitState Visit;
+        public MentorPost Mentor;
+        public bool RunEnded;
+        public string LastLine = "";
+        public int AllowedTraining;
+        public bool TrainingLoaded;
+        public int HolidaySongId;
+        public LocationId Place = LocationId.Home;
+
+        readonly CpuIdColorTable _colors;
+        readonly float[] _felt = new float[5];
+        readonly byte[] _phoneme = new byte[Seats];
+        readonly float[] _level = new float[Seats];
+        readonly float[] _pitch = new float[Seats];
+        int _offerSeat;
+        int _notedDay = -1;
+        bool _asked;
+
+        static readonly float[] SeatX = { -1.6f, -0.6f, 0.5f, 1.4f };
+        static readonly float[] SeatZ = { 0.4f, 0.4f, 1.1f, 1.1f };
+
+        public static HouseholdSkeleton For(WorldSimulation world) => new HouseholdSkeleton(world);
+
+        HouseholdSkeleton(WorldSimulation world)
+        {
+            Occlusion = new GridOcclusion(world.Elements, WorldSimulation.HalfExtent);
+            var rows = new PerceivedObject[Seats];
+            byte[] red = { 70, 170, 220, 230 };
+            byte[] green = { 110, 90, 170, 190 };
+            byte[] blue = { 180, 110, 120, 90 };
+            for (int i = 0; i < Seats; i++)
+            {
+                int seed = 1 + i;
+                if (world.Population != null)
+                {
+                    var person = world.Population.Find(FamilySeats.Keys[i]);
+                    if (person != null) seed = person.BirthSeed;
+                }
+                Motors[i] = new ProceduralMotor(seed);
+                if (i <= FamilySeats.Mother) Motors[i].AdvanceGrowth(HumanoidAnatomy.AdultAgeDays, true);
+                Skin[i] = new SkinPainMap();
+                Mouths[i] = MouthState.Create();
+                Voices[i] = new BabbleLearner(i <= FamilySeats.Mother ? 1f : 0f);
+                if (i <= FamilySeats.Mother)
+                    for (int n = 0; n < 12; n++) Voices[i].NudgeToward((byte)PhonemeClass.Vowel, 180f);
+                Ears[i] = new PhonemeStream();
+                rows[i] = new PerceivedObject { Id = (ushort)(i + 1), R = red[i], G = green[i], B = blue[i] };
+                ListenerDistance[i] = 0.4f + 0.35f * i;
+            }
+            _colors = new CpuIdColorTable(rows);
+            Colors.Read(_colors);
+            Dialogue = new MentorDialogue(new ScriptedOllama { NeverReady = true });
+            Mentor = new MentorPost { Seat = FamilySeats.Mother, BornAdult = true, CareUntilMilestone = 1 };
+            VoiceRenderGate.MarkNearest(ListenerDistance, Seats, RenderMark, VoiceRenderGate.DefaultNearest);
+        }
+
+        public void EndRun()
+        {
+            RunEnded = true;
+            Director.EndRun();
+        }
+
+        public void Step(WorldSimulation world, bool night)
+        {
+            if (RunEnded || Director.Ended) return;
+            float dt = WorldSimulation.Dt;
+            int day = world.DayIndex;
+            if (day != _notedDay)
+            {
+                if (_notedDay >= 0) Consolidate(_notedDay);
+                _notedDay = day;
+                NoteDay(world, day);
+            }
+            byte heard = (byte)PhonemeClass.Vowel;
+            float heardPitch = 180f;
+            for (int i = 0; i < Seats; i++)
+            {
+                if (night) Motors[i].AdvanceGrowth(dt / WorldSimulation.DayLength, true);
+                Motors[i].Tick(dt);
+                ApplyTouch(i);
+                Skin[i].Tick(dt);
+                if (i > FamilySeats.Mother) continue;
+                Voices[i].ApplyCommand(ref Mouths[i]);
+                _offerSeat = i;
+                Voices[i].Speak(i, world.TickCount, 0.35f, this);
+                heard = _phoneme[i];
+                heardPitch = _pitch[i];
+            }
+            for (int i = FamilySeats.Son; i < Seats; i++)
+            {
+                Mouths[i].CopyProprioception(_felt);
+                Voices[i].CommandFromFelt(heard, heardPitch, _felt[0], _felt[1], _felt[2], _felt[4]);
+                Voices[i].ApplyCommand(ref Mouths[i]);
+                _offerSeat = i;
+                Voices[i].Speak(i, world.TickCount, 0.25f, this);
+            }
+            for (int i = 0; i < Seats; i++)
+            {
+                Mouths[i].Tick(dt);
+                for (int s = 0; s < Seats; s++)
+                {
+                    var source = new Vector3(SeatX[s], 1f, SeatZ[s]);
+                    var head = new Vector3(SeatX[i], 1f, SeatZ[i]);
+                    float transmission = Occlusion.Transmission(source, head);
+                    Ears[i].Push(world.TickCount, _phoneme[s], _level[s] * transmission);
+                }
+            }
+            VoiceRenderGate.MarkNearest(ListenerDistance, Seats, RenderMark, VoiceRenderGate.DefaultNearest);
+            if (!_asked)
+            {
+                _asked = true;
+                Dialogue.Ask(Director, FamilySeats.Mother, world.TickCount, "What are we doing today?", false, 1, false);
+            }
+            string line = Dialogue.Poll(world.TickCount);
+            if (!string.IsNullOrEmpty(line)) LastLine = line;
+            int ageDays = world.MinAgeDays() < 0f ? 0 : (int)world.MinAgeDays();
+            ConsiderVisitor(ageDays, world.TickCount);
+            if (Visit.Present && world.TickCount - Visit.ArriveTick > (int)(WorldSimulation.DayLength / WorldSimulation.Dt))
+                VisitorRoster.TryLeave(ref Visit, world.TickCount);
+            Director.Advance();
+        }
+
+        public void Offer(in UtteranceEvent utterance)
+        {
+            if ((uint)_offerSeat >= (uint)Seats) return;
+            _phoneme[_offerSeat] = utterance.Phoneme;
+            _level[_offerSeat] = utterance.Loudness;
+            _pitch[_offerSeat] = utterance.PitchHz;
+        }
+
+        public bool ConsiderVisitor(int ageDays, int tick)
+        {
+            if (Visit.Present || Visit.SaidGoodbye) return false;
+            if (!VisitorRoster.TryArrive(ageDays, 0, tick, out VisitState visit)) return false;
+            Visit = visit;
+            Director.Schedule(tick, DirectorEventKind.TownVisit, FamilySeats.Mother, FamilySeats.Son);
+            return true;
+        }
+
+        public bool TryLoadTraining(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+            var sources = TrainingManifest.Load(path);
+            int allowed = 0;
+            for (int i = 0; i < sources.Count; i++)
+                if (TrainingGate.Allows(sources[i])) allowed++;
+            AllowedTraining = allowed;
+            TrainingLoaded = true;
+            return true;
+        }
+
+        public bool OfferTeacher(TrainingSource source, IPoseTeacher teacher)
+        {
+            if (!TrainingGate.TrainsPhysics(source)) return false;
+            return Motors[FamilySeats.Son].AcceptTeacher(teacher);
+        }
+
+        public string Status
+        {
+            get
+            {
+                string visit = Visit.Present ? "visitor greeted" : "no visitor yet";
+                string line = LastLine.Length == 0 ? "mentor quiet" : LastLine;
+                string song = HolidaySongId == 0 ? "no song" : "song " + HolidaySongId;
+                return TownLocations.Get(Place).SceneName + "  " + song + "  " + visit + "  " + line;
+            }
+        }
+
+        void NoteDay(WorldSimulation world, int day)
+        {
+            Colors.Read(_colors);
+            if (TownCalendar.Notice(TownCalendar.DayOfYear(day), out HolidayNotice notice)
+                && notice.Beat == HolidayBeat.Ritual && notice.SongMotifId != 0)
+            {
+                HolidaySongId = notice.SongMotifId;
+                for (int i = 0; i < Seats; i++) Songs.Note(notice.SongMotifId, i);
+            }
+            for (int i = 0; i < Seats; i++)
+            {
+                Memory.Minds[i].Record(i, 1 + (day & 3), world.TickCount, 0.1f, (byte)0, day);
+                Memory.Minds[i].Habits.Learn((int)Motors[i].Stage + 1, 1, 0.2f);
+            }
+        }
+
+        void Consolidate(int day)
+        {
+            for (int i = 0; i < Seats; i++) Memory.Minds[i].Sleep(day);
+        }
+
+        void ApplyTouch(int seat)
+        {
+            ProceduralMotor motor = Motors[seat];
+            SkinPainMap skin = Skin[seat];
+            int n = motor.TouchCount;
+            if (n > motor.Touches.Length) n = motor.Touches.Length;
+            for (int t = 0; t < n; t++)
+            {
+                SelfTouch touch = motor.Touches[t];
+                if (touch.Gap > 0.002f) continue;
+                float pressure = 1f - touch.Gap / BodyClearance.TouchBand;
+                if (pressure < 0f) pressure = 0f;
+                if (pressure > 1f) pressure = 1f;
+                skin.SetPressure(touch.PatchA, pressure);
+                skin.SetPressure(touch.PatchB, pressure);
+            }
+        }
+    }
+}

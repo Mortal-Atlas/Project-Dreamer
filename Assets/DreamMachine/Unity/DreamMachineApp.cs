@@ -147,7 +147,8 @@ namespace DreamMachine.UnityBridge
             if (_font == null) _font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             EnsureEventSystem();
             EnsureSun();
-            Shader visible = Shader.Find("DreamMachine/ColorUnlit");
+            Shader visible = Shader.Find("DreamMachine/Toon");
+            if (visible == null) visible = Shader.Find("DreamMachine/ColorUnlit");
             if (visible == null) visible = Shader.Find("Unlit/Color");
             _unlit = new Material(visible);
             BuildGround();
@@ -174,6 +175,7 @@ namespace DreamMachine.UnityBridge
             }
             BuildHome();
             _ready = true;
+            ShowFamilyRigs();
             SelectBaby(0);
             _workspace = new TrayWorkspace("DreamMachine.Workspace.v1.");
             var clockLayout = DefaultSimulationTray();
@@ -283,6 +285,7 @@ namespace DreamMachine.UnityBridge
                 camera.backgroundColor = _night
                     ? new Color(0.04f, 0.06f, 0.12f)
                     : new Color(0.62f, 0.78f, 0.90f);
+            RefreshFamilyRigs();
         }
 
         void StepActors(float dt)
@@ -1156,9 +1159,14 @@ namespace DreamMachine.UnityBridge
                 _sun.type = LightType.Directional;
                 go.transform.rotation = Quaternion.Euler(48f, -30f, 0f);
             }
-            _sun.shadows = LightShadows.None;
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.45f, 0.48f, 0.5f);
+            _sun.shadows = LightShadows.Soft;
+            _sun.shadowStrength = 0.65f;
+            _sun.color = new Color(1f, 0.93f, 0.78f);
+            _sun.intensity = 1.15f;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.55f, 0.64f, 0.78f);
+            RenderSettings.ambientEquatorColor = new Color(0.48f, 0.42f, 0.36f);
+            RenderSettings.ambientGroundColor = new Color(0.24f, 0.2f, 0.16f);
         }
 
         void EnsureEventSystem()
@@ -1303,13 +1311,14 @@ namespace DreamMachine.UnityBridge
             clock.anchorMin = new Vector2(0.02f, 0.49f);
             clock.anchorMax = new Vector2(0.98f, 0.98f);
             clock.offsetMin = clock.offsetMax = Vector2.zero;
-            AddTimeButton(bar, "Pause", 0f, 0.14f, () => _governor.Paused = true);
-            AddTimeButton(bar, "Resume", 0.14f, 0.28f, () => _governor.Paused = false);
-            AddTimeButton(bar, "Step", 0.28f, 0.40f, RequestLocalStep);
-            AddTimeButton(bar, "Slower", 0.40f, 0.55f, () => SetScale(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
-            AddTimeButton(bar, "Faster", 0.55f, 0.70f, () => SetScale(Mathf.Min(1000f, _governor.TargetScale * 10f)));
-            AddTimeButton(bar, "Save", 0.70f, 0.77f, SaveAll);
-            AddTimeButton(bar, "Restore", 0.77f, 0.88f, RestoreWorld);
+            AddTimeButton(bar, "Pause", 0f, 0.12f, () => _governor.Paused = true);
+            AddTimeButton(bar, "Resume", 0.12f, 0.24f, () => _governor.Paused = false);
+            AddTimeButton(bar, "Step", 0.24f, 0.34f, RequestLocalStep);
+            AddTimeButton(bar, "End", 0.34f, 0.44f, EndFamilyRun);
+            AddTimeButton(bar, "Slower", 0.44f, 0.56f, () => SetScale(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
+            AddTimeButton(bar, "Faster", 0.56f, 0.68f, () => SetScale(Mathf.Min(1000f, _governor.TargetScale * 10f)));
+            AddTimeButton(bar, "Save", 0.68f, 0.78f, SaveAll);
+            AddTimeButton(bar, "Restore", 0.78f, 0.88f, RestoreWorld);
             AddTimeButton(bar, "Close", 0.88f, 1f, ToggleSimulationTray);
         }
 
@@ -1373,6 +1382,7 @@ namespace DreamMachine.UnityBridge
             if (DreamInput.WasPressed(KeyCode.F6)) ToggleSimulationTray();
             if (DreamInput.WasPressed(KeyCode.F7)) ResetSimulationLayout();
             if (DreamInput.WasPressed(KeyCode.Space)) _governor.Paused = !_governor.Paused;
+            if (DreamInput.WasPressed(KeyCode.Escape)) EndFamilyRun();
             if (DreamInput.WasPressed(KeyCode.Comma)) SetScale(Mathf.Max(0.1f, _governor.TargetScale * 0.1f));
             if (DreamInput.WasPressed(KeyCode.Period)) SetScale(Mathf.Min(1000f, Mathf.Max(0.1f, _governor.TargetScale) * 10f));
             if (DreamInput.WasPressed(KeyCode.Alpha1)) SetScale(1f);
@@ -1438,6 +1448,7 @@ namespace DreamMachine.UnityBridge
             _timeLabel.text = "Day " + (_sim.DayIndex + 1)
                 + "   tick " + _sim.TickCount + "   " + _sim.SimSeconds.ToString("0.00") + " sim s   "
                 + SpeedLabel();
+            if (_sim.Skeleton != null) _timeLabel.text += "\n" + _sim.Skeleton.Status;
         }
 
         void ColorizeGrid()

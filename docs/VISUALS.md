@@ -49,6 +49,8 @@ Goal: a warm, detailed anime look that holds frame rate on mid-range PC (target 
 - Training videos: convert to pose data offline; never decode video in the sim.
 
 ## 9. Pass checks
-- Profiler: ≤ 16.6 ms frame on PC test scene with family of 4 + 3 visitors; ≤ 33 ms on Android.
-- Draw calls ≤ 500 (PC) / 200 (Android) in the town scene.
-- Zero limb overlaps in the crawl/walk/fall test at newborn and adult size.
+Not run. Unity 6.3 was not opened for this integration, so none of these frame-time checks were measured and none are marked passed.
+
+- [ ] Profiler: ≤ 16.6 ms frame on PC test scene with family of 4 + 3 visitors; ≤ 33 ms on Android.
+- [ ] Draw calls ≤ 500 (PC) / 200 (Android) in the town scene.
+- [ ] Zero limb overlaps in the crawl/walk/fall test at newborn and adult size. The kernel rejects capsule overlap. The editor view of that test was not opened.

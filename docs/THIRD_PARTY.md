@@ -80,3 +80,48 @@ Mixamo clips are not learner training data. A child does not read those curves, 
 Holiday `SongMotifId` values are ids for public-domain melodies rendered by our own voices. No recording is in this commit. Visitor `SignatureMotifId` is the same kind of id. The voice branch's motif type is not referenced here.
 
 Location sound beds are ids only. No audio files were added.
+
+# Third-Party Assets and Training Data (Asset Finder section)
+
+Checked Nov 30, 2026 against each source page.
+Project scope: non-distributed proof-of-concept simulator. The repo is public, so any file marked
+**git-ignore** lives in `Assets/ThirdParty/` (git-ignored) and is never pushed.
+
+Columns: License | Proof | AI training OK? | In repo?
+
+## Characters
+| Asset | License | Proof | AI training | In repo |
+|---|---|---|---|---|
+| VRoid Studio exports (family models) | VRoid Studio Terms; commercial use OK unless an item shows a special clause | https://vroid.com/en/studio/guidelines | Yes (our output) | Yes, but log each model: preset or custom, plus any item with special terms |
+| Rule: do not build an in-app generator that mixes or deforms VRoid meshes/textures into new avatars without a pixiv license | | https://vroid.com/en/studio/guidelines | | |
+
+## Environments and props
+| Asset | Use | License | Proof | In repo |
+|---|---|---|---|---|
+| Kenney City Kit (Suburban), 40 models | town, stroller route | CC0 | https://kenney.nl/assets/city-kit-suburban | Yes |
+| Kenney Holiday Kit, 100 models | winter holidays | CC0 | https://kenney.nl/assets/holiday-kit | Yes |
+| Quaternius Ultimate Nature Pack, 150 models (incl. autumn and snow variants) | woods, beach palms, seasons | CC0 | https://quaternius.itch.io/150-lowpoly-nature-models | Yes |
+| Quaternius Ultimate House Interior Pack, 123 models | home interiors | CC0 per Quaternius (verify License.txt in download) | https://quaternius.com/packs/ultimatehomeinterior.html | Yes |
+| Quaternius Ultimate Furniture Pack, 20 models | school desks/chairs, home | CC0 | https://poly.pizza/bundle/Furniture-Pack-pgvx8Zkq8v | Yes |
+| tevy Baby Stroller (use LOD2, 4,976 tris, 151 KB; wheels and canopy movable) | stroller walks | CC0 | https://tevy.dev/models/baby-stroller | Yes |
+| Poly Haven / ambientCG textures, HDRIs (1K–2K only) | ground, roads, walls, skies | CC0 | https://polyhaven.com, https://ambientcg.com | Yes |
+| STILL TO SOURCE | store shelves, mall, party props, Halloween, birthday | | | |
+
+## Animations
+| Asset | License | Proof | AI training | In repo |
+|---|---|---|---|---|
+| Quaternius Universal Animation Library 1 & 2 (free Standard tiers, 43 clips each) | CC0 | https://quaternius.com/packs/universalanimationlibrary.html | Yes | Yes |
+| CMU Graphics Lab Motion Capture | "Free for all uses"; can't resell the data itself | https://mocap.cs.cmu.edu/ | Yes | Yes (credit line requested for publications) |
+| hhtools Parkour Mocap (98 clips, packaged GLB) | Apache 2.0 | https://huggingface.co/datasets/rxr1/parkour-mocap-glb | Yes | Yes, keep license + NOTICE |
+| KinemIQ mocap: ACCAD martial arts (CC BY 3.0), 100STYLE walks (CC BY 4.0) | CC BY | https://kinemiq.app/free-motion-capture-data/ | Yes, with credit | Yes, credit required |
+| Mixamo | Adobe terms: royalty-free in games, but NO raw-file redistribution and NO use to train or improve AI | https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html | **NO** | **git-ignore**; never on anything squires learn from |
+| Unity Asset Store (standard EULA) | Use inside built product only; no raw-file redistribution | https://unity.com/legal/as-terms | Check each pack | **git-ignore** |
+
+## Video for pose learning (converted offline to joint data with MediaPipe; raw video never in repo)
+| Dataset | License | Proof | AI training | In repo |
+|---|---|---|---|---|
+| Walking Tours (10 first-person 4K city walks, 1–3 h each) | CC BY | https://shashankvkt.github.io/dora | Yes, with credit | Pose files only |
+| Eidon tracker-pov (1,274 h first-person household work + arm IMU) | CC BY 4.0 | https://huggingface.co/eidon-ai | Yes, with credit | Pose files only |
+| Steamboat Willie (1928 short only) | US public domain since Jan 2024; "Mickey" still a Disney trademark | | Style only, not physics | Never use Mickey's name or likeness |
+| Jacob's own GoPro walk footage | Owned by Jacob | | Yes | Pose files only |
+| NOT ALLOWED: YouTube parkour/fail clips (owner copyright + YouTube terms bar downloading) | | | No | |

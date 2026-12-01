@@ -157,13 +157,16 @@ namespace DreamMachine.Social
 
     /// <summary>
     /// Scripted household director. Call Advance once per household tick.
-    /// WorldSimulation.Tick does not call this yet.
+    /// HouseholdSkeleton steps this from WorldSimulation.Tick.
     /// </summary>
     public sealed class FamilyDirector
     {
         public const int WelcomeTicks = 8;
         public const int RepairDelay = 4;
         public const int LogCapacity = 16;
+        public const int DistressWindow = 8;
+        public const float HighDistress = 0.6f;
+        public const int ConsoleCapacity = 8;
 
         public readonly AffectionGraph Bonds = new AffectionGraph();
         public readonly DirectorQueue Queue = new DirectorQueue();
@@ -185,6 +188,11 @@ namespace DreamMachine.Social
         public int EmpathyMatches { get; private set; }
         public NpcScript ParentScript { get; private set; } = NpcScript.Loving;
         public int LogCount => _logCount;
+        public float Distress { get; private set; }
+        public int ComfortTick { get; private set; } = -1;
+        public bool WithdrewAfterComfort { get; private set; }
+        public readonly HandoffNote[] Console = new HandoffNote[ConsoleCapacity];
+        public int ConsoleCount { get; private set; }
 
         public bool TasksBlocked => Tick < WelcomeTicks || Comforting || GriefComfort || Ended;
 
@@ -209,7 +217,38 @@ namespace DreamMachine.Social
             if (sign == DistressSign.None) return;
             Comforting = true;
             ParentScript = NpcScript.Comforting;
+            Distress = 1f;
+            ComfortTick = Tick;
             Log(1);
+        }
+
+        /// <summary>Comfort has not brought the child's own distress down, and the window has elapsed.</summary>
+        public bool DistressUnsettled(int tick)
+        {
+            if (ComfortTick < 0 || Distress < HighDistress) return false;
+            int elapsed = tick - ComfortTick;
+            if (elapsed < 0) elapsed = 0;
+            return elapsed >= DistressWindow;
+        }
+
+        public void SettleDistress()
+        {
+            Distress = 0f;
+        }
+
+        public void PostHandoff(int tick, int speakerId, string question, EscalationTopic topic, EscalationState state)
+        {
+            int slot = ConsoleCount < ConsoleCapacity ? ConsoleCount : 0;
+            if (ConsoleCount < ConsoleCapacity) ConsoleCount++;
+            Console[slot] = new HandoffNote
+            {
+                Tick = tick,
+                SpeakerId = speakerId,
+                Question = question ?? "",
+                Topic = topic,
+                State = state,
+                Pending = true
+            };
         }
 
         public bool ChooseRest(byte person)
@@ -229,6 +268,9 @@ namespace DreamMachine.Social
             bool caring = did == ChildAct.Approach || did == ChildAct.Comfort;
             bool seen = saw == DirectorEventKind.Distress || saw == DirectorEventKind.Comfort;
             if (caring && seen) EmpathyMatches++;
+            if (Comforting && (did == ChildAct.Withdraw || did == ChildAct.Leave
+                || truth == ChildAct.Withdraw || truth == ChildAct.Leave))
+                WithdrewAfterComfort = true;
             Log(3);
         }
 
@@ -305,5 +347,16 @@ namespace DreamMachine.Social
             _logCode[_logCount] = code;
             _logCount++;
         }
+    }
+
+    /// <summary>One question waiting on Jacob's console. The director is not paused.</summary>
+    public struct HandoffNote
+    {
+        public int Tick;
+        public int SpeakerId;
+        public string Question;
+        public EscalationTopic Topic;
+        public EscalationState State;
+        public bool Pending;
     }
 }
