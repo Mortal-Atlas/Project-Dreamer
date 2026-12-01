@@ -87,7 +87,11 @@ namespace DreamMachine.UnityBridge
             _torsoMesh.localScale = new Vector3(d.ShoulderWidth, d.Torso, d.HipWidth);
             _neckMesh.localPosition = Vector3.up * (d.Neck * 0.5f);
             _neckMesh.localScale = new Vector3(d.Head * 0.42f, d.Neck * 0.5f, d.Head * 0.42f);
-            if (_label != null) _label.transform.localPosition = Vector3.up * (d.Height + 0.16f);
+            if (_label != null)
+            {
+                Vector3 labelAt = _label.transform.localPosition;
+                _label.transform.localPosition = new Vector3(labelAt.x, d.Height + 0.22f, 0f);
+            }
             foreach (Limb limb in _limbs)
             {
                 float first = limb.Arm ? d.UpperArm : d.Thigh;
@@ -230,9 +234,12 @@ namespace DreamMachine.UnityBridge
                 _rootSpin.localRotation = Quaternion.Euler(0f, sample.Yaw * Mathf.Rad2Deg, 0f);
             if (_pelvis != null)
             {
-                float stand = Dimensions.PelvisHeight > 0.01f ? Dimensions.PelvisHeight : _pelvis.localPosition.y;
-                float drop = sample.Gait == AgeGait.Crawl ? stand * 0.62f : stand * sample.PelvisDrop;
-                _pelvis.localPosition = Vector3.up * Mathf.Max(0.08f, stand - drop);
+                float ground = 0f;
+                Vector3 origin = transform.position + Vector3.up * 0.6f;
+                if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 2.5f)) ground = hit.point.y;
+                float hip = sample.HipHeight > 0.05f ? sample.HipHeight : Dimensions.PelvisHeight;
+                if (sample.Gait == AgeGait.Crawl) hip *= 0.55f;
+                _pelvis.localPosition = Vector3.up * Mathf.Max(0.08f, hip + ground - transform.position.y);
                 float pitch = sample.Gait == AgeGait.Crawl ? 68f : sample.Breath * 35f;
                 _pelvis.localRotation = Quaternion.Euler(pitch, 0f, sample.Gait == AgeGait.Cruise ? sample.Yaw * 8f : 0f);
             }
@@ -249,6 +256,26 @@ namespace DreamMachine.UnityBridge
             SetJoint("rightShoulder", sample.RightShoulder);
             if (_head != null)
                 _head.localRotation = Quaternion.Euler(sample.HeadPitch * Mathf.Rad2Deg, sample.HeadYaw * Mathf.Rad2Deg, 0f);
+        }
+
+        public void ApplyBedPose(BedSlot bed, float settled)
+        {
+            Walking = false;
+            if (settled < 0f) settled = 0f;
+            if (settled > 1f) settled = 1f;
+            if (_rootSpin != null)
+                _rootSpin.localRotation = Quaternion.Euler(0f, bed.YawDegrees, bed.OnSide ? 75f * settled : 0f);
+            if (_pelvis != null)
+            {
+                _pelvis.localPosition = Vector3.up * 0.04f;
+                _pelvis.localRotation = Quaternion.Euler(-88f * settled, 0f, 0f);
+            }
+            SetJoint("leftHip", 0.12f * settled);
+            SetJoint("rightHip", 0.12f * settled);
+            SetJoint("leftKnee", 0.08f * settled);
+            SetJoint("rightKnee", 0.08f * settled);
+            SetJoint("leftShoulder", -0.2f * settled);
+            SetJoint("rightShoulder", -0.15f * settled);
         }
 
         public void SetJoint(string joint, float radians)
@@ -358,7 +385,8 @@ namespace DreamMachine.UnityBridge
 
             var labelGo = new GameObject("Label");
             labelGo.transform.SetParent(root.transform, false);
-            labelGo.transform.localPosition = Vector3.up * 2.15f;
+            float nameShift = look.Id == "mother" ? 0.28f : look.Id == "father" ? -0.28f : look.Id == "daughter" ? 0.16f : -0.16f;
+            labelGo.transform.localPosition = new Vector3(nameShift, 2.15f, 0f);
             var label = labelGo.AddComponent<TextMesh>();
             label.text = look.IsLeader ? look.DisplayName + "  ★" : look.DisplayName;
             label.characterSize = 0.025f;

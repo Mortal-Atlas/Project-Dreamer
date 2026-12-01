@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using DreamMachine.Body;
 using DreamMachine.Social;
 using DreamMachine.World;
 
@@ -276,9 +277,24 @@ namespace DreamMachine.Sim
         {
             Person p = _people[index];
             Item target = _items[p.Item];
-            float dx = target.X - p.X, dz = target.Z - p.Z;
+            float goalX = target.X, goalZ = target.Z;
+            if (p.Activity == HomeActivity.Sleep)
+            {
+                BedSlot slot = BedRest.Select(index);
+                if (BedRest.UseApproach(p.X, p.Z, slot))
+                {
+                    goalX = slot.ApproachX;
+                    goalZ = slot.ApproachZ;
+                }
+                else
+                {
+                    goalX = slot.LieX;
+                    goalZ = slot.LieZ;
+                }
+            }
+            float dx = goalX - p.X, dz = goalZ - p.Z;
             float distance = (float)Math.Sqrt(dx * dx + dz * dz);
-            Face(p, target.X, target.Z);
+            Face(p, goalX, goalZ);
             float reach = p.Activity == HomeActivity.Sleep || p.Activity == HomeActivity.Rest ? .10f : p.Child == null ? .54f : .32f;
             if (distance <= reach + .004f)
             {

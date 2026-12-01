@@ -1089,10 +1089,19 @@ namespace DreamMachine.UnityBridge
             Camera camera = Camera.main;
             if (camera == null) return;
             if (_banner != null) _banner.transform.rotation = camera.transform.rotation;
+            var seen = new System.Collections.Generic.HashSet<string>();
             foreach (Actor actor in _actors.Values)
             {
                 Transform label = actor.Body.transform.Find("Label");
                 if (label == null) continue;
+                var text = label.GetComponent<TextMesh>();
+                string name = text != null ? text.text : actor.Spec.Id;
+                if (!seen.Add(name))
+                {
+                    label.gameObject.SetActive(false);
+                    continue;
+                }
+                label.gameObject.SetActive(true);
                 label.rotation = camera.transform.rotation;
             }
         }
@@ -1457,19 +1466,25 @@ namespace DreamMachine.UnityBridge
             var temp = new NativeArray<float>(_sim.Elements.Temperature, Allocator.TempJob);
             var water = new NativeArray<float>(_sim.Elements.Water, Allocator.TempJob);
             var smoke = new NativeArray<float>(_sim.Elements.Smoke, Allocator.TempJob);
-            var rgba = new NativeArray<float>(n * 4, Allocator.TempJob);
-            var job = new GridColorJob
+            var output = new NativeArray<GridPixel>(n, Allocator.TempJob);
+            try
             {
-                Temperature = temp,
-                Water = water,
-                Smoke = smoke,
-                Rgba = rgba
-            };
-            job.Schedule(n, 32).Complete();
-            temp.Dispose();
-            water.Dispose();
-            smoke.Dispose();
-            rgba.Dispose();
+                var job = new GridColorJob
+                {
+                    Temperature = temp,
+                    Water = water,
+                    Smoke = smoke,
+                    Output = output
+                };
+                job.Schedule(n, 32).Complete();
+            }
+            finally
+            {
+                if (temp.IsCreated) temp.Dispose();
+                if (water.IsCreated) water.Dispose();
+                if (smoke.IsCreated) smoke.Dispose();
+                if (output.IsCreated) output.Dispose();
+            }
         }
 
         TextMesh CreateBanner()
