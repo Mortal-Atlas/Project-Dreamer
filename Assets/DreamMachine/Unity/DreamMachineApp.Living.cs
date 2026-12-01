@@ -43,7 +43,8 @@ namespace DreamMachine.UnityBridge
         void BuildLivingRoom()
         {
             var root = new GameObject("Household play and rest area").transform;
-            Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -0.08f, 1.2f), new Vector3(8.4f, 0.08f, 7.4f), "#C4A574");
+            Transform floor = Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -0.08f, 1.2f), new Vector3(8.4f, 0.08f, 7.4f), "#C4A574");
+            if (floor.GetComponent<Collider>() == null) floor.gameObject.AddComponent<BoxCollider>();
             Piece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 1.2f, 4.85f), new Vector3(8.4f, 2.5f, 0.1f), "#F4E7D6");
             Piece(root, PrimitiveType.Cube, "South wall left", new Vector3(-2.5f, 1.2f, -2.4f), new Vector3(3.3f, 2.5f, 0.1f), "#F4E7D6");
             Piece(root, PrimitiveType.Cube, "South wall right", new Vector3(2.7f, 1.2f, -2.4f), new Vector3(2.9f, 2.5f, 0.1f), "#F4E7D6");
@@ -66,8 +67,15 @@ namespace DreamMachine.UnityBridge
             Piece(_livingItems[0], PrimitiveType.Cube, "Picture card", new Vector3(0, .045f, 0), new Vector3(.34f, .08f, .23f), "#EBCFA2");
             Piece(_livingItems[0], PrimitiveType.Cylinder, "Printed moon", new Vector3(-.07f, .086f, 0), new Vector3(.10f, .004f, .10f), "#2E535B");
             Piece(_livingItems[0], PrimitiveType.Cube, "Printed house", new Vector3(.07f, .086f, 0), new Vector3(.07f, .004f, .09f), "#C46C55");
-            Piece(_livingItems[HouseholdLife.BallItem], PrimitiveType.Sphere, "Ball", Vector3.zero,
+            Transform ball = Piece(_livingItems[HouseholdLife.BallItem], PrimitiveType.Sphere, "Ball", Vector3.zero,
                 Vector3.one * (2f * HouseholdLife.BallRadius), "#E3A540");
+            if (ball.GetComponent<SphereCollider>() == null) ball.gameObject.AddComponent<SphereCollider>();
+            if (ball.GetComponent<Rigidbody>() == null)
+            {
+                var ballBody = ball.gameObject.AddComponent<Rigidbody>();
+                ballBody.mass = 0.25f;
+                ballBody.linearDamping = 0.2f;
+            }
             Piece(_livingItems[HouseholdLife.BallItem], PrimitiveType.Sphere, "Ball seam", Vector3.zero,
                 new Vector3(.253f, .05f, .253f), "#F4D09F");
             _ballShelf = Piece(root, PrimitiveType.Cube, "Ball transfer table", Vector3.zero,
@@ -154,6 +162,28 @@ namespace DreamMachine.UnityBridge
             if (stripe) Piece(boat, PrimitiveType.Cube, "Ivory stripe", new Vector3(0, .04f, .064f),
                 new Vector3(.105f, .009f, .025f), "#EFE0C2");
             return boat;
+        }
+
+        void ShowIntent(Actor actor, bool visible, Vector3 goal)
+        {
+            Transform mark = actor.Body.transform.Find("Intent");
+            if (mark == null)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                go.name = "Intent";
+                go.transform.SetParent(actor.Body.transform, false);
+                var col = go.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                go.transform.localScale = Vector3.one * 0.06f;
+                var rend = go.GetComponent<Renderer>();
+                var mat = new Material(_unlit);
+                mat.color = new Color(1f, 0.85f, 0.35f, 0.7f);
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", mat.color);
+                rend.material = mat;
+                mark = go.transform;
+            }
+            mark.gameObject.SetActive(visible);
+            if (visible) mark.position = goal + Vector3.up * 0.15f;
         }
 
         void ShowDream(int index, Actor actor, bool visible, HomeExperience replay)
@@ -283,26 +313,19 @@ namespace DreamMachine.UnityBridge
                     haveGait = true;
                     if (!goingToBed) gait = new Vector3(posed.OffsetX, 0f, posed.OffsetZ);
                 }
-                actor.Pos = new Vector3(state.X, 0f, state.Z) + gait;
-                float sleepYaw = state.Yaw;
-                if (goingToBed)
-                {
-                    float lieDx = bed.LieX - state.X;
-                    float lieDz = bed.LieZ - state.Z;
-                    float lieDist = Mathf.Sqrt(lieDx * lieDx + lieDz * lieDz);
-                    float climb = sleeping ? 1f : Mathf.Clamp01(1f - lieDist / 0.45f);
-                    actor.Pos = Vector3.Lerp(actor.Pos, new Vector3(bed.LieX, bed.MattressY * climb, bed.LieZ), climb);
-                    sleepYaw = bed.YawDegrees;
-                }
-                actor.Yaw = Mathf.LerpAngle(actor.Yaw, goingToBed ? sleepYaw : state.Yaw, blend);
-                if (actor.State != null) actor.Body.ApplyDevelopmentAge(WorldSimulation.AnatomyAge(actor.State.Physiology.AgeDays));
+                Vector3 goal = new Vector3(state.X, 0f, state.Z) + gait;
+                if (goingToBed) goal = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
+                var driver = actor.Body.GetComponent<EmbodimentDriver>();
+                if (driver == null) driver = actor.Body.gameObject.AddComponent<EmbodimentDriver>();
+                if (haveGait) driver.Offer(posed, goal, goingToBed);
+                float ageDays = actor.State != null ? actor.State.Physiology.AgeDays : HumanoidAnatomy.AdultAgeDays;
+                float development = haveGait && !posed.Scripted ? BodyGrowth.DevelopmentDays(ageDays) : HumanoidAnatomy.AdultAgeDays;
+                actor.Body.ApplyDevelopmentAge(development);
                 actor.Body.ShowEarlyClothes(!_researchPresentation);
+                actor.Pos = actor.Body.transform.position;
                 float moved = Vector3.Distance(previous, actor.Pos);
                 actor.GaitDistance += moved;
-                actor.Body.transform.position = actor.Pos;
-                MentorMotion.WriteAngles("idle", _sim.SimSeconds, actor.Spec.BirthSeed, _poseBuf);
-                SmoothAndApply(actor, _poseBuf, dt);
-                actor.Body.ApplyGroundedGait(actor.GaitDistance, moved, actor.Yaw);
+                ShowIntent(actor, haveGait && posed.Intent && _researchPresentation, goal);
                 Vector3? attention = null;
                 if (state.Person >= 0)
                 {
@@ -321,9 +344,11 @@ namespace DreamMachine.UnityBridge
                 bool acting = state.Phase == HomePhase.Act && state.Activity != HomeActivity.Sleep && state.Activity != HomeActivity.Rest &&
                     state.Activity != HomeActivity.Inspect;
                 bool seated = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && moved < .002f;
-                actor.Body.ApplyHouseholdPose(attention, acting, seated, sleeping, dt, _sim.SimSeconds);
-                if (haveGait && !goingToBed) actor.Body.ApplyAgeGait(posed);
-                if (goingToBed) actor.Body.ApplyBedPose(bed, sleeping ? 1f : 0.35f);
+                if (haveGait)
+                {
+                    var hands = actor.Body.GetComponentsInChildren<GraspPoint>();
+                    for (int h = 0; h < hands.Length; h++) hands[h].Reaching = acting && posed.Hesitation < 0.2f;
+                }
                 ShowDream(i, actor, sleeping && _showDreams, state.Replay >= 0 ? life.Experience(state.Replay) : default);
                 Vector3? contact = acting ? ContactPoint(state.Activity, state.Item, actor.Pos) : null;
                 int scan = life.ActiveSocketDecision(i);
@@ -428,6 +453,12 @@ namespace DreamMachine.UnityBridge
             text.AppendLine($"Attention  {target}\nSelection  {p.Reason}");
             if (child != null) text.AppendLine($"Energy {child.Body.Energy:P0}  ·  Hunger {child.Body.Hunger:P0}");
             text.AppendLine($"Thirst {p.Thirst:P0}  ·  Planned {p.Prediction}");
+            if (_sim.Skeleton != null && _lifeFocus < _sim.Skeleton.Walkers.Length && _sim.Skeleton.Walkers[_lifeFocus] != null)
+            {
+                var motor = _sim.Skeleton.Walkers[_lifeFocus].Pose;
+                text.AppendLine($"Motor {motor.Stage}  ·  shown {motor.Stage}  ·  scale {motor.HeightScale:0.00}  ·  overlaps {motor.Overlaps}");
+                if (motor.Intent) text.AppendLine($"Intent  hesitation {motor.Hesitation:0.00}s");
+            }
             if (p.KnowledgeEvidence >= 0) text.AppendLine($"Learned affordance  {p.Knowledge}  ·  evidence {p.KnowledgeEvidence}");
             text.AppendLine($"Attempts {p.Attempts}  ·  Outcomes {p.Successes}\nWitnessed {p.Observed}  ·  Imitated {p.Imitated}");
             if (_lifeFocus == HouseholdLife.SearchActor) AppendSpatialSearch(text, home);

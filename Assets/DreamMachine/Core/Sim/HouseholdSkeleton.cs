@@ -69,6 +69,7 @@ namespace DreamMachine.Sim
                 Motors[i] = new ProceduralMotor(seed);
                 if (i <= FamilySeats.Mother) Motors[i].AdvanceGrowth(HumanoidAnatomy.AdultAgeDays, true);
                 Walkers[i] = new FamilyWalker();
+                Walkers[i].ScriptedFallback = i <= FamilySeats.Mother;
                 Walkers[i].AddLocomotionComponents();
                 Skin[i] = new SkinPainMap();
                 Mouths[i] = MouthState.Create();
@@ -109,10 +110,14 @@ namespace DreamMachine.Sim
             {
                 if (night) Motors[i].AdvanceGrowth(dt / WorldSimulation.DayLength, true);
                 float age = i <= FamilySeats.Mother ? HumanoidAnatomy.AdultAgeDays : ChildAge(world, i);
+                if (i > FamilySeats.Mother) Walkers[i].ResumeLivedAge(age);
                 int look = i == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son;
                 Walkers[i].Step(age, dt, world.SimSeconds, !night, SeatX[look], SeatZ[look]);
                 ApplyWalker(i, Walkers[i].Pose);
                 Motors[i].Tick(dt);
+                var posed = Walkers[i].Pose;
+                posed.Overlaps = BodyClearance.CountOverlaps(Motors[i]);
+                Walkers[i].Pose = posed;
                 ApplyTouch(i);
                 Skin[i].Tick(dt);
                 if (i > FamilySeats.Mother) continue;

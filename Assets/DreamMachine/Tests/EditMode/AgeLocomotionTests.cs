@@ -30,20 +30,25 @@ namespace DreamMachine.Tests
 
             infant.Step(0f, 1f, 0.4f, true, 1f, 0.2f);
             Assert.IsTrue(infant.Driven);
-            Assert.AreEqual(AgeGait.Crawl, infant.Pose.Gait);
-            Assert.Greater(infant.Distance, 0.1f);
+            Assert.AreEqual(MotorStage.Lie, infant.Pose.Stage);
+            Assert.AreEqual(infant.ShownStage, infant.Pose.Stage);
+            Assert.AreEqual(0f, infant.Distance);
+            Assert.IsFalse(infant.Pose.Traveling);
+            Assert.IsFalse(infant.Pose.Scripted);
             Assert.AreNotEqual(infant.Pose.LeftHip, infant.Pose.RightHip);
-            Assert.Greater(infant.Pose.PelvisDrop, 0.3f);
             Assert.AreNotEqual(0f, infant.Pose.Breath);
             Assert.AreNotEqual(0f, infant.Pose.HeadYaw);
+            Assert.Less(infant.Pose.HeightScale, 0.36f);
 
             var toddler = new FamilyWalker();
+            toddler.ScriptedFallback = true;
             toddler.AddLocomotionComponents();
             toddler.Step(0.5f, 1f, 0.4f, true, 1f, 0f);
-            Assert.AreEqual(AgeGait.Cruise, toddler.Pose.Gait);
+            Assert.IsTrue(toddler.Pose.Scripted);
             Assert.Greater(System.Math.Abs(toddler.Pose.Yaw), 0.05f);
 
             var child = new FamilyWalker();
+            child.ScriptedFallback = true;
             child.AddLocomotionComponents();
             float held = child.Distance;
             child.Step(1363f, 1f, 1f, false, 0f, 1f);

@@ -12,6 +12,7 @@ namespace DreamMachine.Tests
             Assert.AreEqual(AgeLocomotion.Stride(AgeGait.Walk) * AgeLocomotion.Cadence(AgeGait.Walk), AgeLocomotion.Speed(AgeGait.Walk), 1e-5f);
             Assert.Less(AgeLocomotion.Speed(AgeGait.Crawl), AgeLocomotion.Speed(AgeGait.Cruise));
             var walker = new FamilyWalker();
+            walker.ScriptedFallback = true;
             walker.AddLocomotionComponents();
             walker.Step(5f, 1f, 0.2f, true, 0f, 1f);
             Assert.AreEqual(AgeLocomotion.Speed(AgeGait.Walk), walker.Distance, 1e-4f);

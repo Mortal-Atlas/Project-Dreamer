@@ -30,6 +30,13 @@ namespace DreamMachine.Body
         public float PelvisDrop;
         public float HipHeight;
         public bool Traveling;
+        public MotorStage Stage;
+        public float HeightScale;
+        public float Strength;
+        public float Hesitation;
+        public bool Intent;
+        public bool Scripted;
+        public int Overlaps;
         public bool LeftStance;
         public bool RightStance;
         public float LeftPlantX;
@@ -65,6 +72,13 @@ namespace DreamMachine.Body
 
         public static float Speed(AgeGait gait) => Stride(gait) * Cadence(gait);
 
+        public static AgeGait FromStage(MotorStage stage)
+        {
+            if (stage == MotorStage.Walk) return AgeGait.Walk;
+            if (stage == MotorStage.Stand) return AgeGait.Cruise;
+            return AgeGait.Crawl;
+        }
+
         public static float TurnToward(float heading, float desired, float maxStep)
         {
             if (maxStep < 0f) maxStep = 0f;
@@ -92,8 +106,37 @@ namespace DreamMachine.Body
         }
     }
 
+    /// <summary>Newborn height is about 0.3 of adult height. Growth is slow across sim days.</summary>
+    public static class BodyGrowth
+    {
+        public const float NewbornFraction = 0.30f;
+        public const float DaysToNearAdult = 900f;
+
+        public static float HeightFraction(float ageDays)
+        {
+            if (ageDays < 0f) ageDays = 0f;
+            float grown = 1f - (float)Math.Exp(-ageDays / DaysToNearAdult);
+            return NewbornFraction + (1f - NewbornFraction) * grown;
+        }
+
+        public static float DevelopmentDays(float ageDays)
+        {
+            float t = (HeightFraction(ageDays) - NewbornFraction) / (1f - NewbornFraction);
+            if (t < 0f) t = 0f;
+            if (t > 1f) t = 1f;
+            return t * HumanoidAnatomy.AdultAgeDays;
+        }
+
+        public static float MassScale(float heightFraction)
+        {
+            float s = heightFraction < 0.05f ? 0.05f : heightFraction;
+            return s * s * s;
+        }
+    }
+
     /// <summary>
     /// Per-person locomotor. Stance feet stay planted. Speed is stride times cadence.
+    /// Infants are untrained. A scripted gait is only the adult and mentor fallback.
     /// </summary>
     public sealed class FamilyWalker
     {
@@ -109,6 +152,13 @@ namespace DreamMachine.Body
         public bool SpringHair;
         public bool SpringCloth;
         public bool Driven;
+        public bool ScriptedFallback;
+        public MotorStage Stage = MotorStage.Lie;
+        public float Skill;
+        public float RollSkill, CrawlSkill, StandSkill, WalkSkill;
+        public float RollAge = -1f, CrawlAge = -1f, StandAge = -1f, WalkAge = -1f;
+        public int PracticeCount;
+        bool _resumed;
         bool _leftHeld;
         bool _rightHeld;
         float _leftX, _leftZ, _rightX, _rightZ;
@@ -122,11 +172,45 @@ namespace DreamMachine.Body
             SpringCloth = true;
         }
 
+        public MotorStage ShownStage => Pose.Stage;
+
+        public void ResumeLivedAge(float ageDays)
+        {
+            if (_resumed) return;
+            _resumed = true;
+            int gifts = (int)(ageDays / 40f);
+            if (gifts > 16) gifts = 16;
+            for (int i = 0; i < gifts; i++) PracticeContact(ageDays);
+        }
+
+        public void PracticeContact(float ageDays)
+        {
+            MotorStage next = Stage + 1;
+            if (next > MotorStage.Walk) return;
+            AddSkill(next, MotorStages.PracticeStep, ageDays);
+            Stage = MotorStages.Unlocked(new MotorSkills
+            {
+                Roll = RollSkill,
+                Crawl = CrawlSkill,
+                Stand = StandSkill,
+                Walk = WalkSkill
+            });
+            Skill = SkillOf(Stage);
+            PracticeCount++;
+        }
+
         public void Step(float ageDays, float dt, float time, bool awake, float lookX, float lookZ)
         {
             if (!GaitDriver) AddLocomotionComponents();
             if (dt < 0f) dt = 0f;
-            AgeGait gait = AgeLocomotion.Select(ageDays);
+            bool scripted = ScriptedFallback;
+            if (!scripted)
+            {
+                Learn(ageDays, dt, time, awake, lookX, lookZ);
+                Driven = true;
+                return;
+            }
+            AgeGait gait = AgeLocomotion.Select(ageDays < 1f ? 2f : ageDays);
             float stride = AgeLocomotion.Stride(gait);
             float speed = awake ? AgeLocomotion.Speed(gait) : 0f;
             float desired = Heading;
@@ -187,8 +271,13 @@ namespace DreamMachine.Body
                 LeftPlantZ = _leftZ,
                 RightPlantX = _rightX,
                 RightPlantZ = _rightZ,
-                HeadPitch = 0.08f * (float)Math.Sin(time * 0.6f)
+                HeadPitch = 0.08f * (float)Math.Sin(time * 0.6f),
+                Stage = gait == AgeGait.Crawl ? MotorStage.Crawl : gait == AgeGait.Cruise ? MotorStage.Stand : MotorStage.Walk,
+                HeightScale = 1f,
+                Strength = 1f,
+                Scripted = true
             };
+            Stage = Pose.Stage;
             float dx = lookX - RootX;
             float dz = lookZ - RootZ;
             float look = (float)Math.Atan2(dx, dz) - Heading;
@@ -197,6 +286,87 @@ namespace DreamMachine.Body
             if (look < -0.9f) look = -0.9f;
             Pose.HeadYaw = look;
             Driven = true;
+        }
+
+        void Learn(float ageDays, float dt, float time, bool awake, float lookX, float lookZ)
+        {
+            float scale = BodyGrowth.HeightFraction(ageDays);
+            float babble = (float)Math.Sin(time * 6.5f + PracticeCount);
+            float other = (float)Math.Sin(time * 4.1f + 1.7f);
+            bool earned = awake && Stage >= MotorStage.Crawl && Skill >= MotorStages.OpenAt;
+            if (earned && (float)Math.Sin(time * 0.35f) > 0.2f)
+            {
+                AgeGait gait = AgeLocomotion.FromStage(Stage);
+                float speed = AgeLocomotion.Speed(gait) * Skill;
+                Distance += speed * dt;
+                Heading = AgeLocomotion.TurnToward(Heading, (float)Math.Atan2(lookX - RootX, lookZ - RootZ), AgeLocomotion.MaxTurnRadians * dt);
+                RootX += (float)Math.Sin(Heading) * speed * dt;
+                RootZ += (float)Math.Cos(Heading) * speed * dt;
+            }
+            float hesitation = earned ? 0.05f : 0.45f;
+            Pose = new LocomotionSample
+            {
+                Gait = earned ? AgeLocomotion.FromStage(Stage) : AgeGait.Crawl,
+                Stage = Stage,
+                Distance = Distance,
+                OffsetX = RootX,
+                OffsetZ = RootZ,
+                Yaw = Heading,
+                Breath = (float)Math.Sin(time * 1.7f) * 0.05f,
+                LeftHip = earned ? 1.1f + 0.3f * babble : 0.25f * babble,
+                RightHip = earned ? 1.1f - 0.3f * babble : -0.2f * other,
+                LeftKnee = earned ? 1.3f : 0.15f * other,
+                RightKnee = earned ? 1.2f : 0.1f * babble,
+                LeftShoulder = 0.35f * babble,
+                RightShoulder = -0.3f * other,
+                PelvisDrop = earned && Stage == MotorStage.Crawl ? 0.42f : 0.04f,
+                HipHeight = scale * (earned && Stage >= MotorStage.Stand ? 0.7f : 0.25f),
+                Traveling = earned,
+                HeightScale = scale,
+                Strength = Skill < 0.15f ? 0.15f : Skill,
+                Hesitation = hesitation,
+                Intent = true,
+                Scripted = false,
+                HeadYaw = (float)Math.Atan2(lookX, lookZ) * 0.4f,
+                HeadPitch = 0.12f
+            };
+            if (!earned && awake && contactReady(time)) PracticeContact(ageDays);
+        }
+
+        static bool contactReady(float time) => (float)Math.Sin(time * 3f) > 0.85f;
+
+        void AddSkill(MotorStage stage, float gain, float ageDays)
+        {
+            if (gain < 0f) gain = 0f;
+            if (stage == MotorStage.Roll) RollSkill = Clamp01(RollSkill + gain);
+            else if (stage == MotorStage.Crawl) CrawlSkill = Clamp01(CrawlSkill + gain);
+            else if (stage == MotorStage.Stand) StandSkill = Clamp01(StandSkill + gain);
+            else if (stage == MotorStage.Walk) WalkSkill = Clamp01(WalkSkill + gain);
+            NoteMilestone(stage, ageDays);
+        }
+
+        void NoteMilestone(MotorStage stage, float ageDays)
+        {
+            if (stage == MotorStage.Roll && RollSkill >= MotorStages.OpenAt && RollAge < 0f) RollAge = ageDays;
+            if (stage == MotorStage.Crawl && CrawlSkill >= MotorStages.OpenAt && CrawlAge < 0f) CrawlAge = ageDays;
+            if (stage == MotorStage.Stand && StandSkill >= MotorStages.OpenAt && StandAge < 0f) StandAge = ageDays;
+            if (stage == MotorStage.Walk && WalkSkill >= MotorStages.OpenAt && WalkAge < 0f) WalkAge = ageDays;
+        }
+
+        float SkillOf(MotorStage stage)
+        {
+            if (stage == MotorStage.Roll) return RollSkill;
+            if (stage == MotorStage.Crawl) return CrawlSkill;
+            if (stage == MotorStage.Stand) return StandSkill;
+            if (stage == MotorStage.Walk) return WalkSkill;
+            return 0f;
+        }
+
+        static float Clamp01(float value)
+        {
+            if (value < 0f) return 0f;
+            if (value > 1f) return 1f;
+            return value;
         }
 
         void Hold(bool stance, ref bool held, ref float plantX, ref float plantZ, float side)
