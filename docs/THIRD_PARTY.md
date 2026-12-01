@@ -125,3 +125,15 @@ Columns: License | Proof | AI training OK? | In repo?
 | Steamboat Willie (1928 short only) | US public domain since Jan 2024; "Mickey" still a Disney trademark | | Style only, not physics | Never use Mickey's name or likeness |
 | Jacob's own GoPro walk footage | Owned by Jacob | | Yes | Pose files only |
 | NOT ALLOWED: YouTube parkour/fail clips (owner copyright + YouTube terms bar downloading) | | | No | |
+
+## Voice and ambience
+
+| Source | Role here | License | Status |
+| --- | --- | --- | --- |
+| Pink Trombone, Neil Thapen, 2017. [IMAGINARY mirror README](https://github.com/IMAGINARY/pink-trombone/blob/dd2e9447e1e101139aa37a949dd1e6f2ba0842b6/README.md) | Glottis and 44-section tract ported to `Assets/DreamMachine/Core/Audio/PinkTrombone.cs`. The MIT notice is in that file. UI, simplex noise, and the JavaScript source are not vendored. | README "License" section is the MIT text. Copyright 2017 Neil Thapen. | README text was already confirmed. This commit ports the model. The original JavaScript file was read for the port and is not copied into the repo. |
+| Freesound 641306, House Room Tone, aleclubin | Manifest id `amb.home.room_tone`. Not downloaded. Indoor beds use procedural noise until a clip is cached. | Sound page links `creativecommons.org/publicdomain/zero/1.0/`. | Page license line checked. Bytes and checksum not verified. |
+| Freesound 776132, distant traffic hum, soundandmelodies | Manifest id `amb.town.traffic`. Not downloaded. | Same CC0 page link. | Page license line checked. Bytes and checksum not verified. |
+| Freesound 481964, quiet neighborhood ambience, ahriik | Manifest id `amb.outdoor.wind`. Not downloaded. | Same CC0 page link. | Page license line checked. Bytes and checksum not verified. |
+| [Kenney Impact Sounds](https://kenney.nl/assets/impact-sounds) | Manifest id `amb.kenney.impacts`. Not downloaded. One-shot stand-in only. | Page says CC0. | Page checked. Bytes and checksum not verified. |
+
+Holiday song 31 is the traditional tune Auld Lang Syne, public domain, stored as our own note list. No recording is in the repo. Other holiday song ids are still silent.
