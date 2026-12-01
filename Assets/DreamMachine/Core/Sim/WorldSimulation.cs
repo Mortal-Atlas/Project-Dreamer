@@ -65,6 +65,7 @@ namespace DreamMachine.Sim
         public readonly List<PhysiologySample> PhysiologyLog = new List<PhysiologySample>();
         public HouseholdLife Home { get; private set; }
         public HouseholdSkeleton Skeleton { get; private set; }
+        public readonly CaregiverNeeds Care = new CaregiverNeeds();
         readonly float[] _parentA = new float[10];
         readonly float[] _parentB = new float[10];
         readonly float[] _wetIn = new float[4];
@@ -329,6 +330,12 @@ namespace DreamMachine.Sim
             CsvTable.Write(path, header, rows);
         }
 
+        int ChildSlot(SimChild child)
+        {
+            for (int i = 0; i < Children.Count; i++) if (Children[i] == child) return i;
+            return 0;
+        }
+
         void StepChild(SimChild child, bool night, FamilyRoutine routine)
         {
             int cx, cy;
@@ -353,6 +360,8 @@ namespace DreamMachine.Sim
             float[] brain = child.Wetware.Readout();
             bool meal = routine == FamilyRoutine.MorningMeal || routine == FamilyRoutine.EveningMeal;
             bool eat = Home != null ? Home.Ate(child.Spec.Id) : meal && child.Body.Hunger > 0.35f && !night;
+            bool caregiverRest = false;
+            Care.Apply(ChildSlot(child), child.Body.Hunger, child.Body.Energy, TickCount, ref eat, ref caregiverRest);
             PersonSpec same = Population.PrimaryRoleModel(child.Spec);
             PersonSpec other = Population.OtherParent(child.Spec);
             var input = new PhysInput
@@ -366,7 +375,7 @@ namespace DreamMachine.Sim
                 CoupleWarmth = SocialAttention.BondCouple(),
                 Arousal = child.State.Emotions.Arousal,
                 Exertion = child.Body.MeanActivation,
-                Night = night,
+                Night = night || caregiverRest,
                 Eating = eat,
                 JointAngles = child.Pose,
                 Descending = brain
