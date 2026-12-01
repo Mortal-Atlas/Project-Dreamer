@@ -1,0 +1,8 @@
+100 space:h12:prediction:1 h12-preaction-prediction | Predict Ball sighting at Floor | Assigned search. Two reachable windows at (-0.560,1.880) and (-0.830,1.880). No current Ball sighting. Prior . InspectFloor p=0.50; InspectShelf p=0.50; selected Floor; Retained.
+100 space:h12:look:1 firsthand-h12-visual | Floor:miss | Prediction space:h12:prediction:1. Sighting space:h5:ball:3. Prediction error -0.50.
+101 space:h12:prediction:2 h12-preaction-prediction | Predict Ball sighting at Shelf | Assigned search. Two reachable windows at (-0.560,1.880) and (-0.830,1.880). No current Ball sighting. Prior space:h12:look:1. InspectFloor p=0.20; InspectShelf p=0.50; selected Shelf; Retained.
+101 space:h12:look:2 firsthand-h12-visual | Shelf:seen | Prediction space:h12:prediction:2. Sighting space:h5:ball:4. Prediction error 0.50.
+204 space:h12:prediction:3 h12-preaction-prediction | Predict Ball sighting at Shelf | Assigned search. Two reachable windows at (-0.560,1.880) and (-0.830,1.880). No current Ball sighting. Prior space:h12:look:2. InspectFloor p=0.20; InspectShelf p=0.85; selected Shelf; Retained.
+204 space:h12:look:3 firsthand-h12-visual | Shelf:miss | Prediction space:h12:prediction:3. Sighting space:h5:ball:5. Prediction error -0.85.
+205 space:h12:prediction:4 h12-preaction-prediction | Predict Ball sighting at Floor | Assigned search. Two reachable windows at (-0.560,1.880) and (-0.830,1.880). No current Ball sighting. Prior space:h12:look:3. InspectFloor p=0.50; InspectShelf p=0.20; selected Floor; Retained.
+205 space:h12:look:4 firsthand-h12-visual | Floor:seen | Prediction space:h12:prediction:4. Sighting space:h5:ball:6. Prediction error 0.50.

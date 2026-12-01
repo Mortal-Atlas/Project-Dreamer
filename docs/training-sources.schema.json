@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-dreamer.local/training-sources.schema.json",
+  "title": "TrainingSourceManifest",
+  "type": "object",
+  "required": ["sources"],
+  "additionalProperties": false,
+  "properties": {
+    "sources": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/source" }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "required": [
+        "id", "url", "title", "author", "license", "proofUrl", "dateChecked",
+        "contentType", "style", "allowedForLearnerTraining", "needsVerification",
+        "professorSignedOff", "origin", "nonCommercial"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "url": { "type": "string" },
+        "title": { "type": "string" },
+        "author": { "type": "string" },
+        "license": {
+          "enum": [
+            "PublicDomain", "CC0", "CC-BY", "ExplicitAITrainingPermission",
+            "OwnFootage", "Apache2", "NonCommercial", "Other"
+          ]
+        },
+        "licenseNote": { "type": "string" },
+        "proofUrl": { "type": "string" },
+        "dateChecked": { "type": "string" },
+        "contentType": {
+          "enum": [
+            "PovWalking", "Falls", "Parkour", "Mocap", "Cartoon",
+            "Speech", "Music", "EgocentricVideo"
+          ]
+        },
+        "style": { "enum": ["Physical", "NonPhysical"] },
+        "allowedForLearnerTraining": { "type": "boolean" },
+        "needsVerification": { "type": "boolean" },
+        "professorSignedOff": { "type": "boolean" },
+        "origin": { "enum": ["Direct", "YouTube", "Mixamo", "AssetStore"] },
+        "nonCommercial": { "type": "boolean" },
+        "brandingForbidden": { "type": "boolean" }
+      }
+    }
+  }
+}

@@ -90,6 +90,10 @@ crashlytics-build.properties
 # TestRunner generated files
 InitTestScene*.unity*
 
+# Private VRM sources, import products, and scene previews.
+/Assets/DreamMachineLocalAvatars/
+/Assets/DreamMachineLocalAvatars.meta
+
 # Addressables default ignores, before user customizations
 /ServerData
 /[Aa]ssets/StreamingAssets/aa*
@@ -108,3 +112,9 @@ InitTestScene*.unity*
 
 # Auto-generated scenes by play mode tests
 /[Aa]ssets/[Ii]nit[Tt]est[Ss]cene*.unity*
+
+# Local Asset Store and Mixamo downloads. Never push these.
+/Assets/ThirdParty/
+
+# Offline pose clips. Commit one only after its source license allows redistribution.
+/TrainingClips/

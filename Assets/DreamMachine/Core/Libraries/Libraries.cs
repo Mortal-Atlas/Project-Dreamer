@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DreamMachine.Body;
 using DreamMachine.Util;
 using DreamMachine.World;
 
@@ -22,6 +23,16 @@ namespace DreamMachine.Libraries
     public sealed class StatisticalLibraryOne : ILibraryOne
     {
         public string Name { get { return "statistical-prior"; } }
+
+        // A sighting supports its own site, while a miss only weakens the site that was sampled.
+        internal static (float Floor, float Shelf) BallLocationPrior(bool shelf, bool seen)
+        {
+            if (seen) return shelf ? (.20f, .85f) : (.85f, .20f);
+            return shelf ? (.50f, .20f) : (.20f, .50f);
+        }
+
+        internal static float BallGivenImpact(bool? lastConfirmation) =>
+            lastConfirmation.HasValue ? lastConfirmation.Value ? .82f : .24f : .50f;
 
         public float PriorHarm(ObjectInstance obj)
         {
@@ -130,6 +141,21 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static float ImpactSearchWidth(float uncertainty, float confirmation) =>
+            Math.Clamp(uncertainty * (confirmation >= .7f ? 1.25f : 2f), 5f, 22f);
+
+        internal static SoundLookCandidate SoundDirection(System.Numerics.Vector2 body, float worldBearing, float association)
+        {
+            float angle = worldBearing * (MathF.PI / 180f);
+            var target = body + new System.Numerics.Vector2(MathF.Sin(angle), MathF.Cos(angle));
+            return new SoundLookCandidate(ImpactLookSite.Direction, target, association * .50f, .46f);
+        }
+
+        internal static (BallLookCandidate Floor, BallLookCandidate Shelf) BallLookCandidates(
+            float floorX, float shelfX, (float Floor, float Shelf) prior) =>
+            (new BallLookCandidate(false, floorX, prior.Floor),
+             new BallLookCandidate(true, shelfX, prior.Shelf));
+
         public List<Hypothesis> Generate(ObjectInstance obj, PossibilityAtlas atlas, int birthSeed)
         {
             var made = new List<Hypothesis>();
@@ -189,6 +215,15 @@ namespace DreamMachine.Libraries
             }
             return 0.2f;
         }
+    }
+
+    internal readonly struct BallLookCandidate
+    {
+        public readonly bool Shelf;
+        public readonly float X, SightingChance;
+
+        public BallLookCandidate(bool shelf, float x, float sightingChance)
+        { Shelf = shelf; X = x; SightingChance = sightingChance; }
     }
 
     /// <summary>
@@ -344,6 +379,35 @@ namespace DreamMachine.Libraries
             });
             _beliefs[id] = record;
             return record;
+        }
+
+        internal void RecordExperience(string id, string statement, string evidence, int timestamp,
+            string source = "firsthand-supported-grip") => AddRecord(id, "Experience", statement, evidence, timestamp, source);
+
+        internal void RecordBallPrediction(string id, string statement, string evidence, int timestamp,
+            string source = "h12-preaction-prediction") => AddRecord(id, "Prediction", statement, evidence, timestamp, source);
+
+        void AddRecord(string id, string kind, string statement, string evidence, int timestamp, string source)
+        {
+            var record = new BeliefRecord
+            {
+                Id = id, Kind = kind, Statement = statement, Source = source
+            };
+            record.Appendices.Add(new AppendixEntry
+            {
+                Timestamp = timestamp, Evidence = evidence, NewStatement = statement, Reason = source
+            });
+            _beliefs.Add(id, record);
+        }
+
+        /// <summary>Append a completed physical research trial to this individual's lived evidence.</summary>
+        public void RecordSupportedGraspObservation(int attempt, int completedTick, string outcome, string traceReference)
+        {
+            if (attempt <= 0 || completedTick <= 0 || string.IsNullOrWhiteSpace(outcome) ||
+                string.IsNullOrWhiteSpace(traceReference))
+                throw new ArgumentException("A completed trial and its recorded trajectory are required.");
+            RecordExperience("motor:h4:grip:" + attempt, "Supported grasp and placement attempt " + attempt,
+                $"Native outcome {outcome}. Trace {traceReference}.", completedTick);
         }
 
         public float Rate(string id)

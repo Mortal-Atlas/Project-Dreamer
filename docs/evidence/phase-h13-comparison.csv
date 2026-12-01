@@ -1,0 +1,14 @@
+context,actor,exposure,memory,heard,local_deg,uncertainty_deg,level,selected,outcome,expectation,prior,stimulus_tick,decision_tick,checkpoint_sha,microseconds
+shelf,2,Natural,Retained,True,-2.00,4.00,0.448976,Shelf,Seen,0.720,aural:h13:outcome:1,87,100,a402121333d49ee8a64dca26b5d7f45888b5d209a7620ab9b996070941c39a06,4706.00
+shelf,2,Silent,Retained,False,,,,,,,,87,100,a402121333d49ee8a64dca26b5d7f45888b5d209a7620ab9b996070941c39a06,6.70
+shelf,2,AcousticBarrier,Retained,False,,,,,,,,87,100,a402121333d49ee8a64dca26b5d7f45888b5d209a7620ab9b996070941c39a06,3.50
+shelf,2,OpaqueScreen,Retained,True,-2.00,4.00,0.448976,Shelf,Unavailable,0.720,aural:h13:outcome:1,87,100,a402121333d49ee8a64dca26b5d7f45888b5d209a7620ab9b996070941c39a06,26.50
+shelf,2,Natural,Masked,True,-2.00,4.00,0.448976,Shelf,Seen,0.439,,87,100,a402121333d49ee8a64dca26b5d7f45888b5d209a7620ab9b996070941c39a06,30.70
+shelf,2,Natural,Unified,True,-2.00,4.00,0.448976,Shelf,Seen,0.720,aural:h13:outcome:1,87,100,a402121333d49ee8a64dca26b5d7f45888b5d209a7620ab9b996070941c39a06,57.00
+floor,3,Natural,Retained,True,2.00,4.00,0.857082,Floor,Seen,0.720,aural:h13:outcome:2,190,203,2b90a9cae4acfd8065a67ec9d851e129379a665848c6c1e23444cdf83482deae,40.80
+floor,3,Silent,Retained,False,,,,,,,,190,203,2b90a9cae4acfd8065a67ec9d851e129379a665848c6c1e23444cdf83482deae,0.50
+floor,3,AcousticBarrier,Retained,False,,,,,,,,190,203,2b90a9cae4acfd8065a67ec9d851e129379a665848c6c1e23444cdf83482deae,6.10
+floor,3,OpaqueScreen,Retained,True,2.00,4.00,0.857082,Floor,Unavailable,0.720,aural:h13:outcome:2,190,203,2b90a9cae4acfd8065a67ec9d851e129379a665848c6c1e23444cdf83482deae,34.10
+floor,3,Natural,Masked,True,2.00,4.00,0.857082,Floor,Seen,0.439,,190,203,2b90a9cae4acfd8065a67ec9d851e129379a665848c6c1e23444cdf83482deae,37.90
+floor,3,Natural,Unified,True,2.00,4.00,0.857082,Floor,Seen,0.720,aural:h13:outcome:2,190,203,2b90a9cae4acfd8065a67ec9d851e129379a665848c6c1e23444cdf83482deae,32.20
+stale-shelf-replay,2,Natural,Retained,False,,,,,,,,87,203,2b90a9cae4acfd8065a67ec9d851e129379a665848c6c1e23444cdf83482deae,16.20
