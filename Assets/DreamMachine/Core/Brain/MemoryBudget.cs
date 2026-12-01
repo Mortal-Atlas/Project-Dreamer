@@ -198,6 +198,8 @@ namespace DreamMachine.Brain
             public float Importance;
             public byte Flags;
             public int Day;
+            public int Place;
+            public int Holiday;
             public bool Used;
         }
 
@@ -284,9 +286,9 @@ namespace DreamMachine.Brain
 
         public bool Record(int who, int what, int tick, float feeling, byte flags, int day)
         {
-            if (!TryWrite(Events, EventSlots, who, what, tick, feeling, 0.5f, flags, day))
+            if (!TryWrite(Events, EventSlots, who, what, tick, feeling, 0.5f, flags, day, 0, 0))
             {
-                if (!MergeOldest() || !TryWrite(Events, EventSlots, who, what, tick, feeling, 0.5f, flags, day))
+                if (!MergeOldest() || !TryWrite(Events, EventSlots, who, what, tick, feeling, 0.5f, flags, day, 0, 0))
                     return false;
             }
             NoteTrue(tick, what);
@@ -295,7 +297,12 @@ namespace DreamMachine.Brain
 
         public bool Pin(int what, int tick, float feeling)
         {
-            return TryWrite(Pins, PinSlots, 0, what, tick, feeling, 1f, Pinned, 0);
+            return TryWrite(Pins, PinSlots, 0, what, tick, feeling, 1f, Pinned, 0, 0, 0);
+        }
+
+        public bool Pin(int who, int what, int tick, float feeling, int place, int holiday)
+        {
+            return TryWrite(Pins, PinSlots, who, what, tick, feeling, 1f, Pinned, 0, place, holiday);
         }
 
         public bool HasPin(int what, int tick)
@@ -350,7 +357,7 @@ namespace DreamMachine.Brain
             }
             if (n == 0) return;
             EnsureGistRoom();
-            TryWrite(Gists, GistSlots, n, what, tick, feeling / n, 0.7f, Gist, day);
+            TryWrite(Gists, GistSlots, n, what, tick, feeling / n, 0.7f, Gist, day, 0, 0);
         }
 
         void Decay()
@@ -456,7 +463,7 @@ namespace DreamMachine.Brain
             Checkpoints[slot].Count = n;
         }
 
-        static bool TryWrite(EventRecord[] rows, int n, int who, int what, int tick, float feeling, float importance, byte flags, int day)
+        static bool TryWrite(EventRecord[] rows, int n, int who, int what, int tick, float feeling, float importance, byte flags, int day, int place, int holiday)
         {
             int slot = Free(rows, n);
             if (slot < 0) return false;
@@ -468,6 +475,8 @@ namespace DreamMachine.Brain
             rows[slot].Importance = importance;
             rows[slot].Flags = flags;
             rows[slot].Day = day;
+            rows[slot].Place = place;
+            rows[slot].Holiday = holiday;
             return true;
         }
 
