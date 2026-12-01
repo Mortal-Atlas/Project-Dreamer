@@ -1,31 +1,33 @@
 {
   "version": 1,
   "checked": "2026-11-30",
-  "notes": "sha256 is filled on first verified fetch and then locked; a mismatch blocks the load. 'pinned' items are never evicted. 'repo' says whether the file may be in the public repo or a public release bucket. Items with download_url null must be fetched once by hand and rehosted in our own release bucket (CC0/CC BY only). Quaternius house interior license needs a License.txt check before use. VRoid AvatarSample A-C must not feed the offspring blender; only CC0 beta samples or Jacob's own models may.",
+  "notes": "sha256 is filled on first verified fetch and then locked; a mismatch blocks the load. 'pinned' items are never evicted. 'repo' says whether the file may be in the public repo or a public release bucket. Items with download_url null must be fetched once by hand and rehosted in our own release bucket (CC0/CC BY only).",
   "items": [
     {
       "id": "env.kenney.city_suburban",
       "type": "model_pack",
       "page": "https://kenney.nl/assets/city-kit-suburban",
-      "download_url": null,
+      "download_url": "https://opengameart.org/sites/default/files/kenney_city-kit-suburban_2.0.zip",
       "license": "CC0-1.0",
       "credit": null,
       "ai_training": true,
       "repo": true,
       "pinned": true,
-      "sha256": null
+      "sha256": null,
+      "note": "Sets: street, home. Suburban houses and yards for the street hub and home exterior. Zip is the Kenney-uploaded OpenGameArt mirror of the official pack. Checked 2026-11-30."
     },
     {
       "id": "env.kenney.holiday",
       "type": "model_pack",
       "page": "https://kenney.nl/assets/holiday-kit",
-      "download_url": null,
+      "download_url": "https://opengameart.org/sites/default/files/kenney_holiday-kit.zip",
       "license": "CC0-1.0",
       "credit": null,
       "ai_training": true,
       "repo": true,
       "pinned": false,
-      "sha256": null
+      "sha256": null,
+      "note": "Sets: party (winter/Christmas trees, gifts, decor). Not birthday-specific. Zip is the Kenney-uploaded OpenGameArt mirror. Checked 2026-11-30."
     },
     {
       "id": "env.quaternius.nature",
@@ -37,7 +39,8 @@
       "ai_training": true,
       "repo": true,
       "pinned": true,
-      "sha256": null
+      "sha256": null,
+      "note": "Sets: beach, playground, street. Trees, foliage, autumn/snow variants; palms for the beach set. Fetch once and rehost (no direct zip on the official page). Checked 2026-11-30."
     },
     {
       "id": "env.quaternius.house_interior",
@@ -49,7 +52,8 @@
       "ai_training": true,
       "repo": true,
       "pinned": true,
-      "sha256": null
+      "sha256": null,
+      "note": "Sets: home. 123 interior models. Official page does not name CC0; confirm License.txt on download. Fetch once and rehost. Checked 2026-11-30."
     },
     {
       "id": "env.quaternius.furniture",
@@ -61,7 +65,8 @@
       "ai_training": true,
       "repo": true,
       "pinned": false,
-      "sha256": null
+      "sha256": null,
+      "note": "Sets: school, home, mall. Desks, chairs, and seating. Fetch once and rehost (Poly Pizza bundle page). Checked 2026-11-30."
     },
     {
       "id": "prop.tevy.baby_stroller.lod2",
@@ -162,7 +167,7 @@
       "sha256": null
     },
     {
-      "download_url": null,
+      "download_url": "https://opengameart.org/sites/default/files/kenney_furniturePack.zip",
       "sha256": null,
       "pinned": true,
       "id": "env.kenney.furniture_kit",
@@ -172,7 +177,7 @@
       "credit": "Kenney (optional)",
       "ai_training": true,
       "repo": "rehost_ok",
-      "note": "140 home furniture models; checked 2026-11-30"
+      "note": "Sets: home, school, mall. 140 furniture models: home interiors, tables/chairs usable as mall benches and classroom seating. Zip is the Kenney-uploaded OpenGameArt mirror. Checked 2026-11-30."
     },
     {
       "download_url": null,
@@ -277,6 +282,240 @@
       "ai_training": true,
       "repo": "rehost_ok",
       "note": "Log each custom model by name; if built from AvatarSample A-C, sample terms carry over"
+    },
+    {
+      "id": "env.kenney.city_commercial",
+      "type": "model_pack",
+      "page": "https://kenney.nl/assets/city-kit-commercial",
+      "download_url": "https://opengameart.org/sites/default/files/kenney_city-kit-commercial_2.1.zip",
+      "license": "CC0-1.0",
+      "credit": "Kenney (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: street, mall. 50 commercial buildings, awnings, parts, and signs for the street hub and mall storefronts. License confirmed CC0 on kenney.nl and the Kenney-uploaded OpenGameArt page. Checked 2026-11-30."
+    },
+    {
+      "id": "env.kenney.city_roads",
+      "type": "model_pack",
+      "page": "https://kenney.nl/assets/city-kit-roads",
+      "download_url": "https://opengameart.org/sites/default/files/kenney_city-kit-roads_2.2.zip",
+      "license": "CC0-1.0",
+      "credit": "Kenney (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: street, alley. 90 road, barrier, highway, lightpost, construction-fence models, plus a dumpster (dumpster.glb) for alley clutter. License confirmed CC0 on kenney.nl. Checked 2026-11-30."
+    },
+    {
+      "id": "env.kenney.city_industrial",
+      "type": "model_pack",
+      "page": "https://kenney.nl/assets/city-kit-industrial",
+      "download_url": "https://opengameart.org/sites/default/files/kenney_city-kit-industrial_2.0.zip",
+      "license": "CC0-1.0",
+      "credit": "Kenney (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: alley. 40 factory/warehouse buildings compatible with City Kit Roads, for alley walls and backs of shops. License confirmed CC0 on kenney.nl. Checked 2026-11-30."
+    },
+    {
+      "id": "env.kenney.mini_shop",
+      "type": "model_pack",
+      "page": "https://kenney.nl/assets/mini-shop",
+      "download_url": "https://opengameart.org/sites/default/files/kenney_mini-shop_2.1.zip",
+      "license": "CC0-1.0",
+      "credit": "Kenney (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: store. 30 supermarket models (v2.1): shelves, shelf ends, cash register, self-checkout, freezers, carts, walls/floors. kenney.nl/assets/mini-market redirects here. License confirmed CC0 on kenney.nl. Checked 2026-11-30."
+    },
+    {
+      "id": "env.kenney.food_kit",
+      "type": "model_pack",
+      "page": "https://kenney.nl/assets/food-kit",
+      "download_url": "https://opengameart.org/sites/default/files/kenney_food-kit.zip",
+      "license": "CC0-1.0",
+      "credit": "Kenney (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: store, mall, party. 200 food models for shelf products and mall food-court plates; includes Kenney 'Cake Birthday'. License confirmed CC0 on kenney.nl. Checked 2026-11-30."
+    },
+    {
+      "id": "env.kenney.car_kit",
+      "type": "model_pack",
+      "page": "https://kenney.nl/assets/car-kit",
+      "download_url": "https://opengameart.org/sites/default/files/kenney_car-kit_3.1.zip",
+      "license": "CC0-1.0",
+      "credit": "Kenney (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": false,
+      "sha256": null,
+      "note": "Sets: street. 45 cars, trucks, and vans for street-hub traffic. Not a school bus (see env.quaternius.public_transport). License confirmed CC0 on kenney.nl. Checked 2026-11-30."
+    },
+    {
+      "id": "env.kenney.graveyard_kit",
+      "type": "model_pack",
+      "page": "https://kenney.nl/assets/graveyard-kit",
+      "download_url": "https://opengameart.org/sites/default/files/kenney_graveyard-kit_5.0.zip",
+      "license": "CC0-1.0",
+      "credit": "Kenney (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": false,
+      "sha256": null,
+      "note": "Sets: party (Halloween). 90 graveyard/spooky models, some animated. License confirmed CC0 on kenney.nl. Checked 2026-11-30."
+    },
+    {
+      "id": "env.kenney.nature_kit",
+      "type": "model_pack",
+      "page": "https://kenney.nl/assets/nature-kit",
+      "download_url": "https://opengameart.org/sites/default/files/Nature%20Kit%20%282.1%29.zip",
+      "license": "CC0-1.0",
+      "credit": "Kenney (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: beach, street, playground. 330 trees, rocks, and foliage in the Kenney palette, for shoreline, park, and street planting. License confirmed CC0 on kenney.nl. Checked 2026-11-30."
+    },
+    {
+      "id": "env.quaternius.public_transport",
+      "type": "model_pack",
+      "page": "https://quaternius.com/packs/publictransport.html",
+      "download_url": "https://opengameart.org/sites/default/files/Public%20Transport_0.zip",
+      "license": "CC0-1.0",
+      "credit": "Quaternius (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: bus, street. 12 vehicles including a school bus (exterior), ambulance, train. Official page says free for personal and commercial use; OpenGameArt (uploader quaternius) lists CC0. Confirm License.txt on unzip. Exterior only — no walkable interior. Checked 2026-11-30."
+    },
+    {
+      "id": "env.kaykit.halloween_bits",
+      "type": "model_pack",
+      "page": "https://kaylousberg.itch.io/halloween-bits",
+      "download_url": "https://github.com/KayKit-Game-Assets/KayKit-Halloween-Bits-1.0/archive/refs/heads/main.zip",
+      "license": "CC0-1.0",
+      "credit": "Kay Lousberg (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": false,
+      "sha256": null,
+      "note": "Sets: party (Halloween). Free tier: 60+ low-poly Halloween/cemetery props, single atlas texture, OBJ/FBX/glTF. License confirmed CC0 on the itch page and GitHub repo. Paid EXTRA tier not used. Checked 2026-11-30."
+    },
+    {
+      "id": "env.kaykit.restaurant_bits",
+      "type": "model_pack",
+      "page": "https://kaylousberg.itch.io/restaurant-bits",
+      "download_url": "https://github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0/archive/refs/heads/main.zip",
+      "license": "CC0-1.0",
+      "credit": "Kay Lousberg (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: mall, store. Free tier: 140+ kitchen/restaurant models (food in raw/cooked states, counters, seating) for the mall food court. License confirmed CC0 on the itch page and GitHub repo. Paid EXTRA tier not used. Checked 2026-11-30."
+    },
+    {
+      "id": "env.3dassets.city_park_playground",
+      "type": "model_pack",
+      "page": "https://3dassets.dev/packs/city-park-and-playground",
+      "download_url": "https://cdn.3dassets.dev/assets/33690/v1/model.glb",
+      "license": "CC0-1.0",
+      "credit": "3DAssets.dev (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: playground. 41 stylized models: swings, slide, play tower, climbing frame, monkey bars, roundabout, seesaw, spring rockers, sandpit, safety surfacing, fencing, park benches, kiosk. download_url is the assembled starter GLB; per-model URLs are in https://3dassets.dev/api/v1/packs/city-park-and-playground. License confirmed CC0 1.0 on the pack page. Original AI-generated geometry (not Kenney-authored); style may need a tint pass. Checked 2026-11-30."
+    },
+    {
+      "id": "env.3dassets.japanese_school",
+      "type": "model_pack",
+      "page": "https://3dassets.dev/packs/japanese-school-and-city-street",
+      "download_url": "https://cdn.3dassets.dev/assets/30098/v1/model.glb",
+      "license": "CC0-1.0",
+      "credit": "3DAssets.dev (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: school, street. 46 models: classroom walls/doors, hallway, stairs, student desks and chairs, teacher desk, blackboard, shoe locker bank, cleaning locker, gym shell, school gate, shopfront bays. download_url is the assembled starter GLB; per-model URLs are in https://3dassets.dev/api/v1/packs/japanese-school-and-city-street. License confirmed CC0 1.0 on the pack page. Original AI-assisted geometry; Japanese-school look fits a Persona-style set. Checked 2026-11-30."
+    },
+    {
+      "id": "env.3dassets.beach_surf",
+      "type": "model_pack",
+      "page": "https://3dassets.dev/packs/beach-surf-and-paddle-kit",
+      "download_url": "https://cdn.3dassets.dev/assets/39465/v1/model.glb",
+      "license": "CC0-1.0",
+      "credit": "3DAssets.dev (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: beach. 52 models: umbrellas, folding chairs, towels, cooler, sandcastle, lifeguard tower, hire hut, shower, changing tent, boards, kayak, flags, buoys, dune fencing, shoreline terrain. download_url is the assembled starter GLB; per-model URLs are in https://3dassets.dev/api/v1/packs/beach-surf-and-paddle-kit. License confirmed CC0 1.0 on the pack page. AI-generated (52/52, Claude Opus 5.5); higher fidelity than Kenney (~413k tris for the full pack). Checked 2026-11-30."
+    },
+    {
+      "id": "env.grab3d.bus_interior",
+      "type": "model",
+      "page": "https://grab3d.com/models/vehicles/bus-interior/",
+      "download_url": "https://grab3d.com/dl/bus-interior/bus-interior-light.glb",
+      "license": "CC0-1.0",
+      "credit": "Grab3D (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: bus. Walkable 6 m city-bus interior section: driver cab, four rows of double seats, grab poles, straps, folding doors. Light GLB is 19,669 tris / 1.2 MB; full-quality (36,502 tris, 4K) is https://grab3d.com/dl/bus-interior/bus-interior.glb. License confirmed CC0 1.0 on the model page. Mint city-bus, not a yellow school-bus shell. Site notes High Detail collection bases are AI-generated and reworked in Blender. Checked 2026-11-30."
+    },
+    {
+      "id": "prop.tevy.school_corridor_lockers.lod2",
+      "type": "model",
+      "page": "https://tevy.dev/models/school-corridor-lockers",
+      "download_url": "https://tevy.dev/models/school-corridor-lockers/v1/lod2.glb",
+      "license": "CC0-1.0",
+      "credit": "tevy (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": true,
+      "sha256": null,
+      "note": "Sets: school. 4 m corridor module with a 26-door two-tier locker run (doors open). LOD2 is 944 tris / 244 KB, consistent with the stroller lod2 pin; LOD0 is 4,166 tris at /v1/lod0.glb. License confirmed CC0 1.0 on the model page. Checked 2026-11-30."
+    },
+    {
+      "id": "prop.tevy.dumpster.lod2",
+      "type": "model",
+      "page": "https://tevy.dev/models/dumpster",
+      "download_url": "https://tevy.dev/models/dumpster/v1/lod2.glb",
+      "license": "CC0-1.0",
+      "credit": "tevy (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": false,
+      "sha256": null,
+      "note": "Sets: alley. Wheeled dumpster with split lids that open. LOD2 is 1,264 tris / 122 KB; LOD0 is 9,452 tris at /v1/lod0.glb. License confirmed CC0 1.0 on the model page. Checked 2026-11-30."
+    },
+    {
+      "id": "prop.tevy.empty_drink_crate_tower.lod2",
+      "type": "model",
+      "page": "https://tevy.dev/models/empty-drink-crate-tower",
+      "download_url": "https://tevy.dev/models/empty-drink-crate-tower/v1/lod2.glb",
+      "license": "CC0-1.0",
+      "credit": "tevy (optional)",
+      "ai_training": true,
+      "repo": "rehost_ok",
+      "pinned": false,
+      "sha256": null,
+      "note": "Sets: alley, store. Stack of four scuffed drink crates for alley clutter or a stockroom. LOD2 is 40 tris / 13 KB; LOD0 is 3,184 tris at /v1/lod0.glb. License confirmed CC0 1.0 on the model page. Checked 2026-11-30."
     }
   ],
   "blocked": [
