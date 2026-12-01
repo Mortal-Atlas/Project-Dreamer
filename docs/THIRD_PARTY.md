@@ -70,3 +70,13 @@ The owner constraint for this scaffold is that FlyWire-derived data is non-comme
 ## Brian2
 
 The existing sidecar is `brian2-sim/` and `ReplayFileWetware`. This scaffold does not copy it and does not add a package. Upstream Brian2 `LICENSE` at commit `81804b1` states CeCILL 2.1 ([source](https://github.com/brian-team/brian2/blob/81804b18cc2cf0d8159f972f8f6585c906ce4bdc/LICENSE)). That file was not re-opened for this commit.
+
+# Third-party note for the town
+
+`Assets/ThirdParty/` is gitignored. Asset Store packages and Mixamo files stay on the machine that downloaded them. They are not pushed.
+
+Mixamo clips are not learner training data. A child does not read those curves, weights, or files. Mentors may later play a licensed clip as a visible performance. That playback is not copied into a learner.
+
+Holiday `SongMotifId` values are ids for public-domain melodies rendered by our own voices. No recording is in this commit. Visitor `SignatureMotifId` is the same kind of id. The voice branch's motif type is not referenced here.
+
+Location sound beds are ids only. No audio files were added.
