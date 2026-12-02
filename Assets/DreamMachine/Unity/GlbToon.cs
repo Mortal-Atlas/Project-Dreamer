@@ -24,7 +24,7 @@ namespace DreamMachine.UnityBridge
             root.transform.localPosition = position;
             root.transform.localRotation = Quaternion.Euler(0f, yawDegrees, 0f);
             root.transform.localScale = Vector3.one * scale;
-            if (!File.Exists(path)) return root;
+            if (!File.Exists(path)) return root.transform;
             Part[] parts = Read(File.ReadAllBytes(path));
             var verts = new List<Vector3>();
             var tris = new List<int>();
@@ -38,18 +38,18 @@ namespace DreamMachine.UnityBridge
                 for (int i = 0; i < indices.Length; i++)
                     tris.Add(start + indices[i]);
             }
-            if (verts.Count == 0) return root;
+            if (verts.Count == 0) return root.transform;
             var mesh = new Mesh { name = root.name, indexFormat = IndexFormat.UInt32 };
             mesh.SetVertices(verts);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             var child = new GameObject("mesh");
-            child.transform.SetParent(root, false);
+            child.transform.SetParent(root.transform, false);
             child.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = child.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
-            return root;
+            return root.transform;
         }
 
         static Part[] Read(byte[] data)
@@ -120,7 +120,7 @@ namespace DreamMachine.UnityBridge
                 m.m03 = MiniJson.AsFloat(raw[12]); m.m13 = MiniJson.AsFloat(raw[13]); m.m23 = MiniJson.AsFloat(raw[14]); m.m33 = MiniJson.AsFloat(raw[15]);
                 return m;
             }
-            Vector3 t = Vec3(node, "translation");
+            Vector3 t = node.ContainsKey("translation") ? Vec3(node, "translation") : Vector3.zero;
             Vector3 s = node.ContainsKey("scale") ? Vec3(node, "scale") : Vector3.one;
             Quaternion r = Quaternion.identity;
             if (node.ContainsKey("rotation"))

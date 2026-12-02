@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using DreamMachine.Sim;
 
 namespace DreamMachine.Body
@@ -408,6 +409,89 @@ namespace DreamMachine.Body
             value = value - (float)Math.Floor(value);
             if (value < 0f) value += 1f;
             return value;
+        }
+
+        public const int CheckpointRecordBytes = 18 * 4 + 4 + 2;
+
+        internal void WriteCheckpoint(BinaryWriter writer)
+        {
+            writer.Write(Distance);
+            writer.Write(Phase);
+            writer.Write(Heading);
+            writer.Write(RootX);
+            writer.Write(RootZ);
+            writer.Write(Skill);
+            writer.Write(RollSkill);
+            writer.Write(CrawlSkill);
+            writer.Write(StandSkill);
+            writer.Write(WalkSkill);
+            writer.Write(RollAge);
+            writer.Write(CrawlAge);
+            writer.Write(StandAge);
+            writer.Write(WalkAge);
+            writer.Write(_leftX);
+            writer.Write(_leftZ);
+            writer.Write(_rightX);
+            writer.Write(_rightZ);
+            writer.Write(PracticeCount);
+            writer.Write((byte)Stage);
+            byte flags = 0;
+            if (ScriptedFallback) flags |= 1 << 0;
+            if (_resumed) flags |= 1 << 1;
+            if (_leftHeld) flags |= 1 << 2;
+            if (_rightHeld) flags |= 1 << 3;
+            if (Driven) flags |= 1 << 4;
+            writer.Write(flags);
+        }
+
+        internal void ReadCheckpoint(BinaryReader reader)
+        {
+            Distance = ReadFinite(reader, "distance");
+            Phase = ReadFinite(reader, "phase");
+            Heading = ReadFinite(reader, "heading");
+            RootX = ReadFinite(reader, "rootX");
+            RootZ = ReadFinite(reader, "rootZ");
+            Skill = ReadSkill(reader, "skill");
+            RollSkill = ReadSkill(reader, "rollSkill");
+            CrawlSkill = ReadSkill(reader, "crawlSkill");
+            StandSkill = ReadSkill(reader, "standSkill");
+            WalkSkill = ReadSkill(reader, "walkSkill");
+            RollAge = ReadFinite(reader, "rollAge");
+            CrawlAge = ReadFinite(reader, "crawlAge");
+            StandAge = ReadFinite(reader, "standAge");
+            WalkAge = ReadFinite(reader, "walkAge");
+            _leftX = ReadFinite(reader, "leftX");
+            _leftZ = ReadFinite(reader, "leftZ");
+            _rightX = ReadFinite(reader, "rightX");
+            _rightZ = ReadFinite(reader, "rightZ");
+            int count = reader.ReadInt32();
+            if (count < 0) throw new InvalidDataException("Invalid walker practice count.");
+            PracticeCount = count;
+            byte stage = reader.ReadByte();
+            if (!Enum.IsDefined(typeof(MotorStage), stage))
+                throw new InvalidDataException("Invalid walker stage.");
+            Stage = (MotorStage)stage;
+            byte flags = reader.ReadByte();
+            ScriptedFallback = (flags & (1 << 0)) != 0;
+            _resumed = (flags & (1 << 1)) != 0;
+            _leftHeld = (flags & (1 << 2)) != 0;
+            _rightHeld = (flags & (1 << 3)) != 0;
+            Driven = (flags & (1 << 4)) != 0;
+        }
+
+        static float ReadFinite(BinaryReader reader, string label)
+        {
+            float v = reader.ReadSingle();
+            if (float.IsNaN(v) || float.IsInfinity(v))
+                throw new InvalidDataException("Invalid walker " + label + ".");
+            return v;
+        }
+
+        static float ReadSkill(BinaryReader reader, string label)
+        {
+            float v = ReadFinite(reader, label);
+            if (v < 0f || v > 1f) throw new InvalidDataException("Invalid walker " + label + ".");
+            return v;
         }
     }
 }

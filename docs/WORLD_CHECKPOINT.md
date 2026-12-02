@@ -46,6 +46,8 @@ Standalone latch/Discovery Room experiments, immutable archive volumes, remote C
 
 Household checkpoint version 8 appends the four rigs: development age, four stage skills, and the 16 joint angles and targets. Bone lengths, mass, and capsule radii are rebuilt from that age and the birth seed. A version 7 or older household file still loads. Those rigs come back at the built-in defaults: parents adult, children newborn, neutral pose, lie stage.
 
+Household checkpoint version 9 appends the four `FamilyWalker` locomotion records (78 bytes per seat: distance, phase, heading, root XZ, stage, learned roll/crawl/stand/walk skills and milestone ages, practice count, stance foot anchors, and flags) so mid-run checkpoint save/restore stays byte-identical across subsequent ticks. Version 7 and version 8 household checkpoints remain readable.
+
 ### Windows recovery follow-up
 
 Isolated temporary fixtures cover a Windows read-share lock that prevents replacement, a truncated payload, incomplete header, invalid magic, and missing payload. Failed publication preserves both the primary and its prior generation and cleans its own pending file. These tests also preserve all bytes of the corrupted primary rather than rolling back automatically. Earlier tests cover a pending artifact left by an interrupted write and a missing primary with backup. Process termination during an actual publication, storage exhaustion and sudden power loss remain untested. The file flush and Windows rename/replace behavior do not establish directory-entry durability under power loss.

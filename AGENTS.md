@@ -101,8 +101,10 @@ controls events.
 
 
 ### Deterministic Experiment & Validation Commands
-- Core .NET + Phase B.2 tests: `dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`
-- Phase B.2 validation output: `dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --filter PhaseB2ValidationTests --logger "console;verbosity=detailed"`
+- One-command verification gate (`.meta` pairing + duplicate GUIDs + JSON schemas + Release `.NET` suite): `powershell -ExecutionPolicy Bypass -File scripts/verify_slice.ps1`
+- Full gate including Unity 6000.3.19f1 EditMode tests: `powershell -ExecutionPolicy Bypass -File scripts/verify_slice.ps1 -RunUnity`
+- Core .NET tests: `dotnet test dotnet/DreamMachine.Core.Tests -c Release --nologo --verbosity minimal`
+- Context firewall: read `AGENTS.md` and `docs/CONTINUATION_CHECKPOINT.md` first; do NOT load the 184-page manuscript PDF or full v348 spec unless verifying a specific referenced requirement ID. Never add category-answer tags (`CanSit` etc.), never copy weights/policies between learners, never push/merge directly to protected `main`.
 
 ## Welfare and Death
 1. Pain is a signal, not a punishment. Cap it, let it fade on its own, use it only to teach 'protect this'. Never turn pain up to speed training.

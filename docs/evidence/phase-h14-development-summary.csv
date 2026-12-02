@@ -1,0 +1,5 @@
+trial,individual,seed,material,exposure,active,memory,bearing_deg,range_m,initial_deg,fit_days,drop_m,world_start,impact_tick,impulse_ns,approach_ms,heard,bearing_observed,uncertainty,duration,first_visible,outcome,ticks,first_target,final_yaw,corrections,candidate,peak_torque_nm,peak_speed_rads,free_object,tick_us
+pilot-ball,son,303,Reference,Natural,True,Retained,20.00,0.900,-8.00,3.00,0.24,0,5,0.17926,2.14005,True,24.00,4.00,0.035,7,Seen,14,16.02,14.66,4,0,0.3145,1.7991,True,2804.37
+pilot-wood,daughter,404,Wood,Natural,True,Retained,-23.00,1.000,8.00,3.00,0.24,14,19,0.10300,2.14005,True,-26.00,4.00,0.026,22,Seen,14,-17.97,-17.73,2,0,0.5353,1.8871,True,772.97
+pilot-screen,son,303,Reference,OpaqueScreen,True,Retained,20.00,0.900,-8.00,3.00,0.24,28,33,0.17926,2.14005,True,24.00,4.00,0.035,0,Miss,26,16.02,19.62,0,2,0.3298,1.8298,True,705.99
+retention-wood,son,303,Wood,Natural,True,Retained,-19.00,0.890,1.00,3.00,0.24,0,5,0.10300,2.14005,True,-16.00,4.00,0.026,6,Seen,12,-14.97,-14.20,2,0,0.3114,1.7972,True,686.71

@@ -36,7 +36,7 @@ namespace DreamMachine.Sim
     {
         // Version 1 stores the embedded kernel at a completed tick boundary.
         const int CheckpointVersion = 1;
-        const int HouseholdCheckpointVersion = 8;
+        const int HouseholdCheckpointVersion = 9;
         const int MaxCheckpointBytes = 64 * 1024 * 1024;
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
@@ -124,6 +124,7 @@ namespace DreamMachine.Sim
                 PhysicalPractice?.Write(writer);
                 Home.WriteBallTransfer(writer);
                 WriteSkeleton(writer);
+                WriteWalkers(writer);
             }
             byte[] bytes = payload.ToArray();
             using var envelope = new MemoryStream();
@@ -165,6 +166,7 @@ namespace DreamMachine.Sim
                         world.PhysicalPractice = HouseholdGripSession.Read(payload, world.Find(HouseholdGripSession.Arthur), world.TickCount);
                     if (version >= 7) world.Home.ReadBallTransfer(payload);
                     if (version >= 8) world.ReadSkeleton(payload);
+                    if (version >= 9) world.ReadWalkers(payload);
                 }
                 if (payload.BaseStream.Position != payload.BaseStream.Length)
                     throw new InvalidDataException("Unexpected trailing checkpoint data.");
@@ -267,6 +269,30 @@ namespace DreamMachine.Sim
             {
                 if (Skeleton.Motors[i] == null) throw new InvalidDataException("Skeleton motor is missing.");
                 Skeleton.Motors[i].ReadSkeleton(reader);
+            }
+        }
+
+        void WriteWalkers(BinaryWriter writer)
+        {
+            if (Skeleton == null || Skeleton.Walkers == null || Skeleton.Walkers.Length != HouseholdSkeleton.Seats)
+                throw new InvalidDataException("Walker seat count does not match.");
+            writer.Write((byte)Skeleton.Walkers.Length);
+            for (int i = 0; i < Skeleton.Walkers.Length; i++)
+            {
+                if (Skeleton.Walkers[i] == null) throw new InvalidDataException("Skeleton walker is missing.");
+                Skeleton.Walkers[i].WriteCheckpoint(writer);
+            }
+        }
+
+        void ReadWalkers(BinaryReader reader)
+        {
+            int count = reader.ReadByte();
+            if (Skeleton == null || count != HouseholdSkeleton.Seats || count != Skeleton.Walkers.Length)
+                throw new InvalidDataException("Walker seat count does not match.");
+            for (int i = 0; i < count; i++)
+            {
+                if (Skeleton.Walkers[i] == null) throw new InvalidDataException("Skeleton walker is missing.");
+                Skeleton.Walkers[i].ReadCheckpoint(reader);
             }
         }
 

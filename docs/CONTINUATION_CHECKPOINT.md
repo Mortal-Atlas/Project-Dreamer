@@ -1,6 +1,27 @@
 # Continuation checkpoint
 
-Updated November 30, 2026.
+Updated December 2, 2026.
+
+## Unified integration branch (`integration/dreamer-unified`) & H15 vertical slices
+
+- Branch `integration/dreamer-unified` (non-`main`; targeting protected `main` via PR, leaving owner review and merge to the owner). Built in an isolated git worktree (`D:\Games\Project Dreamer\dreamer-integration`) so the owner's main workspace and open Unity Editor remain completely untouched.
+- **Reconciled all unmerged remote branches:** Starting from `origin/cursor/look-and-locomotion-f922` (`5d7a9dc`, which already contained `origin/main` `bef7119` / PR #9 `integration/skeletons`), merged `origin/feature/family-travel` (including `feature/location-sets` and `feature/town-episodes`), `origin/feature/audio-voice` (`5936b37`, unioning `Assets/DreamMachine/Data/media_manifest.json` to 44 entries and preserving both `docs/THIRD_PARTY.md` sections), `origin/feature/checkpoint-perf`, and `origin/feature/mentor-dialogue` (`6f63a08`). Zero unmerged remote branches remain (`git branch -r --no-merged integration/dreamer-unified` is empty).
+- **Post-merge defect fixes:**
+  - **Household Checkpoint v9 (`FamilyWalker` deterministic continuation):** Merged v8 skeleton persistence + `FamilyWalker`-driven `HouseholdSkeleton.Step` caused 4 deterministic continuation tests to diverge on restore (`index [27]`). Added `FamilyWalker.WriteCheckpoint`/`ReadCheckpoint` (78 B/seat) and bumped `WorldCheckpoint.HouseholdCheckpointVersion` to `9` while maintaining backward compatibility for v7 and v8 checkpoints.
+  - **Duplicate Unity asset GUIDs:** Resolved all 5 duplicate `.meta` GUID pairs introduced across merged feature branches (verified zero scene/asset references); `verify_slice.ps1` now reports `0 duplicates, 0 missing, 0 orphans`.
+  - **Unity compilation fix (`Assets/DreamMachine/Unity/GlbToon.cs`):** Fixed 4 `GameObject`→`Transform` compile errors (`CS0029`/`CS1503`) in `GlbToon.Place` caught by Unity 6000.3.19f1 batchmode, plus an unguarded `translation` key lookup in `NodeMatrix`.
+- **H14 native evidence archived:** Preserved all 10 Windows Unity 6000.3.19f1 H14 cohort artifacts (`docs/evidence/phase-h14-*`) and updated [ACTIVE_PERCEPTION_H14.md](ACTIVE_PERCEPTION_H14.md) (6/6 active gaze vs 0/6 static hold, 3/3 silent/barrier/opaque controls, 21,690 B fresh-process restore in 11.96 ms, Retained/Unified tie at 30 ticks vs Masked 33 ticks).
+- **H15 vertical slices landed (kernel + EditMode tests):**
+  - **Slice B — "Find a seat" affordance benchmark (Annex A.7):** `Assets/DreamMachine/Core/Experiment/SeatAffordanceBenchmark.cs` + `SeatAffordanceBenchmarkTests.cs`. Body-relative geometric perception (zero `CanSit` category tags), bounded load probes, pre-action predictions, append-only `SeatExperienceStore` with binary checkpointing, justified refusal on unseatable rooms, and 5 matched comparators across Arthur (303) and Alice (404) dev + held-out cohorts.
+  - **Slice C — Procedural planar slicing & breakable assembly graph (§7.4–7.5 / §8C):** `Assets/DreamMachine/Core/World/ProceduralMaterialEngine.cs` + `ProceduralMaterialEngineTests.cs`. Exact tetrahedral signed volume/mass/CoM (`ManifoldMesh`), arbitrary-plane clipping & capping with repeated cuts and conservation diagnostics (`PlanarMeshSlicer`), and breakable `Fixed`/`Hinge` joints with slice-safe anchor transfer/breakage (`AssemblyConstraintGraph`) and binary persistence.
+  - **Verification gate (`scripts/verify_slice.ps1`):** One-command gate enforcing asset metadata/GUID uniqueness, JSON manifest validity, Release `.NET` tests, and synchronous Unity 6000.3.19f1 batchmode EditMode tests.
+- **Verified checks & measured performance:**
+  - `scripts/verify_slice.ps1 -RunUnity`: Meta gate passed (`0` duplicates, `0` missing, `0` orphans), JSON schemas valid, Release `.NET` **207/207 passed** (0 failed, 0 skipped, 6 s), Unity 6000.3.19f1 batchmode EditMode **208/208 passed** (0 failed, 0 skipped, exit `0`).
+  - Release kernel benchmark (4 agents, Laptop 16×16, 2000 ticks): `7,725.4` ticks/s (`386.27x` real-time) base; `8,426.9` ticks/s (`421.35x` real-time) `--living` with `160` experience records, `391,992` B allocated, `30,061` B checkpoint. Note: throughput is below the pre-skeleton H14 baseline (~43.5–46.6k ticks/s) due to per-tick `HouseholdSkeleton.Step` motor/overlap/occlusion work merged in `integration/skeletons` + `look-and-locomotion`; keep optimization on the next profiling pass without skipping ticks.
+- **Open work (next vertical slices, in order):**
+  1. **H15 Slice A & Unity runtime bridge:** Wire `SeatAffordanceBenchmark` and `PlanarMeshSlicer`/`AssemblyConstraintGraph` into Unity Play Mode / PhysX (`MeshFilter` + `MeshCollider` + `ConfigurableJoint` breakage) and generate closed manifold props via headless Blender (`tools/blender`).
+  2. **Kernel throughput recovery:** Profile and reduce per-tick `HouseholdSkeleton.Step` overhead (`BodyClearance.CountOverlaps` / 16× `Occlusion.Transmission`) while keeping every tick exact.
+  3. **H17–H20, Genesis (`G0–G9`), Wetware (`W0–W9`):** Proceed slice-by-slice behind `scripts/verify_slice.ps1 -RunUnity` (articulated physical sitting & locomotion, dual-channel vision/audio/voice, persistent world, and optional `brian2-sim` / `tools/blender` sidecars).
 
 ## Phase H14 active gaze and hearing
 

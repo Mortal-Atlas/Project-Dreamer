@@ -19,8 +19,10 @@ namespace DreamMachine.Tests
             PoseFamily(world.Skeleton.Motors);
             AssertDistinct(world.Skeleton.Motors);
             byte[] saved = world.CaptureCheckpoint();
-            Assert.AreEqual(8, VersionOf(saved));
-            Assert.Less(1 + HouseholdSkeleton.Seats * ProceduralMotor.SkeletonRecordBytes, 1024);
+            Assert.AreEqual(9, VersionOf(saved));
+            int skeletonBytes = 1 + HouseholdSkeleton.Seats * ProceduralMotor.SkeletonRecordBytes;
+            int walkerBytes = 1 + HouseholdSkeleton.Seats * FamilyWalker.CheckpointRecordBytes;
+            Assert.Less(skeletonBytes + walkerBytes, 1024);
 
             WorldSimulation loaded = WorldSimulation.RestoreCheckpoint(saved);
             AssertSame(world.Skeleton.Motors, loaded.Skeleton.Motors);
@@ -34,15 +36,18 @@ namespace DreamMachine.Tests
             PoseFamily(world.Skeleton.Motors);
             byte[] saved = world.CaptureCheckpoint();
             int skeletonBytes = 1 + HouseholdSkeleton.Seats * ProceduralMotor.SkeletonRecordBytes;
-            WorldSimulation loaded = WorldSimulation.RestoreCheckpoint(WithoutSkeleton(saved, skeletonBytes));
+            int walkerBytes = 1 + HouseholdSkeleton.Seats * FamilyWalker.CheckpointRecordBytes;
+            WorldSimulation loaded = WorldSimulation.RestoreCheckpoint(WithoutSuffix(saved, skeletonBytes + walkerBytes, 7));
             AssertSame(Household().Skeleton.Motors, loaded.Skeleton.Motors);
             Assert.AreEqual(0f, loaded.Skeleton.Motors[FamilySeats.Son].Rig.DevelopmentDays, Tolerance);
             Assert.AreEqual(HumanoidAnatomy.AdultAgeDays, loaded.Skeleton.Motors[FamilySeats.Mother].Rig.DevelopmentDays, Tolerance);
             Assert.AreEqual(MotorStage.Lie, loaded.Skeleton.Motors[FamilySeats.Son].Stage);
             Assert.AreEqual(0f, loaded.Skeleton.Motors[FamilySeats.Son].Angle[(int)ProceduralBone.Spine], Tolerance);
             Assert.Greater(world.Skeleton.Motors[FamilySeats.Son].Rig.DevelopmentDays, 0f);
+            WorldSimulation loadedV8 = WorldSimulation.RestoreCheckpoint(WithoutSuffix(saved, walkerBytes, 8));
+            AssertSame(world.Skeleton.Motors, loadedV8.Skeleton.Motors);
             Assert.Throws<InvalidDataException>(() =>
-                WorldSimulation.RestoreCheckpoint(WithoutSkeleton(saved, skeletonBytes - 1)));
+                WorldSimulation.RestoreCheckpoint(WithoutSuffix(saved, skeletonBytes + walkerBytes - 1, 7)));
         }
 
         static WorldSimulation Household()
@@ -144,7 +149,7 @@ namespace DreamMachine.Tests
             return reader.ReadInt32();
         }
 
-        static byte[] WithoutSkeleton(byte[] checkpoint, int suffix)
+        static byte[] WithoutSuffix(byte[] checkpoint, int suffix, int targetVersion)
         {
             using var reader = new BinaryReader(new MemoryStream(checkpoint, writable: false));
             string magic = reader.ReadString();
@@ -160,7 +165,7 @@ namespace DreamMachine.Tests
             using var envelope = new MemoryStream();
             using var writer = new BinaryWriter(envelope);
             writer.Write(magic);
-            writer.Write(7);
+            writer.Write(targetVersion);
             writer.Write(trimmed);
             writer.Write(hash);
             writer.Write(oldPayload);
