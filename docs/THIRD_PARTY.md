@@ -125,3 +125,15 @@ Columns: License | Proof | AI training OK? | In repo?
 | Steamboat Willie (1928 short only) | US public domain since Jan 2024; "Mickey" still a Disney trademark | | Style only, not physics | Never use Mickey's name or likeness |
 | Jacob's own GoPro walk footage | Owned by Jacob | | Yes | Pose files only |
 | NOT ALLOWED: YouTube parkour/fail clips (owner copyright + YouTube terms bar downloading) | | | No | |
+
+## Location sets copied into this branch
+
+These files are the only new art bytes. Each Kenney model is one GLB from that pack's zip, and that zip's `License.txt` was opened (CC0). The playground file is the pack's starter GLB. Its page states CC0 1.0; the geometry is AI-generated. Props are drawn with the shared toon material, so the original textures are not shown. Nothing here is 4K. The Quaternius bus was not copied. Balloons, banners, party hats, alley trash bags, and a mall atrium are empty slots, not models.
+
+| File | Pack | License | Proof |
+|---|---|---|---|
+| `Assets/StreamingAssets/Sets/street/road-straight.glb`, `road-intersection.glb`, `light-curved.glb` | Kenney City Kit Roads 2.2 | CC0 | https://kenney.nl/assets/city-kit-roads and the zip `License.txt` |
+| `Assets/StreamingAssets/Sets/street/building-a.glb`, `building-b.glb` | Kenney City Kit Commercial 2.1 | CC0 | https://kenney.nl/assets/city-kit-commercial and the zip `License.txt` |
+| `Assets/StreamingAssets/Sets/street/sedan.glb` | Kenney Car Kit 3.1 | CC0 | https://kenney.nl/assets/car-kit and the zip `License.txt` |
+| `Assets/StreamingAssets/Sets/store/shelf-boxes.glb`, `cash-register.glb`, `freezer.glb`, `shopping-cart.glb` | Kenney Mini Shop 2.1 | CC0 | https://kenney.nl/assets/mini-shop and the zip `License.txt` |
+| `Assets/StreamingAssets/Sets/playground/playground.glb` | 3DAssets.dev City Park and Playground | CC0 1.0, AI-generated | https://3dassets.dev/packs/city-park-and-playground |

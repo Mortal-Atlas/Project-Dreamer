@@ -36,6 +36,8 @@ namespace DreamMachine.Sim
         public bool TrainingLoaded;
         public int HolidaySongId;
         public LocationId Place = LocationId.Home;
+        public readonly FamilyTravel Travel = new FamilyTravel();
+        public readonly LocationLoader Places = new LocationLoader();
 
         readonly CpuIdColorTable _colors;
         readonly float[] _felt = new float[5];
@@ -82,6 +84,7 @@ namespace DreamMachine.Sim
             }
             _colors = new CpuIdColorTable(rows);
             Colors.Read(_colors);
+            Places.LoadedScene = "home";
             Dialogue = new MentorDialogue(new ScriptedOllama { NeverReady = true });
             Mentor = new MentorPost { Seat = FamilySeats.Mother, BornAdult = true, CareUntilMilestone = 1 };
             VoiceRenderGate.MarkNearest(ListenerDistance, Seats, RenderMark, VoiceRenderGate.DefaultNearest);
@@ -146,6 +149,11 @@ namespace DreamMachine.Sim
                     Ears[i].Push(world.TickCount, _phoneme[s], _level[s] * transmission);
                 }
             }
+            int younger = (int)Motors[FamilySeats.Son].Stage;
+            int daughterStage = (int)Motors[FamilySeats.Daughter].Stage;
+            if (daughterStage < younger) younger = daughterStage;
+            Travel.Advance(world.SimSeconds, younger, Places);
+            Place = Travel.AsLocation();
             VoiceRenderGate.MarkNearest(ListenerDistance, Seats, RenderMark, VoiceRenderGate.DefaultNearest);
             if (!_asked)
             {
