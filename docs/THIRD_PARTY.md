@@ -104,7 +104,7 @@ Columns: License | Proof | AI training OK? | In repo?
 | Quaternius Ultimate House Interior Pack, 123 models | home interiors | CC0 per Quaternius (verify License.txt in download) | https://quaternius.com/packs/ultimatehomeinterior.html | Yes |
 | Quaternius Ultimate Furniture Pack, 20 models | school desks/chairs, home | CC0 | https://poly.pizza/bundle/Furniture-Pack-pgvx8Zkq8v | Yes |
 | tevy Baby Stroller (use LOD2, 4,976 tris, 151 KB; wheels and canopy movable) | stroller walks | CC0 | https://tevy.dev/models/baby-stroller | Yes |
-| Poly Haven / ambientCG textures, HDRIs (1K–2K only) | ground, roads, walls, skies | CC0 | https://polyhaven.com, https://ambientcg.com | Yes |
+| Poly Haven / ambientCG textures, HDRIs (1Kâ€“2K only) | ground, roads, walls, skies | CC0 | https://polyhaven.com, https://ambientcg.com | Yes |
 | STILL TO SOURCE | store shelves, mall, party props, Halloween, birthday | | | |
 
 ## Animations
@@ -120,7 +120,7 @@ Columns: License | Proof | AI training OK? | In repo?
 ## Video for pose learning (converted offline to joint data with MediaPipe; raw video never in repo)
 | Dataset | License | Proof | AI training | In repo |
 |---|---|---|---|---|
-| Walking Tours (10 first-person 4K city walks, 1–3 h each) | CC BY | https://shashankvkt.github.io/dora | Yes, with credit | Pose files only |
+| Walking Tours (10 first-person 4K city walks, 1â€“3 h each) | CC BY | https://shashankvkt.github.io/dora | Yes, with credit | Pose files only |
 | Eidon tracker-pov (1,274 h first-person household work + arm IMU) | CC BY 4.0 | https://huggingface.co/eidon-ai | Yes, with credit | Pose files only |
 | Steamboat Willie (1928 short only) | US public domain since Jan 2024; "Mickey" still a Disney trademark | | Style only, not physics | Never use Mickey's name or likeness |
 | Jacob's own GoPro walk footage | Owned by Jacob | | Yes | Pose files only |
@@ -137,3 +137,15 @@ These files are the only new art bytes. Each Kenney model is one GLB from that p
 | `Assets/StreamingAssets/Sets/street/sedan.glb` | Kenney Car Kit 3.1 | CC0 | https://kenney.nl/assets/car-kit and the zip `License.txt` |
 | `Assets/StreamingAssets/Sets/store/shelf-boxes.glb`, `cash-register.glb`, `freezer.glb`, `shopping-cart.glb` | Kenney Mini Shop 2.1 | CC0 | https://kenney.nl/assets/mini-shop and the zip `License.txt` |
 | `Assets/StreamingAssets/Sets/playground/playground.glb` | 3DAssets.dev City Park and Playground | CC0 1.0, AI-generated | https://3dassets.dev/packs/city-park-and-playground |
+
+## Voice and ambience
+
+| Source | Role here | License | Status |
+| --- | --- | --- | --- |
+| Pink Trombone, Neil Thapen, 2017. [IMAGINARY mirror README](https://github.com/IMAGINARY/pink-trombone/blob/dd2e9447e1e101139aa37a949dd1e6f2ba0842b6/README.md) | Glottis and 44-section tract ported to `Assets/DreamMachine/Core/Audio/PinkTrombone.cs`. The MIT notice is in that file. UI, simplex noise, and the JavaScript source are not vendored. | README "License" section is the MIT text. Copyright 2017 Neil Thapen. | README text was already confirmed. This commit ports the model. The original JavaScript file was read for the port and is not copied into the repo. |
+| Freesound 641306, House Room Tone, aleclubin | Manifest id `amb.home.room_tone`. Not downloaded. Indoor beds use procedural noise until a clip is cached. | Sound page links `creativecommons.org/publicdomain/zero/1.0/`. | Page license line checked. Bytes and checksum not verified. |
+| Freesound 776132, distant traffic hum, soundandmelodies | Manifest id `amb.town.traffic`. Not downloaded. | Same CC0 page link. | Page license line checked. Bytes and checksum not verified. |
+| Freesound 481964, quiet neighborhood ambience, ahriik | Manifest id `amb.outdoor.wind`. Not downloaded. | Same CC0 page link. | Page license line checked. Bytes and checksum not verified. |
+| [Kenney Impact Sounds](https://kenney.nl/assets/impact-sounds) | Manifest id `amb.kenney.impacts`. Not downloaded. One-shot stand-in only. | Page says CC0. | Page checked. Bytes and checksum not verified. |
+
+Holiday song 31 is the traditional tune Auld Lang Syne, public domain, stored as our own note list. No recording is in the repo. Other holiday song ids are still silent.

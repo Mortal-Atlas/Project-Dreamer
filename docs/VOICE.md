@@ -12,13 +12,13 @@ Parameter-only babble, a shared utterance event, and a motif counter. No samples
 - `MouthState` is the shared mouth. It holds a 44-slot tube, tongue position and diameter, lip opening, jaw, and velum, plus contact pressure for the lips, tongue tip, tongue body, teeth ridge, hard palate, soft palate, and jaw. `Refresh` writes segment openness from those controls and sets each patch from the most closed segment in its range. No mesh. `Create` allocates the tube once. `CopyProprioception` writes the five felt controls into a caller buffer.
 - Mouth patch ids are 32 through 39 (upper lip, lower lip, tongue tip, tongue body, teeth ridge, hard palate, soft palate, jaw). Both lip ids read the same lip pressure. Body-segment skin ids are 0 through 19. At merge, `feature/senses` should import `MouthState.cs` and route ids 32..39. Do not add a second mouth struct.
 - Mouth pain uses cap 1, onset above pressure 0.4, and decay 0.5 per simulated second inside `Tick`. A tick cannot raise pain past the cap and has no training-rate argument. `BabbleLearner.CommandFromFelt` moves the child's command from the felt controls toward the heard class. `ApplyCommand` is the only writer of the mouth pose. Jaw follows the commanded lip opening until jaw has its own control.
-- `MouthState.BlendVowels` returns A, I, U, E, O weights for a later VRoid face. `VoiceRenderGate.MarkNearest` keeps sample playback to the nearest 8 speakers. `HumanVoiceStub.NearestCap` defaults to that 8. Farther speakers stay events. The stub still writes no samples.
+- `MouthState.BlendVowels` returns A, I, U, E, O weights for a later VRoid face. `VoiceRenderGate.MarkNearest` keeps sample playback to the nearest 8 speakers. `HumanVoiceStub.NearestCap` defaults to that 8. Farther speakers stay events. The stub now fills `OnAudioFilterRead` from the Pink Trombone tract. Piper playback is still empty.
 
 ## Stubbed
 
 | Piece | Status |
 | --- | --- |
-| `IHumanVoiceRender` | Unity `HumanVoiceStub.Render` is empty. No `AudioSource` and no samples. |
+| `IHumanVoiceRender` | `HumanVoiceStub` publishes a mouth snapshot and renders it on an `AudioSource`. The kernel still does not synthesize during a tick. |
 | `IPiperPlayback` | `HumanVoiceStub.Speak` is empty. No Piper process, voice file, or network call. |
 | Babble | Heard class, pitch, and felt mouth controls. No spectrum match and no saved vocal habit. |
 | Motif | Id, pitches, gaps, and a spread count. No melody learning and no household director. |
@@ -38,7 +38,7 @@ Piper is not linked. The older engine at [rhasspy/piper `73c04d81`](https://gith
 3. Tract length does not retune the class. Body size is not read from `HumanoidAnatomy`.
 4. Babble has no memory. Twelve nudges were enough for the vowel smoke check. Other classes are not covered.
 5. `MotifSpread` holds eight motifs and eight agents each. A full table refuses new ids and returns 0 or the current count.
-6. `HumanVoiceStub` is not in the scene and was not opened in the editor. Its nearest-8 gate is a mark on a caller buffer, not a distance search through the house.
+6. `HumanVoiceStub` is created at play by `DreamAudioRig`, not saved in the scene. Its nearest-8 gate was not opened in the editor.
 7. `SkinPainMap` does not yet accept mouth ids. Mouth pain already caps and decays on `MouthState` so the welfare rule holds before that wire.
 8. Upper and lower lips share one aperture. The 44 tube ranges are a scaffold, not a measured vocal tract.
 
