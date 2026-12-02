@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -78,35 +80,82 @@ namespace DreamMachine.Social
         }
     }
 
-    /// <summary>One background request to a local Ollama server. The caller does not wait.</summary>
-    public sealed class OllamaHttpClient : IOllamaClient, IDisposable
+    public interface IHttpPost
     {
+        void Post(string url, string body, Action<string> done);
+    }
+
+    /// <summary>Posts on a background thread. The sim tick never waits on it.</summary>
+    public sealed class BackgroundHttpPost : IHttpPost, IDisposable
+    {
+        readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+
+        public void Post(string url, string body, Action<string> done)
+        {
+            Task.Run(() =>
+            {
+                string json = "";
+                try
+                {
+                    var content = new StringContent(body, Encoding.UTF8, "application/json");
+                    var response = _http.PostAsync(url, content).GetAwaiter().GetResult();
+                    json = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                }
+                catch
+                {
+                    json = "";
+                }
+                if (done != null) done(json);
+            });
+        }
+
+        public void Dispose() => _http.Dispose();
+    }
+
+    /// <summary>Test double. Returns <see cref="Json"/> on the calling thread.</summary>
+    public sealed class ImmediateHttpPost : IHttpPost
+    {
+        public string Json = "";
+        public void Post(string url, string body, Action<string> done)
+        {
+            if (done != null) done(Json ?? "");
+        }
+    }
+
+    /// <summary>One request to local Ollama /api/chat. The caller does not wait.</summary>
+    public sealed class OllamaHttpClient : IOllamaClient
+    {
+        public static IHttpPost SharedPost;
         public string Endpoint = MentorDialogue.DefaultEndpoint;
-        readonly System.Net.Http.HttpClient _http = new System.Net.Http.HttpClient();
+        public float LastMilliseconds;
+        readonly IHttpPost _post;
+        readonly Stopwatch _watch = new Stopwatch();
         int _id = -1;
         string _text = "";
-        bool _ready;
+        volatile bool _ready;
+
+        public OllamaHttpClient() : this(SharedPost ?? new BackgroundHttpPost()) { }
+
+        public OllamaHttpClient(IHttpPost post)
+        {
+            _post = post ?? new BackgroundHttpPost();
+        }
 
         public void BeginChat(int requestId, string model, string prompt)
         {
             _id = requestId;
             _ready = false;
             _text = "";
-            string url = Endpoint.TrimEnd('/') + "/api/generate";
-            string body = "{\"model\":\"" + Escape(model) + "\",\"prompt\":\"" + Escape(prompt) + "\",\"stream\":false}";
-            Task.Run(() =>
+            _watch.Restart();
+            string url = (Endpoint ?? MentorDialogue.DefaultEndpoint).TrimEnd('/') + "/api/chat";
+            string body = "{\"model\":\"" + Escape(model) + "\",\"messages\":[{\"role\":\"user\",\"content\":\""
+                + Escape(prompt) + "\"}],\"stream\":false}";
+            int id = requestId;
+            _post.Post(url, body, json =>
             {
-                try
-                {
-                    var content = new System.Net.Http.StringContent(body, Encoding.UTF8, "application/json");
-                    var response = _http.PostAsync(url, content).GetAwaiter().GetResult();
-                    string json = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                    _text = ReadResponse(json);
-                }
-                catch
-                {
-                    _text = "";
-                }
+                if (_id != id) return;
+                _text = ReadResponse(json);
+                LastMilliseconds = (float)_watch.Elapsed.TotalMilliseconds;
                 _ready = true;
             });
         }
@@ -119,8 +168,6 @@ namespace DreamMachine.Social
             return true;
         }
 
-        public void Dispose() => _http.Dispose();
-
         static string Escape(string value)
         {
             if (value == null) return "";
@@ -130,7 +177,13 @@ namespace DreamMachine.Social
         static string ReadResponse(string json)
         {
             if (json == null) return "";
-            const string key = "\"response\":\"";
+            string fromChat = Slice(json, "\"content\":\"");
+            if (fromChat.Length > 0) return fromChat;
+            return Slice(json, "\"response\":\"");
+        }
+
+        static string Slice(string json, string key)
+        {
             int at = json.IndexOf(key, StringComparison.Ordinal);
             if (at < 0) return "";
             at += key.Length;
@@ -285,6 +338,7 @@ namespace DreamMachine.Social
             if (Client.TryTake(_pendingId, out string text))
             {
                 _waiting = false;
+                if (Client is OllamaHttpClient http) LastFrameMilliseconds = http.LastMilliseconds;
                 if (FidelityGate.Passes(text) && !Uncertain(text)) return text;
                 return _comfort ? ScriptedLine : UnsureLine;
             }
