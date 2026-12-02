@@ -36,7 +36,7 @@ namespace DreamMachine.Sim
     {
         // Version 1 stores the embedded kernel at a completed tick boundary.
         const int CheckpointVersion = 1;
-        const int HouseholdCheckpointVersion = 7;
+        const int HouseholdCheckpointVersion = 8;
         const int MaxCheckpointBytes = 64 * 1024 * 1024;
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
@@ -123,6 +123,7 @@ namespace DreamMachine.Sim
                 writer.Write(PhysicalPractice != null);
                 PhysicalPractice?.Write(writer);
                 Home.WriteBallTransfer(writer);
+                WriteSkeleton(writer);
             }
             byte[] bytes = payload.ToArray();
             using var envelope = new MemoryStream();
@@ -163,6 +164,7 @@ namespace DreamMachine.Sim
                     if (version >= 6 && payload.ReadBoolean())
                         world.PhysicalPractice = HouseholdGripSession.Read(payload, world.Find(HouseholdGripSession.Arthur), world.TickCount);
                     if (version >= 7) world.Home.ReadBallTransfer(payload);
+                    if (version >= 8) world.ReadSkeleton(payload);
                 }
                 if (payload.BaseStream.Position != payload.BaseStream.Length)
                     throw new InvalidDataException("Unexpected trailing checkpoint data.");
@@ -242,6 +244,30 @@ namespace DreamMachine.Sim
                 world._interventions.Add(new ResearchIntervention(reader.ReadInt32(), reader.ReadString(),
                     reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString()));
             return world;
+        }
+
+        void WriteSkeleton(BinaryWriter writer)
+        {
+            if (Skeleton == null || Skeleton.Motors == null || Skeleton.Motors.Length != HouseholdSkeleton.Seats)
+                throw new InvalidDataException("Skeleton seat count does not match.");
+            writer.Write((byte)Skeleton.Motors.Length);
+            for (int i = 0; i < Skeleton.Motors.Length; i++)
+            {
+                if (Skeleton.Motors[i] == null) throw new InvalidDataException("Skeleton motor is missing.");
+                Skeleton.Motors[i].WriteSkeleton(writer);
+            }
+        }
+
+        void ReadSkeleton(BinaryReader reader)
+        {
+            int count = reader.ReadByte();
+            if (Skeleton == null || count != HouseholdSkeleton.Seats || count != Skeleton.Motors.Length)
+                throw new InvalidDataException("Skeleton seat count does not match.");
+            for (int i = 0; i < count; i++)
+            {
+                if (Skeleton.Motors[i] == null) throw new InvalidDataException("Skeleton motor is missing.");
+                Skeleton.Motors[i].ReadSkeleton(reader);
+            }
         }
 
         public static WorldSimulation LoadCheckpoint(string path)

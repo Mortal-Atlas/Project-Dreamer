@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 
 namespace DreamMachine.Body
 {
@@ -42,6 +43,10 @@ namespace DreamMachine.Body
     public sealed class ProceduralMotor : ILimbSense
     {
         public const float CrawlPad = 0.02f;
+
+        /// <summary>Age, four stage skills, then joint angles and targets. Lengths and capsule radii are rebuilt from age.</summary>
+        public const int SkeletonRecordFloats = 1 + 4 + ProceduralRig.BoneCount * 2;
+        public const int SkeletonRecordBytes = SkeletonRecordFloats * 4;
 
         /// <summary>JointNames order mapped onto bones. Neck, hands, and feet have no channel yet.</summary>
         public static readonly int[] ChannelBone =
@@ -313,6 +318,40 @@ namespace DreamMachine.Body
         {
             if (value < 0f) return 0f;
             if (value > 1f) return 1f;
+            return value;
+        }
+
+        internal void WriteSkeleton(BinaryWriter writer)
+        {
+            writer.Write(Rig.DevelopmentDays);
+            writer.Write(Skills.Roll);
+            writer.Write(Skills.Crawl);
+            writer.Write(Skills.Stand);
+            writer.Write(Skills.Walk);
+            for (int i = 0; i < ProceduralRig.BoneCount; i++) writer.Write(Angle[i]);
+            for (int i = 0; i < ProceduralRig.BoneCount; i++) writer.Write(Target[i]);
+        }
+
+        internal void ReadSkeleton(BinaryReader reader)
+        {
+            Rig.RestoreDevelopment(ReadFinite(reader, 0f, HumanoidAnatomy.AdultAgeDays, "age"));
+            Skills.Roll = ReadFinite(reader, 0f, 1f, "roll");
+            Skills.Crawl = ReadFinite(reader, 0f, 1f, "crawl");
+            Skills.Stand = ReadFinite(reader, 0f, 1f, "stand");
+            Skills.Walk = ReadFinite(reader, 0f, 1f, "walk");
+            int n = ProceduralRig.BoneCount;
+            for (int i = 0; i < n; i++) Angle[i] = ReadFinite(reader, -16f, 16f, "angle");
+            for (int i = 0; i < n; i++) Target[i] = ReadFinite(reader, -16f, 16f, "target");
+            for (int i = 0; i < n; i++) _safe[i] = Angle[i];
+            Refresh();
+            Remeasure();
+        }
+
+        static float ReadFinite(BinaryReader reader, float min, float max, string label)
+        {
+            float value = reader.ReadSingle();
+            if (float.IsNaN(value) || float.IsInfinity(value) || value < min || value > max)
+                throw new InvalidDataException("Invalid skeleton " + label + ".");
             return value;
         }
     }
