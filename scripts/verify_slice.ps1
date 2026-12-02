@@ -1,9 +1,10 @@
 param(
     [switch]$RunUnity,
+    [switch]$RunPlayMode,
     [string]$UnityPath = "C:\Program Files\Unity\Hub\Editor\6000.3.19f1\Editor\Unity.exe"
 )
 $ErrorActionPreference = "Stop"
-$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Push-Location $RepoRoot
 try {
     Write-Host "=== 1. Meta pairing and duplicate GUID check ==="
@@ -55,25 +56,44 @@ try {
     dotnet test dotnet/DreamMachine.Core.Tests -c Release --nologo --verbosity minimal
     if ($LASTEXITCODE -ne 0) { throw "dotnet test failed with exit code $LASTEXITCODE" }
 
-    if ($RunUnity) {
-        Write-Host "=== 4. Unity batchmode EditMode tests ==="
+    function Invoke-UnityTests([string]$Platform, [string]$ResultsName, [string]$LogName) {
         if (-not (Test-Path -LiteralPath $UnityPath)) { throw "Unity Editor not found at $UnityPath" }
         $logsDir = Join-Path $RepoRoot "Logs"
         New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
-        $resultsXml = Join-Path $logsDir "editmode-results.xml"
-        $logFile = Join-Path $logsDir "editmode-unity.log"
+        $resultsXml = Join-Path $logsDir $ResultsName
+        $logFile = Join-Path $logsDir $LogName
         if (Test-Path -LiteralPath $resultsXml) { Remove-Item -LiteralPath $resultsXml -Force }
-        & $UnityPath -batchmode -nographics -projectPath $RepoRoot -runTests -testPlatform EditMode -testResults $resultsXml -logFile $logFile
-        $unityExit = $LASTEXITCODE
-        if ($unityExit -ne 0 -or -not (Test-Path -LiteralPath $resultsXml)) {
-            throw "Unity EditMode tests failed (exit $unityExit, resultsExists=$(Test-Path -LiteralPath $resultsXml)). See $logFile"
+        $argList = @(
+            "-batchmode",
+            "-nographics",
+            "-projectPath", "`"$RepoRoot`"",
+            "-runTests",
+            "-testPlatform", $Platform,
+            "-testResults", "`"$resultsXml`"",
+            "-logFile", "`"$logFile`""
+        ) -join " "
+        $proc = Start-Process -FilePath $UnityPath -ArgumentList $argList -WindowStyle Hidden -PassThru
+        $proc.WaitForExit()
+        $unityExit = $proc.ExitCode
+        if (-not (Test-Path -LiteralPath $resultsXml)) {
+            throw "Unity $Platform tests failed to produce XML (exit $unityExit). See $logFile"
         }
         [xml]$xml = Get-Content -LiteralPath $resultsXml
         $run = $xml.'test-run'
-        Write-Host ("Unity EditMode: total={0} passed={1} failed={2} skipped={3} result={4}" -f $run.total, $run.passed, $run.failed, $run.skipped, $run.result)
-        if ([int]$run.failed -gt 0 -or [int]$run.total -eq 0) {
-            throw "Unity EditMode reported failures or zero tests. See $resultsXml"
+        Write-Host ("Unity {0}: total={1} passed={2} failed={3} skipped={4} result={5} exit={6}" -f $Platform, $run.total, $run.passed, $run.failed, $run.skipped, $run.result, $unityExit)
+        if ($unityExit -ne 0 -or [int]$run.failed -gt 0 -or [int]$run.total -eq 0) {
+            throw "Unity $Platform reported failures or non-zero exit (exit=$unityExit, failed=$($run.failed), total=$($run.total)). See $resultsXml and $logFile"
         }
+    }
+
+    if ($RunUnity) {
+        Write-Host "=== 4. Unity batchmode EditMode tests ==="
+        Invoke-UnityTests -Platform "EditMode" -ResultsName "editmode-results.xml" -LogName "editmode-unity.log"
+    }
+
+    if ($RunPlayMode) {
+        Write-Host "=== 5. Unity batchmode PlayMode tests ==="
+        Invoke-UnityTests -Platform "PlayMode" -ResultsName "playmode-results.xml" -LogName "playmode-unity.log"
     }
 }
 finally {

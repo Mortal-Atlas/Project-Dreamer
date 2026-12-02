@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using DreamMachine.Experiment;
 using DreamMachine.Libraries;
 using DreamMachine.Sim;
+using DreamMachine.UnityBridge;
 using DreamMachine.Util;
 using UnityEditor;
 using UnityEngine;
@@ -15,8 +16,11 @@ namespace DreamMachine.EditorTools
     public sealed class LibraryObservatoryWindow : EditorWindow
     {
         static readonly string[] Shelves = { "I  Knowledge", "II  Possibility Space", "III  Lived Memory", "Archive" };
+        static readonly string[] LiveChildren = { "Arthur (son)", "Alice (daughter)" };
         readonly Stack<int> _previous = new Stack<int>();
         int _shelf, _volumePage, _after;
+        int _liveChild;
+        bool _inspectLive = true;
         int _seed = 12, _tick = LatchRoomSimulation.EndTick, _budgetMiB = 64;
         bool _curiosity = true, _replay = true;
         string _query = "", _status = "", _body;
@@ -45,8 +49,29 @@ namespace DreamMachine.EditorTools
             Path.Combine(Application.persistentDataPath, "library-observatory-v1"),
             Math.Max(1, _budgetMiB) * 1024L * 1024L);
 
+        void OnInspectorUpdate()
+        {
+            if (Application.isPlaying && _inspectLive) Repaint();
+        }
+
         void OnGUI()
         {
+            bool liveAvailable = Application.isPlaying && DreamMachineApp.Active != null && DreamMachineApp.Active.Simulation != null;
+            if (liveAvailable)
+            {
+                using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+                {
+                    _inspectLive = GUILayout.Toggle(_inspectLive, "Live Household (Play Mode)", "Button");
+                    if (_inspectLive)
+                        _liveChild = GUILayout.Toolbar(_liveChild, LiveChildren);
+                }
+            }
+            if (liveAvailable && _inspectLive)
+            {
+                _shelf = GUILayout.Toolbar(_shelf, Shelves);
+                DrawLiveHousehold(DreamMachineApp.Active.Simulation);
+                return;
+            }
             using (new EditorGUI.DisabledScope(_work != null))
             {
                 DrawVolumes();
@@ -64,6 +89,86 @@ namespace DreamMachine.EditorTools
             }
             if (_work != null) EditorGUILayout.LabelField("Working…");
             if (!string.IsNullOrEmpty(_status)) EditorGUILayout.HelpBox(_status, MessageType.Info);
+        }
+
+        void DrawLiveHousehold(WorldSimulation sim)
+        {
+            string id = _liveChild == 0 ? "son" : "daughter";
+            int seat = _liveChild == 0 ? DreamMachine.Body.FamilySeats.Son : DreamMachine.Body.FamilySeats.Daughter;
+            SimChild child = sim.Find(id);
+            if (child == null)
+            {
+                EditorGUILayout.HelpBox("Selected learner is not active in the current simulation.", MessageType.Info);
+                return;
+            }
+            EditorGUILayout.LabelField(
+                $"Day {sim.DayIndex + 1} · Tick {sim.TickCount} · {(sim.IsNight ? "Night (consolidation)" : "Awake")} · Age {child.Body.AgeDays:F2} d",
+                EditorStyles.boldLabel);
+            if (sim.Skeleton != null && seat < sim.Skeleton.Walkers.Length)
+            {
+                var w = sim.Skeleton.Walkers[seat];
+                EditorGUILayout.LabelField(
+                    $"Physical stage: {w.Stage} · attempts {w.PhysicalAttempts} · successes {w.PhysicalSuccesses} · err {w.InitialAttemptError:F2} -> {w.LastAttemptError:F2} rad · consolidated days {w.ConsolidatedDays}");
+            }
+            var beliefs = child.State.Library.All();
+            _scroll = EditorGUILayout.BeginScrollView(_scroll);
+            if (_shelf == 0) // Library I: Priors, anatomy & affordance knowledge
+            {
+                EditorGUILayout.LabelField("Library I — Developmental Priors & Known Affordances", EditorStyles.boldLabel);
+                var dims = child.State.Anatomy.AtAge(WorldSimulation.AnatomyAge(child.Body.AgeDays));
+                EditorGUILayout.LabelField("Standing height", $"{dims.Height:F3} m");
+                EditorGUILayout.LabelField("Head / height share", $"{(dims.Height > 0.01f ? dims.Head / dims.Height : 0f):P1}");
+                EditorGUILayout.LabelField("Heart rate / Energy / Hunger", $"{child.Body.HeartRate:F0} bpm · {child.Body.Energy:P0} · {child.Body.Hunger:P0}");
+                if (sim.Home != null)
+                {
+                    var p = sim.Home.ReadPerson(seat);
+                    EditorGUILayout.LabelField("Current activity & reason", $"{p.Activity} ({p.Phase}) · {p.Reason}");
+                    EditorGUILayout.LabelField("Witnessed / Imitated / Solo", $"{p.Observed} / {p.Imitated} / {p.Successes} of {p.Attempts}");
+                }
+                if (sim.Skeleton != null)
+                {
+                    var mind = sim.Skeleton.Memory.Minds[seat];
+                    EditorGUILayout.LabelField("Habit loops & memory bytes", $"{mind.Habits.Count} habits · {mind.BytesUsed} B");
+                }
+            }
+            else if (_shelf == 1) // Library II: Hypotheses & Dreams
+            {
+                EditorGUILayout.LabelField("Library II — Hypotheses & Overnight Dream Consolidation", EditorStyles.boldLabel);
+                int shown = 0;
+                for (int i = beliefs.Count - 1; i >= 0; i--)
+                {
+                    var b = beliefs[i];
+                    if (b.Source == null || (!b.Source.Contains("library-II") && !b.Id.StartsWith("hyp:") && !b.Id.StartsWith("dream:")))
+                        continue;
+                    EditorGUILayout.LabelField($"{b.Id} ({b.Confidence:F2}) · {b.Statement}", EditorStyles.wordWrappedLabel);
+                    shown++;
+                }
+                if (shown == 0) EditorGUILayout.HelpBox("No hypotheses or dream records yet — let Day 1 run to observe physical exploration.", MessageType.Info);
+            }
+            else if (_shelf == 2) // Library III: Append-Only Lived Memory
+            {
+                EditorGUILayout.LabelField($"Library III — Append-Only Lived Memory ({child.State.Library.Count} records, {child.State.Library.AppendixCount} appendices)", EditorStyles.boldLabel);
+                int shown = 0;
+                for (int i = beliefs.Count - 1; i >= 0; i--)
+                {
+                    var b = beliefs[i];
+                    if (b.Source != null && b.Source.Contains("library-II")) continue;
+                    EditorGUILayout.LabelField($"{b.Id} [{b.Kind}] conf={b.Confidence:F2} · {b.Statement}", EditorStyles.boldLabel);
+                    int start = Math.Max(0, b.Appendices.Count - 3);
+                    for (int a = start; a < b.Appendices.Count; a++)
+                    {
+                        var app = b.Appendices[a];
+                        EditorGUILayout.LabelField($"   t={app.Timestamp} [{app.Reason}] {app.Evidence}", EditorStyles.wordWrappedMiniLabel);
+                    }
+                    shown++;
+                }
+                if (shown == 0) EditorGUILayout.HelpBox("No firsthand lived records yet (fresh Day 1 newborn).", MessageType.Info);
+            }
+            else
+            {
+                EditorGUILayout.HelpBox("Switch off 'Live Household' above to manage archived Latch Room snapshots.", MessageType.Info);
+            }
+            EditorGUILayout.EndScrollView();
         }
 
         void DrawVolumes()

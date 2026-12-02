@@ -112,12 +112,13 @@ namespace DreamMachine.UnityBridge
         }
 
         public void AddLivingEntryPoints(UnityEngine.Events.UnityAction experience, UnityEngine.Events.UnityAction research,
-            UnityEngine.Events.UnityAction practice)
+            UnityEngine.Events.UnityAction practice, UnityEngine.Events.UnityAction audio = null)
         {
-            _persistentActions.sizeDelta = new Vector2(925f, 55f);
+            _persistentActions.sizeDelta = new Vector2(audio != null ? 1060f : 925f, 55f);
             MakeButton(_persistentActions, "Life & experience", experience);
             MakeButton(_persistentActions, "Living / research", research);
             MakeButton(_persistentActions, "Physical development", practice);
+            if (audio != null) MakeButton(_persistentActions, "Audio", audio);
             for (int i = 0; i < _persistentActions.childCount; i++)
             {
                 var rect = (RectTransform)_persistentActions.GetChild(i);

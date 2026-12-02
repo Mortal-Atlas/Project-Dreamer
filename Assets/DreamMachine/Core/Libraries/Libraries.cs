@@ -387,6 +387,54 @@ namespace DreamMachine.Libraries
         internal void RecordBallPrediction(string id, string statement, string evidence, int timestamp,
             string source = "h12-preaction-prediction") => AddRecord(id, "Prediction", statement, evidence, timestamp, source);
 
+        /// <summary>Append-only experience log: creates a record once, then appends dated amendments without editing or deleting history.</summary>
+        public BeliefRecord AppendExperience(string id, string statement, string evidence, float confidence, int timestamp, string source)
+        {
+            if (confidence < 0f) confidence = 0f;
+            if (confidence > 1f) confidence = 1f;
+            if (!_beliefs.TryGetValue(id, out BeliefRecord record))
+            {
+                record = new BeliefRecord
+                {
+                    Id = id,
+                    Kind = "Experience",
+                    Statement = statement,
+                    Source = source,
+                    Confidence = confidence,
+                    SeenCount = 1f
+                };
+                record.Appendices.Add(new AppendixEntry
+                {
+                    Timestamp = timestamp,
+                    Evidence = evidence,
+                    OldStatement = "",
+                    NewStatement = statement,
+                    OldConfidence = 0f,
+                    NewConfidence = confidence,
+                    Reason = "first-experience"
+                });
+                _beliefs[id] = record;
+                return record;
+            }
+            string oldStatement = record.Statement;
+            float oldConfidence = record.Confidence;
+            record.SeenCount += 1f;
+            record.Statement = statement;
+            record.Confidence = confidence;
+            record.Source = source;
+            record.Appendices.Add(new AppendixEntry
+            {
+                Timestamp = timestamp,
+                Evidence = evidence,
+                OldStatement = oldStatement,
+                NewStatement = statement,
+                OldConfidence = oldConfidence,
+                NewConfidence = confidence,
+                Reason = oldStatement != statement ? "amend" : "practice-update"
+            });
+            return record;
+        }
+
         void AddRecord(string id, string kind, string statement, string evidence, int timestamp, string source)
         {
             var record = new BeliefRecord

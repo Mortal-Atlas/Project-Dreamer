@@ -75,6 +75,15 @@ namespace DreamMachine.UnityBridge
         TextMesh _banner;
         string _startupFailure;
         bool _archiveHouseholdBaseline;
+        bool _awaitingLifeChoice;
+        bool _startedNewLife;
+        bool _preservedPreviousSave;
+        GameObject _lifeChoiceOverlay;
+        Transform _peopleRoot;
+
+        public static DreamMachineApp Active { get; private set; }
+        public WorldSimulation Simulation => _sim;
+        public bool AwaitingLifeChoice => _awaitingLifeChoice;
 
         int _focus;
         int _day;
@@ -121,24 +130,27 @@ namespace DreamMachine.UnityBridge
 
         void Start()
         {
+            Active = this;
             TextAsset familyFile = Resources.Load<TextAsset>("family");
             _pop = familyFile != null ? PopulationConfig.FromJson(familyFile.text) : PopulationConfig.CreateDefault();
             try
             {
-                _sim = WorldSimulation.LoadPrimaryCheckpoint(WorldPath())
-                    ?? WorldSimulation.Create(_pop, _preset, 7, spec => AgentSaveFile.Load(AgentPath(spec.Id)));
+                // Never silently load old checkpoints or agent saves on startup:
+                // initialize a clean Day 1, tick 0 world and let the user choose New Life or Continue Life.
+                _sim = CreateFreshNewLifeSimulation();
                 _pop = _sim.Population;
                 _preset = _sim.Preset;
                 _night = _sim.IsNight;
                 _day = _sim.DayIndex;
-                EnableLivingPresentation();
+                _startedNewLife = true;
+                _awaitingLifeChoice = !Application.isBatchMode;
+                _governor.Paused = _awaitingLifeChoice;
             }
             catch (System.Exception error) when (error is IOException || error is InvalidDataException ||
                 error is System.UnauthorizedAccessException)
             {
-                _startupFailure = "Simulation paused. A saved individual could not be restored.\n" + error.Message
-                    + "\nInspect the save or restore a known-good copy, then restart.\n"
-                    + Application.persistentDataPath;
+                _startupFailure = "Simulation paused. Initial household could not be created.\n" + error.Message
+                    + "\n" + Application.persistentDataPath;
                 Debug.LogError(_startupFailure, this);
                 return;
             }
@@ -180,11 +192,13 @@ namespace DreamMachine.UnityBridge
             _workspace = new TrayWorkspace("DreamMachine.Workspace.v1.");
             var clockLayout = DefaultSimulationTray();
             if (_sim.Home != null) clockLayout.Visible = false;
-            _workspace.Register(SimulationTrayId, "Simulation controls", new Vector2(480, 105), clockLayout,
+            _workspace.Register(SimulationTrayId, "Simulation controls", new Vector2(540, 118), clockLayout,
                 BuildSimulationControls, () => _timeLabel = null, RefreshSimulationControls);
+            RegisterAudioTray();
             if (_sim.Home != null) { RegisterLivingTray(); RegisterPracticeTray(); }
             _workspace.RestoreVisibility();
             if (_sim.Home != null) DrawLiving(0.1f);
+            if (_awaitingLifeChoice) BuildLifeChoiceOverlay();
         }
 
         void OnGUI()
@@ -521,7 +535,12 @@ namespace DreamMachine.UnityBridge
         void BeginNight()
         {
             _night = true;
-            if (_sim.Home != null) { _banner.text = ""; return; }
+            if (_sim.Home != null)
+            {
+                _sim.ConsolidateNightLearning();
+                _banner.text = "";
+                return;
+            }
             _banner.text = "Night. They dream what they saw, and amend what they believe.";
             for (int i = 0; i < _babies.Count; i++)
             {
@@ -749,7 +768,7 @@ namespace DreamMachine.UnityBridge
             _hud.AddSimulationEntryPoints(ToggleSimulationTray, ResetSimulationLayout);
             if (_sim.Home != null)
             {
-                _hud.AddLivingEntryPoints(() => _workspace.Toggle(LifeTray), ToggleResearchPresentation, OpenPracticeTray);
+                _hud.AddLivingEntryPoints(() => _workspace.Toggle(LifeTray), ToggleResearchPresentation, OpenPracticeTray, ToggleAudioTray);
                 _hud.ShowResearch(false);
             }
             _hud.AddActionButton(_performance ? "Detail" : "Fast", TogglePerformance);
@@ -824,6 +843,7 @@ namespace DreamMachine.UnityBridge
                     if (File.Exists(source) && !File.Exists(archive)) File.Copy(source, archive);
                     _archiveHouseholdBaseline = false;
                 }
+                PreserveExistingSaveBeforeOverwrite();
                 _sim.SaveCheckpoint(WorldPath());
                 WriteGrowth();
                 _practiceStatus = "Saved at a settled boundary.";
@@ -1278,7 +1298,9 @@ namespace DreamMachine.UnityBridge
 
         void OnDestroy()
         {
+            if (Active == this) Active = null;
             _ready = false;
+            HideLifeChoiceOverlay();
             _workspace?.Dispose();
             ClearPracticeNative();
             ReleasePreviewTextures();
@@ -1307,7 +1329,7 @@ namespace DreamMachine.UnityBridge
         static TrayWorkspace.Layout DefaultSimulationTray() => new TrayWorkspace.Layout
         {
             AnchorMin = new Vector2(0.02f, 0.74f),
-            AnchorMax = new Vector2(Screen.width >= Screen.height ? 0.56f : 0.98f, 0.89f),
+            AnchorMax = new Vector2(Screen.width >= Screen.height ? 0.62f : 0.98f, 0.90f),
             Visible = true
         };
 
@@ -1315,20 +1337,22 @@ namespace DreamMachine.UnityBridge
 
         void BuildSimulationControls(RectTransform bar)
         {
-            _timeLabel = NewLabel(bar, "Clock", 20);
+            _timeLabel = NewLabel(bar, "Clock", 18);
             var clock = _timeLabel.rectTransform;
-            clock.anchorMin = new Vector2(0.02f, 0.49f);
+            clock.anchorMin = new Vector2(0.02f, 0.50f);
             clock.anchorMax = new Vector2(0.98f, 0.98f);
             clock.offsetMin = clock.offsetMax = Vector2.zero;
-            AddTimeButton(bar, "Pause", 0f, 0.12f, () => _governor.Paused = true);
-            AddTimeButton(bar, "Resume", 0.12f, 0.24f, () => _governor.Paused = false);
-            AddTimeButton(bar, "Step", 0.24f, 0.34f, RequestLocalStep);
-            AddTimeButton(bar, "End", 0.34f, 0.44f, EndFamilyRun);
-            AddTimeButton(bar, "Slower", 0.44f, 0.56f, () => SetScale(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
-            AddTimeButton(bar, "Faster", 0.56f, 0.68f, () => SetScale(Mathf.Min(1000f, _governor.TargetScale * 10f)));
-            AddTimeButton(bar, "Save", 0.68f, 0.78f, SaveAll);
-            AddTimeButton(bar, "Restore", 0.78f, 0.88f, RestoreWorld);
-            AddTimeButton(bar, "Close", 0.88f, 1f, ToggleSimulationTray);
+            AddTimeButton(bar, "Pause", 0.00f, 0.09f, () => _governor.Paused = true);
+            AddTimeButton(bar, "Resume", 0.09f, 0.18f, () => { _awaitingLifeChoice = false; HideLifeChoiceOverlay(); _governor.Paused = false; });
+            AddTimeButton(bar, "Step", 0.18f, 0.25f, RequestLocalStep);
+            AddTimeButton(bar, "New Life", 0.25f, 0.36f, StartNewLife);
+            AddTimeButton(bar, "Continue", 0.36f, 0.47f, () => ContinueSavedLife());
+            AddTimeButton(bar, "Slower", 0.47f, 0.56f, () => SetScale(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
+            AddTimeButton(bar, "Faster", 0.56f, 0.65f, () => SetScale(Mathf.Min(1000f, _governor.TargetScale * 10f)));
+            AddTimeButton(bar, "Save", 0.65f, 0.73f, SaveAll);
+            AddTimeButton(bar, "Restore", 0.73f, 0.82f, RestoreWorld);
+            AddTimeButton(bar, "Audio", 0.82f, 0.91f, ToggleAudioTray);
+            AddTimeButton(bar, "Close", 0.91f, 1.00f, ToggleSimulationTray);
         }
 
         Text _timeLabel;
@@ -1391,6 +1415,12 @@ namespace DreamMachine.UnityBridge
             if (DreamInput.WasPressed(KeyCode.F6)) ToggleSimulationTray();
             if (DreamInput.WasPressed(KeyCode.F7)) ResetSimulationLayout();
             if (DreamInput.WasPressed(KeyCode.Space)) _governor.Paused = !_governor.Paused;
+            if (DreamInput.WasPressed(KeyCode.M))
+            {
+                DreamAudioRig rig = DreamAudioRig.Ensure();
+                rig.SetMuted(!rig.Muted);
+                RefreshAudioControls();
+            }
             if (DreamInput.WasPressed(KeyCode.Escape)) EndFamilyRun();
             if (DreamInput.WasPressed(KeyCode.Comma)) SetScale(Mathf.Max(0.1f, _governor.TargetScale * 0.1f));
             if (DreamInput.WasPressed(KeyCode.Period)) SetScale(Mathf.Min(1000f, Mathf.Max(0.1f, _governor.TargetScale) * 10f));

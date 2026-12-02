@@ -29,6 +29,7 @@ namespace DreamMachine.UnityBridge
         bool _showDreams = true;
         readonly Transform[] _sleepDreams = new Transform[4];
         readonly TextMesh[] _sleepDreamText = new TextMesh[4];
+        readonly int[] _nextPhysicalFeedbackTick = new int[4];
 
         void EnableLivingPresentation()
         {
@@ -317,12 +318,13 @@ namespace DreamMachine.UnityBridge
                 if (goingToBed) goal = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
                 var driver = actor.Body.GetComponent<EmbodimentDriver>();
                 if (driver == null) driver = actor.Body.gameObject.AddComponent<EmbodimentDriver>();
+                driver.SetPaused(_governor.Paused || _awaitingLifeChoice);
                 if (haveGait) driver.Offer(posed, goal, goingToBed);
                 float ageDays = actor.State != null ? actor.State.Physiology.AgeDays : HumanoidAnatomy.AdultAgeDays;
                 float development = haveGait && !posed.Scripted ? BodyGrowth.DevelopmentDays(ageDays) : HumanoidAnatomy.AdultAgeDays;
                 actor.Body.ApplyDevelopmentAge(development);
                 actor.Body.ShowEarlyClothes(!_researchPresentation);
-                actor.Pos = actor.Body.transform.position;
+                actor.Pos = driver.HasRoot ? driver.WorldPosition : actor.Body.transform.position;
                 float moved = Vector3.Distance(previous, actor.Pos);
                 actor.GaitDistance += moved;
                 ShowIntent(actor, haveGait && posed.Intent && _researchPresentation, goal);
@@ -348,6 +350,32 @@ namespace DreamMachine.UnityBridge
                 {
                     var hands = actor.Body.GetComponentsInChildren<GraspPoint>();
                     for (int h = 0; h < hands.Length; h++) hands[h].Reaching = acting && posed.Hesitation < 0.2f;
+                }
+                // Closed-loop physical learning: feed real Unity PhysX joint error, stability, and mentor visual pose back into the kernel.
+                if (i >= FamilySeats.Son && !_governor.Paused && !_awaitingLifeChoice && !_sim.IsNight && _sim.TickCount >= _nextPhysicalFeedbackTick[i])
+                {
+                    _nextPhysicalFeedbackTick[i] = _sim.TickCount + 20;
+                    int mentorSeat = i - 2;
+                    EmbodimentDriver mentorDriver = _livingActors[mentorSeat] != null && _livingActors[mentorSeat].Body != null
+                        ? _livingActors[mentorSeat].Body.GetComponent<EmbodimentDriver>()
+                        : null;
+                    float[] observedMentorPose = null;
+                    bool observedMentor = state.Observed > 0 || state.Phase == HomePhase.Observe;
+                    if (mentorDriver != null && mentorDriver.HasRoot && Vector3.Distance(driver.WorldPosition, mentorDriver.WorldPosition) <= 4.5f)
+                    {
+                        observedMentor = true;
+                        observedMentorPose = mentorDriver.MeasureExternalJointAngles();
+                    }
+                    string targetName = state.Item >= 0 ? HouseholdLife.ItemName(state.Item) : "play-mat";
+                    float targetDist = state.Item >= 0 ? Vector3.Distance(driver.WorldPosition, _livingItems[state.Item].position) : 0.35f;
+                    string skillKey = state.Activity == HomeActivity.Rest
+                        ? (haveGait ? posed.Stage.ToString().ToLowerInvariant() + "-posture" : "posture")
+                        : state.Activity.ToString().ToLowerInvariant();
+                    float measuredErr = driver.CurrentMeanJointErrorRad;
+                    bool stable = driver.IsPhysicallyStable;
+                    bool succeeded = stable && measuredErr < 0.55f;
+                    _sim.RecordPhysicalLearningOutcome(life.PersonId(i), skillKey, targetName,
+                        measuredErr, targetDist, stable, observedMentor, succeeded, observedMentorPose);
                 }
                 ShowDream(i, actor, sleeping && _showDreams, state.Replay >= 0 ? life.Experience(state.Replay) : default);
                 Vector3? contact = acting ? ContactPoint(state.Activity, state.Item, actor.Pos) : null;
@@ -455,10 +483,15 @@ namespace DreamMachine.UnityBridge
             text.AppendLine($"Thirst {p.Thirst:P0}  ·  Planned {p.Prediction}");
             if (_sim.Skeleton != null && _lifeFocus < _sim.Skeleton.Walkers.Length && _sim.Skeleton.Walkers[_lifeFocus] != null)
             {
-                var motor = _sim.Skeleton.Walkers[_lifeFocus].Pose;
-                text.AppendLine($"Motor {motor.Stage}  ·  shown {motor.Stage}  ·  scale {motor.HeightScale:0.00}  ·  overlaps {motor.Overlaps}");
+                var walker = _sim.Skeleton.Walkers[_lifeFocus];
+                var motor = walker.Pose;
+                text.AppendLine($"Motor {motor.Stage} · scale {motor.HeightScale:0.00} · overlaps {motor.Overlaps}");
+                if (_lifeFocus >= FamilySeats.Son)
+                    text.AppendLine($"Physical attempts {walker.PhysicalSuccesses}/{walker.PhysicalAttempts} · err {walker.InitialAttemptError:0.00} → {walker.LastAttemptError:0.00} rad · nights {walker.ConsolidatedDays}");
                 if (motor.Intent) text.AppendLine($"Intent  hesitation {motor.Hesitation:0.00}s");
             }
+            if (child != null)
+                text.AppendLine($"Three Libraries · Lib III {child.State.Library.Count} records ({child.State.Library.AppendixCount} amendments) · accuracy {child.State.BeliefAccuracy:P0}");
             if (p.KnowledgeEvidence >= 0) text.AppendLine($"Learned affordance  {p.Knowledge}  ·  evidence {p.KnowledgeEvidence}");
             text.AppendLine($"Attempts {p.Attempts}  ·  Outcomes {p.Successes}\nWitnessed {p.Observed}  ·  Imitated {p.Imitated}");
             if (_lifeFocus == HouseholdLife.SearchActor) AppendSpatialSearch(text, home);

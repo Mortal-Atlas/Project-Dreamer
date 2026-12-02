@@ -1,28 +1,33 @@
 using System.IO;
+using DreamMachine.Body;
 using UnityEngine;
 
 namespace DreamMachine.UnityBridge
 {
     public sealed partial class DreamMachineApp
     {
-        HumanVoiceStub _familyVoice;
-
         void ShowFamilyRigs()
         {
             if (_sim == null || _sim.Skeleton == null) return;
             _sim.Skeleton.TryLoadTraining(Path.Combine(Application.dataPath, "..", "docs", "training-sources.json"));
-            if (_familyVoice == null) _familyVoice = gameObject.AddComponent<HumanVoiceStub>();
+            // In Unity Play Mode, learners advance motor skills strictly from measured PhysX outcomes.
+            for (int i = FamilySeats.Son; i < _sim.Skeleton.Walkers.Length; i++)
+            {
+                if (_sim.Skeleton.Walkers[i] != null)
+                    _sim.Skeleton.Walkers[i].UseExternalPhysicalFeedback = true;
+            }
         }
 
         void RefreshFamilyRigs()
         {
             if (_sim == null || _sim.Skeleton == null) return;
             var skeleton = _sim.Skeleton;
-            if (_familyVoice != null)
-                _familyVoice.SelectHeard(skeleton.ListenerDistance, skeleton.ListenerDistance.Length, skeleton.RenderMark);
+            VoiceRenderGate.MarkNearest(skeleton.ListenerDistance, skeleton.ListenerDistance.Length, skeleton.RenderMark, VoiceRenderGate.DefaultNearest);
             for (int i = 0; i < _livingActors.Length && i < skeleton.Walkers.Length; i++)
             {
                 if (_livingActors[i] == null || _livingActors[i].Body == null || skeleton.Walkers[i] == null) continue;
+                // Do not overwrite joint/pelvis transforms when EmbodimentDriver owns the physics ragdoll.
+                if (_livingActors[i].Body.GetComponent<EmbodimentDriver>() != null) continue;
                 if (_sim.IsNight) continue;
                 _livingActors[i].Body.ApplyAgeGait(skeleton.Walkers[i].Pose);
             }

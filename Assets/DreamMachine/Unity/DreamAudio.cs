@@ -13,7 +13,21 @@ namespace DreamMachine.UnityBridge
         void OnAudioFilterRead(float[] data, int channels)
         {
             if (Player == null || Player.Director == null || data == null) return;
+            if (Player.CurrentGain <= 0.0005f)
+            {
+                for (int i = 0; i < data.Length; i++) data[i] = 0f;
+                return;
+            }
             Player.Director.Fill(Slot, data, channels);
+            float gain = Player.CurrentGain;
+            for (int i = 0; i < data.Length; i++)
+            {
+                float s = data[i] * gain;
+                if (!float.IsFinite(s)) s = 0f;
+                if (s > 0.35f) s = 0.35f;
+                else if (s < -0.35f) s = -0.35f;
+                data[i] = s;
+            }
         }
     }
 
@@ -25,6 +39,7 @@ namespace DreamMachine.UnityBridge
     {
         public static AmbiencePlayer Instance { get; private set; }
         public AmbienceDirector Director { get; private set; }
+        public float CurrentGain { get; private set; }
 
         AudioSource _outgoing;
         AudioSource _incoming;
@@ -62,8 +77,16 @@ namespace DreamMachine.UnityBridge
         void Boot(int sampleRate)
         {
             Director = new AmbienceDirector(sampleRate);
+            CurrentGain = 0f;
             _outgoing = Bed("Bed A", 0);
             _incoming = Bed("Bed B", 1);
+        }
+
+        public void SetGain(float gain)
+        {
+            CurrentGain = Mathf.Clamp(gain, 0f, 0.5f);
+            if (_outgoing != null) _outgoing.volume = CurrentGain > 0.0005f ? 1f : 0f;
+            if (_incoming != null) _incoming.volume = CurrentGain > 0.0005f ? 1f : 0f;
         }
 
         AudioSource Bed(string name, int slot)
@@ -76,7 +99,7 @@ namespace DreamMachine.UnityBridge
             source.spatialBlend = 0f;
             source.dopplerLevel = 0f;
             source.priority = 32;
-            source.volume = 1f;
+            source.volume = 0f;
             int rate = Director.SampleRate;
             var clip = AudioClip.Create(name, rate, 1, rate, false);
             clip.SetData(new float[rate], 0);
@@ -124,7 +147,7 @@ namespace DreamMachine.UnityBridge
             if (marker != null)
             {
                 source.transform.position = marker.position;
-                source.spatialBlend = 1f;
+                source.spatialBlend = 0.35f;
             }
             else source.spatialBlend = 0f;
         }
@@ -158,11 +181,28 @@ namespace DreamMachine.UnityBridge
         }
     }
 
-    /// <summary>Eight live voices. Everyone else stays an event.</summary>
+    /// <summary>
+    /// Managed vocal & ambience audio rig with independent Master, Voice, Ambience, and Music controls.
+    /// Silence is strictly the default when no agent is actively vocalizing.
+    /// </summary>
     public sealed class DreamAudioRig : MonoBehaviour
     {
+        public const int MaxSimultaneousVoices = 2;
+        const string PrefPrefix = "DreamMachine.Audio.v1.";
+
         public static DreamAudioRig Instance { get; private set; }
         public AmbiencePlayer Ambience { get; private set; }
+
+        public float MasterVolume { get; private set; } = 0.55f;
+        public float VoiceVolume { get; private set; } = 0.45f;
+        public float AmbienceVolume { get; private set; } = 0.08f;
+        public float MusicVolume { get; private set; } = 0.0f;
+        public bool Muted { get; private set; }
+        public int ActiveVoiceCount { get; private set; }
+
+        public float EffectiveVoiceGain => Muted ? 0f : Mathf.Clamp01(MasterVolume) * Mathf.Clamp01(VoiceVolume) * 0.48f;
+        public float EffectiveAmbienceGain => Muted ? 0f : Mathf.Clamp01(MasterVolume) * Mathf.Clamp01(AmbienceVolume) * 0.25f;
+        public float EffectiveMusicGain => Muted ? 0f : Mathf.Clamp01(MasterVolume) * Mathf.Clamp01(MusicVolume) * 0.35f;
 
         readonly HumanVoiceStub[] _stubs = new HumanVoiceStub[VoiceRenderGate.DefaultNearest];
         readonly VoiceParams[] _frames = new VoiceParams[8];
@@ -187,15 +227,18 @@ namespace DreamMachine.UnityBridge
                 return;
             }
             Instance = this;
+            LoadVolumes();
             int rate = AudioSettings.outputSampleRate;
             if (rate < 8000) rate = 44100;
             Ambience = AmbiencePlayer.Ensure(rate);
+            Ambience.SetGain(EffectiveAmbienceGain);
             for (int i = 0; i < _stubs.Length; i++)
             {
                 var go = new GameObject("Voice " + i);
                 go.transform.SetParent(transform, false);
                 _stubs[i] = go.AddComponent<HumanVoiceStub>();
                 _stubs[i].Agent = -1;
+                _stubs[i].SetGain(0f);
                 _stubs[i].SetLive(false);
             }
         }
@@ -203,6 +246,38 @@ namespace DreamMachine.UnityBridge
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+        }
+
+        void LoadVolumes()
+        {
+            MasterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefPrefix + "Master", 0.55f));
+            VoiceVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefPrefix + "Voice", 0.45f));
+            AmbienceVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefPrefix + "Ambience", 0.08f));
+            MusicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefPrefix + "Music", 0.0f));
+            Muted = PlayerPrefs.GetInt(PrefPrefix + "Muted", 0) != 0;
+        }
+
+        public void SetMasterVolume(float v) { MasterVolume = Mathf.Clamp01(v); PlayerPrefs.SetFloat(PrefPrefix + "Master", MasterVolume); ApplyAmbienceGain(); }
+        public void SetVoiceVolume(float v) { VoiceVolume = Mathf.Clamp01(v); PlayerPrefs.SetFloat(PrefPrefix + "Voice", VoiceVolume); }
+        public void SetAmbienceVolume(float v) { AmbienceVolume = Mathf.Clamp01(v); PlayerPrefs.SetFloat(PrefPrefix + "Ambience", AmbienceVolume); ApplyAmbienceGain(); }
+        public void SetMusicVolume(float v) { MusicVolume = Mathf.Clamp01(v); PlayerPrefs.SetFloat(PrefPrefix + "Music", MusicVolume); }
+        public void SetMuted(bool muted) { Muted = muted; PlayerPrefs.SetInt(PrefPrefix + "Muted", Muted ? 1 : 0); ApplyAmbienceGain(); if (Muted) SilenceAllVoices(); }
+
+        void ApplyAmbienceGain()
+        {
+            if (Ambience != null) Ambience.SetGain(EffectiveAmbienceGain);
+        }
+
+        public void SilenceAllVoices()
+        {
+            ActiveVoiceCount = 0;
+            for (int i = 0; i < _stubs.Length; i++)
+            {
+                if (_stubs[i] == null) continue;
+                _stubs[i].Agent = -1;
+                _stubs[i].SetGain(0f);
+                _stubs[i].SetLive(false);
+            }
         }
 
         public void SetVoice(int index, in VoiceParams frame, Vector3 point)
@@ -217,16 +292,44 @@ namespace DreamMachine.UnityBridge
         {
             if (count > _frames.Length) count = _frames.Length;
             if (count < 0) count = 0;
-            for (int i = 0; i < count; i++)
+            ApplyAmbienceGain();
+
+            float voiceGain = EffectiveVoiceGain;
+            if (Muted || voiceGain <= 0.001f)
             {
-                Vector3 delta = _points[i] - ear;
-                _distance[i] = delta.magnitude;
+                SilenceAllVoices();
+                return;
             }
-            VoiceRenderGate.MarkNearest(_distance, count, _mark, VoiceRenderGate.DefaultNearest);
-            int slot = 0;
+
+            int activeCandidates = 0;
             for (int i = 0; i < count; i++)
             {
-                if (_mark[i] == 0) continue;
+                bool speaking = _frames[i].Loudness > 0.02f;
+                if (speaking)
+                {
+                    Vector3 delta = _points[i] - ear;
+                    _distance[i] = delta.magnitude;
+                    activeCandidates++;
+                }
+                else
+                {
+                    _distance[i] = float.MaxValue;
+                }
+            }
+
+            if (activeCandidates == 0)
+            {
+                SilenceAllVoices();
+                return;
+            }
+
+            int cap = Mathf.Min(MaxSimultaneousVoices, activeCandidates);
+            VoiceRenderGate.MarkNearest(_distance, count, _mark, cap);
+            float perVoiceGain = voiceGain / Mathf.Sqrt(cap);
+            int slot = 0;
+            for (int i = 0; i < count && slot < cap; i++)
+            {
+                if (_mark[i] == 0 || _frames[i].Loudness <= 0.02f) continue;
                 HumanVoiceStub voice = _stubs[slot];
                 if (voice.Agent != i)
                 {
@@ -235,12 +338,15 @@ namespace DreamMachine.UnityBridge
                 }
                 voice.transform.position = _points[i];
                 voice.Publish(_frames[i]);
+                voice.SetGain(perVoiceGain);
                 voice.SetLive(true);
                 slot++;
             }
+            ActiveVoiceCount = slot;
             for (; slot < _stubs.Length; slot++)
             {
                 _stubs[slot].Agent = -1;
+                _stubs[slot].SetGain(0f);
                 _stubs[slot].SetLive(false);
             }
         }

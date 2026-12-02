@@ -192,6 +192,111 @@ namespace DreamMachine.Sim
             return null;
         }
 
+        /// <summary>
+        /// Feeds a real measured physical outcome from Unity PhysX back into the learner's Three Libraries,
+        /// procedural motor skill, emotions, and walker progression. Never copies parent weights or controllers.
+        /// </summary>
+        public bool RecordPhysicalLearningOutcome(string learnerId, string skillKey, string targetLabel,
+            float meanJointErrorRad, float targetDistanceM, bool stable, bool observedMentor, bool succeeded,
+            float[] observedExternalPose = null)
+        {
+            SimChild child = Find(learnerId);
+            if (child == null) return false;
+            int seat = learnerId == "son" ? FamilySeats.Son : learnerId == "daughter" ? FamilySeats.Daughter : -1;
+            if (!float.IsFinite(meanJointErrorRad) || meanJointErrorRad < 0f) meanJointErrorRad = 0f;
+            if (meanJointErrorRad > 3.14f) meanJointErrorRad = 3.14f;
+            if (!float.IsFinite(targetDistanceM) || targetDistanceM < 0f) targetDistanceM = 0f;
+
+            // Library II: record the learner's pre-action motor/affordance hypothesis.
+            string hypId = "hyp:" + skillKey;
+            child.State.Library.NoteIdea(hypId,
+                $"Attempt {skillKey} toward {targetLabel} (observed={observedMentor})",
+                observedMentor ? 0.45f : 0.25f, TickCount, "library-II-hypothesis");
+
+            // Perception of external mentor joint radians only (never parent weights/controllers).
+            if (seat >= 0 && Skeleton != null && observedExternalPose != null)
+                Skeleton.Motors[seat].Perceive(observedExternalPose);
+
+            // Physical adaptation driven strictly by measured physical outcome.
+            bool improved = false;
+            if (seat >= 0 && Skeleton != null)
+            {
+                var walker = Skeleton.Walkers[seat];
+                var motor = Skeleton.Motors[seat];
+                float age = child.Body.AgeDays;
+                improved = walker.RecordMeasuredPractice(age, meanJointErrorRad, stable, succeeded);
+                MotorStage next = motor.Stage + 1;
+                if (stable && next <= MotorStage.Walk)
+                    motor.Practice(next, meanJointErrorRad);
+                Skeleton.Memory.Minds[seat].Record(seat, 1 + (Math.Abs(skillKey.GetHashCode()) & 7),
+                    TickCount, succeeded ? 0.65f : 0.25f, (byte)(succeeded ? 1 : 0), DayIndex);
+                Skeleton.Memory.Minds[seat].Habits.Learn((int)walker.Stage + 1, succeeded ? 1 : 0, succeeded ? 0.25f : 0.05f);
+            }
+
+            // Library III: strictly append-only belief & firsthand sensory outcome.
+            float accuracy = 1f - Math.Min(1f, meanJointErrorRad / 1.2f);
+            string summary = succeeded
+                ? $"stable physical {skillKey} on {targetLabel} (err {meanJointErrorRad:0.00} rad, dist {targetDistanceM:0.00} m)"
+                : $"exploratory {skillKey} on {targetLabel} (err {meanJointErrorRad:0.00} rad, stable={stable})";
+            string evidence = $"tick={TickCount}, err={meanJointErrorRad:0.000}rad, dist={targetDistanceM:0.00}m, stable={stable}, observed={observedMentor}, improved={improved}";
+            child.State.Library.Observe("affordance:" + skillKey, harmful: !succeeded && !stable, TickCount, evidence, "unity-physx-feedback");
+            child.State.Library.AppendExperience("skill:" + skillKey, summary, evidence, accuracy, TickCount, "unity-physx-feedback");
+            child.State.BeliefsTried++;
+            if (succeeded) child.State.BeliefsCorrect++;
+
+            // Emotions & muscle memory reflect actual physical feedback.
+            if (succeeded || improved)
+                child.State.Emotions.Excite(0.02f, 0f, 0.14f, -0.05f, 0.02f);
+            else
+                child.State.Emotions.Excite(0.06f, 0.04f, 0f, stable ? 0f : 0.05f, 0.02f);
+            child.State.Observations.Add(new DreamMachine.Vision.VisualObservation
+            {
+                ObjectId = targetLabel,
+                Category = skillKey,
+                Appearance = succeeded ? "improved" : "attempt",
+                Day = DayIndex,
+                Trial = TickCount
+            });
+            while (child.State.Observations.Count > 64) child.State.Observations.RemoveAt(0);
+            return improved;
+        }
+
+        /// <summary>
+        /// Runs overnight sleep consolidation: replays firsthand lived outcomes into Library II dream hypotheses,
+        /// tightens learner exploration noise for next-day retention, and appends a Library III consolidation record.
+        /// </summary>
+        public void ConsolidateNightLearning()
+        {
+            for (int i = 0; i < Children.Count; i++)
+            {
+                SimChild child = Children[i];
+                int seat = child.Spec.Id == "son" ? FamilySeats.Son : child.Spec.Id == "daughter" ? FamilySeats.Daughter : -1;
+                int attempts = 0;
+                int successes = 0;
+                float lastErr = 0f;
+                string stageName = "Lie";
+                if (seat >= 0 && Skeleton != null)
+                {
+                    var walker = Skeleton.Walkers[seat];
+                    walker.ApplyOvernightConsolidation();
+                    attempts = walker.PhysicalAttempts;
+                    successes = walker.PhysicalSuccesses;
+                    lastErr = walker.LastAttemptError;
+                    stageName = walker.Stage.ToString();
+                    Skeleton.Memory.Minds[seat].Sleep(DayIndex);
+                }
+                string dreamId = "dream:consolidated:day" + (DayIndex + 1);
+                child.State.Library.NoteIdea(dreamId,
+                    $"Consolidated Day {DayIndex + 1} practice ({successes}/{attempts} physical successes, stage {stageName})",
+                    attempts > 0 ? 0.65f : 0.20f, TickCount, "library-II-night-consolidation");
+                child.State.Library.AppendExperience("sleep:consolidation",
+                    $"Day {DayIndex + 1} consolidated: stage {stageName}, latest err {lastErr:0.00} rad",
+                    $"day={DayIndex + 1}, attempts={attempts}, successes={successes}, err={lastErr:0.000}rad",
+                    attempts > 0 ? Math.Min(1f, 0.4f + 0.1f * successes) : 0.2f,
+                    TickCount, "overnight-consolidation");
+            }
+        }
+
         public void Tick()
         {
             if (Skeleton != null && Skeleton.RunEnded) return;

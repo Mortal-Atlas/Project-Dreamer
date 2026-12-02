@@ -79,15 +79,19 @@ namespace DreamMachine.UnityBridge
             _sampledAge = age;
             HumanoidDimensions d = _anatomy.AtAge(age);
             Dimensions = d;
-            _pelvis.localPosition = Vector3.up * d.PelvisHeight;
-            _chest.localPosition = Vector3.up * (d.Torso * 0.82f);
-            _neck.localPosition = Vector3.up * (d.Torso * 0.18f);
-            _head.localPosition = Vector3.up * (d.Neck + d.Head * 0.5f);
+            bool physicsDriven = GetComponent<EmbodimentDriver>() != null && _pelvis.GetComponent<Rigidbody>() != null;
+            if (!physicsDriven)
+            {
+                _pelvis.localPosition = Vector3.up * d.PelvisHeight;
+                _chest.localPosition = Vector3.up * (d.Torso * 0.82f);
+                _neck.localPosition = Vector3.up * (d.Torso * 0.18f);
+                _head.localPosition = Vector3.up * (d.Neck + d.Head * 0.5f);
+            }
             _head.localScale = Vector3.one * (d.Head / 0.24f);
             _torsoMesh.localScale = new Vector3(d.ShoulderWidth, d.Torso, d.HipWidth);
             _neckMesh.localPosition = Vector3.up * (d.Neck * 0.5f);
             _neckMesh.localScale = new Vector3(d.Head * 0.42f, d.Neck * 0.5f, d.Head * 0.42f);
-            if (_label != null)
+            if (_label != null && !physicsDriven)
             {
                 Vector3 labelAt = _label.transform.localPosition;
                 _label.transform.localPosition = new Vector3(labelAt.x, d.Height + 0.22f, 0f);
@@ -96,9 +100,12 @@ namespace DreamMachine.UnityBridge
             {
                 float first = limb.Arm ? d.UpperArm : d.Thigh;
                 float second = limb.Arm ? d.Forearm : d.Shin;
-                limb.Root.localPosition = Vector3.right * (limb.Side * (limb.Arm ? d.ShoulderWidth : d.HipWidth) * 0.5f);
-                limb.Hinge.localPosition = Vector3.down * first;
-                limb.End.localPosition = Vector3.down * second;
+                if (!physicsDriven)
+                {
+                    limb.Root.localPosition = Vector3.right * (limb.Side * (limb.Arm ? d.ShoulderWidth : d.HipWidth) * 0.5f);
+                    limb.Hinge.localPosition = Vector3.down * first;
+                    limb.End.localPosition = Vector3.down * second;
+                }
                 ResizeCapsule(limb.FirstMesh, first, limb.Arm ? d.ShoulderWidth * 0.23f : d.HipWidth * 0.48f);
                 ResizeCapsule(limb.SecondMesh, second, limb.Arm ? d.ShoulderWidth * 0.18f : d.HipWidth * 0.34f);
                 if (limb.Arm)

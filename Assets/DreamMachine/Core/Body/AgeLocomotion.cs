@@ -159,6 +159,13 @@ namespace DreamMachine.Body
         public float RollSkill, CrawlSkill, StandSkill, WalkSkill;
         public float RollAge = -1f, CrawlAge = -1f, StandAge = -1f, WalkAge = -1f;
         public int PracticeCount;
+        public bool UseExternalPhysicalFeedback;
+        public float InitialAttemptError;
+        public float LastAttemptError;
+        public float ExplorationNoise = 0.28f;
+        public int ConsolidatedDays;
+        public int PhysicalAttempts;
+        public int PhysicalSuccesses;
         bool _resumed;
         bool _leftHeld;
         bool _rightHeld;
@@ -292,8 +299,12 @@ namespace DreamMachine.Body
         void Learn(float ageDays, float dt, float time, bool awake, float lookX, float lookZ)
         {
             float scale = BodyGrowth.HeightFraction(ageDays);
-            float babble = (float)Math.Sin(time * 6.5f + PracticeCount);
-            float other = (float)Math.Sin(time * 4.1f + 1.7f);
+            float noiseAmp = UseExternalPhysicalFeedback ? ExplorationNoise : 1f;
+            float freqA = UseExternalPhysicalFeedback ? 1.55f : 6.5f;
+            float freqB = UseExternalPhysicalFeedback ? 1.15f : 4.1f;
+            float babble = (float)Math.Sin(time * freqA + PracticeCount * 0.7f);
+            float other = (float)Math.Sin(time * freqB + 1.7f);
+            float amp = UseExternalPhysicalFeedback ? (0.45f + 0.55f * noiseAmp) : 1f;
             bool earned = awake && Stage >= MotorStage.Crawl && Skill >= MotorStages.OpenAt;
             if (earned && (float)Math.Sin(time * 0.35f) > 0.2f)
             {
@@ -305,6 +316,9 @@ namespace DreamMachine.Body
                 RootZ += (float)Math.Cos(Heading) * speed * dt;
             }
             float hesitation = earned ? 0.05f : 0.45f;
+            float headYaw = (float)Math.Atan2(lookX, lookZ) * 0.4f;
+            if (headYaw > 0.8f) headYaw = 0.8f;
+            if (headYaw < -0.8f) headYaw = -0.8f;
             Pose = new LocomotionSample
             {
                 Gait = earned ? AgeLocomotion.FromStage(Stage) : AgeGait.Crawl,
@@ -313,13 +327,13 @@ namespace DreamMachine.Body
                 OffsetX = RootX,
                 OffsetZ = RootZ,
                 Yaw = Heading,
-                Breath = (float)Math.Sin(time * 1.7f) * 0.05f,
-                LeftHip = earned ? 1.1f + 0.3f * babble : 0.25f * babble,
-                RightHip = earned ? 1.1f - 0.3f * babble : -0.2f * other,
-                LeftKnee = earned ? 1.3f : 0.15f * other,
-                RightKnee = earned ? 1.2f : 0.1f * babble,
-                LeftShoulder = 0.35f * babble,
-                RightShoulder = -0.3f * other,
+                Breath = (float)Math.Sin(time * 1.4f) * 0.04f,
+                LeftHip = earned ? 0.75f + 0.25f * babble : 0.25f * amp * babble,
+                RightHip = earned ? 0.75f - 0.25f * babble : -0.20f * amp * other,
+                LeftKnee = earned ? 0.95f : 0.15f * amp * (0.5f + 0.5f * other),
+                RightKnee = earned ? 0.90f : 0.12f * amp * (0.5f + 0.5f * babble),
+                LeftShoulder = 0.32f * amp * babble,
+                RightShoulder = -0.28f * amp * other,
                 PelvisDrop = earned && Stage == MotorStage.Crawl ? 0.42f : 0.04f,
                 HipHeight = scale * (earned && Stage >= MotorStage.Stand ? 0.7f : 0.25f),
                 Traveling = earned,
@@ -328,10 +342,75 @@ namespace DreamMachine.Body
                 Hesitation = hesitation,
                 Intent = true,
                 Scripted = false,
-                HeadYaw = (float)Math.Atan2(lookX, lookZ) * 0.4f,
-                HeadPitch = 0.12f
+                HeadYaw = headYaw,
+                HeadPitch = 0.08f
             };
-            if (!earned && awake && contactReady(time)) PracticeContact(ageDays);
+            if (!UseExternalPhysicalFeedback && !earned && awake && contactReady(time)) PracticeContact(ageDays);
+        }
+
+        /// <summary>
+        /// Advances motor skill strictly from a real measured Unity PhysX physical attempt.
+        /// Returns true when the attempt measurably improved skill or reduced tracking error.
+        /// </summary>
+        public bool RecordMeasuredPractice(float ageDays, float meanJointErrorRad, bool stable, bool targetProgress)
+        {
+            if (meanJointErrorRad < 0f || !float.IsFinite(meanJointErrorRad)) meanJointErrorRad = 0f;
+            PhysicalAttempts++;
+            if (PhysicalAttempts == 1) InitialAttemptError = meanJointErrorRad;
+            bool lowerError = PhysicalAttempts > 1 && meanJointErrorRad < LastAttemptError;
+            LastAttemptError = meanJointErrorRad;
+            if (!stable || meanJointErrorRad > 1.05f) return false;
+
+            float accuracy = 1f - Math.Min(1f, meanJointErrorRad / 1.15f);
+            float gain = 0.05f + 0.14f * accuracy + (targetProgress ? 0.05f : 0f);
+            if (gain > MotorStages.PracticeStep) gain = MotorStages.PracticeStep;
+
+            MotorStage next = Stage + 1;
+            if (next <= MotorStage.Walk)
+            {
+                AddSkill(next, gain, ageDays);
+                Stage = MotorStages.Unlocked(new MotorSkills
+                {
+                    Roll = RollSkill,
+                    Crawl = CrawlSkill,
+                    Stand = StandSkill,
+                    Walk = WalkSkill
+                });
+                Skill = SkillOf(Stage);
+                if (Skill < gain) Skill = gain;
+            }
+            else
+            {
+                Skill = Clamp01(Skill + gain * 0.25f);
+            }
+            PracticeCount++;
+            if (targetProgress || accuracy >= 0.45f)
+            {
+                PhysicalSuccesses++;
+                ExplorationNoise = Math.Max(0.08f, ExplorationNoise * 0.92f);
+            }
+            return lowerError || targetProgress || accuracy >= 0.45f;
+        }
+
+        /// <summary>Applies overnight sleep consolidation: locks in practiced stability and tightens next-day noise.</summary>
+        public void ApplyOvernightConsolidation()
+        {
+            ConsolidatedDays++;
+            if (PracticeCount <= 0 && PhysicalAttempts <= 0) return;
+            ExplorationNoise = Math.Max(0.06f, ExplorationNoise * 0.82f);
+            MotorStage next = Stage + 1;
+            if (next <= MotorStage.Walk)
+            {
+                AddSkill(next, 0.04f, Math.Max(0f, ConsolidatedDays));
+                Stage = MotorStages.Unlocked(new MotorSkills
+                {
+                    Roll = RollSkill,
+                    Crawl = CrawlSkill,
+                    Stand = StandSkill,
+                    Walk = WalkSkill
+                });
+                Skill = Math.Max(Skill, SkillOf(Stage));
+            }
         }
 
         static bool contactReady(float time) => (float)Math.Sin(time * 3f) > 0.85f;
