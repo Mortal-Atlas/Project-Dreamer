@@ -152,6 +152,8 @@ namespace DreamMachine.UnityBridge
                     bool isLearner = child != null;
                     float scale = isLearner ? BodyGrowth.HeightFraction(child.Body.AgeDays) : 1f;
                     bool lying = _sim.IsNight || (isLearner && (_sim.Skeleton == null || _sim.Skeleton.Walkers[seat].Stage <= MotorStage.Roll));
+                    if (isLearner && lying && !_sim.IsNight)
+                        goal = new Vector3(seat == FamilySeats.Son ? -0.38f : 0.38f, 0f, 1.38f);
                     driver.SetPaused(false);
                     driver.ResetToPose(goal, actor.Yaw, scale, lying);
                 }

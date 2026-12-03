@@ -2,6 +2,23 @@
 
 Updated December 2, 2026.
 
+## P0 Grounded Locomotion, VRoid Restoration & Unobstructed Perception (`integration/dreamer-unified`)
+
+- **VRoid 1.0 restoration (gitignored locally):** Restored all 4 owner-supplied VRM files (`Merlin.vrm`, `Marie.vrm`, `Arthur.vrm`, `Alice.vrm`) into gitignored `Assets/DreamMachineLocalAvatars/` (0 tracked/untracked files in `git status`), added `AssetDatabase.ImportAsset(ForceUpdate)` fallback in `HouseholdAvatar.Load` so `-nographics` imports never silently fall back to primitives, and verified `vrm_active=True` on both Merlin and Marie in DX12 PlayMode renders.
+- **Competent adult mentors separated from developing learners (`MentorEmbodiment.cs`, `HouseholdAvatar.cs`):**
+  - Merlin & Marie now run on `MentorEmbodiment` (never on learner `EmbodimentDriver` ragdolls), with world-locked stance foot anchors + VRM 2-bone Foot IK (`GroundAtWorld`), capped turning, idle breathing, sitting, crouching/kneeling to teach at floor toys, right-arm reach IK, teaching gestures, eye LookAt, blink, facial expressions, and bed sleeping.
+  - Exposes only external bone radians (`MeasureExternalJointAngles`) to Arthur and Alice (zero weight/curve copying). Documented Quaternius CC0 1.0 and CMU Graphics Lab MoCap license terms in `docs/THIRD_PARTY.md` strictly for adult mentor presentation.
+- **Contact-gated learner physics (`EmbodimentDriver.cs`):**
+  - Removed all artificial anti-gravity pelvis/chest suspension forces and unsupported horizontal pelvis propulsion.
+  - Added per-bone `GroundContactSensor` measuring real Unity PhysX floor contact impulses (`GRF`). Lying newborns rest 100% on the real floor collider (`y=0`, `GRF=29.9 N`, `unsupported_translation=0.0000 m`) with gentle inertia-damped joint babbling; crawling/standing/walking traction and balance are strictly gated by actual floor contact forces and bounded by Coulomb friction, with honest fall/recovery tracking.
+- **Unobstructed first-person perception (`DreamMachineApp.cs`, `HouseholdAvatar.cs`):**
+  - Set `_eye`/`_seg` `nearClipPlane = 0.02f` (`FOV = 72°`), positioned camera at the real eye midpoint forward of the brow, and temporarily hid only the viewer's own head/hair/label renderers during capture while preserving 100% environmental and interpersonal occlusion.
+- **Sustained DX12 PlayMode verification & footage (`docs/evidence/p0-grounded-locomotion-metrics.csv`, local footage in gitignored `Assets/DreamMachineLocalAvatars/footage/`):**
+  - Release `.NET`: **209/209 passed**; Unity 6000.3.19f1 EditMode: **210/210 passed**; Unity 6000.3.19f1 DX12 PlayMode (240 `FixedUpdate` steps): **3/3 passed**.
+  - `Merlin` (mentor, `vrm_active=True`): `25` steps, `0.276 m` stride, `0.0000 m` stance foot slip, `0.000 m` stance foot height, `637.7 N` GRF, `0.0000 m` unsupported translation, `w=0.96 rad/s`.
+  - `Marie` (mentor, `vrm_active=True`): `4` steps, `0.286 m` stride, `0.0000 m` stance foot slip, `0.000 m` stance foot height, `637.7 N` GRF, `0.0000 m` unsupported translation, crouched cleanly at lidded box next to Alice.
+  - `Arthur` & `Alice` (learners): resting on open play mat with real PhysX `GRF=29.9 N`, `0.0000 m` unsupported translation, `0` self-overlaps, `0` falls, `w=0.07–0.13 rad/s`, `13.27 rad` gentle babbling motion, unobstructed first-person eye capture (`variance=0.0803`), and closed-loop Library I/II/III learning + overnight consolidation + checkpoint restore.
+
 ## P0 Unified Runtime Recovery (`integration/dreamer-unified`)
 
 - **P0-1 Initialization & Continuity (`DreamMachineApp.cs`, `DreamMachineApp.LifeFlow.cs`):**

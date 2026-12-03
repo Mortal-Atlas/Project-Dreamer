@@ -86,7 +86,10 @@ namespace DreamMachine.PlayModeTests
             for (int i = 0; i < mentors.Length; i++)
             {
                 var m = mentors[i];
+                bool vrmFileExists = File.Exists(Path.Combine(Application.dataPath, "DreamMachineLocalAvatars", m.name + ".vrm"));
                 bool vrmActive = m.transform.Find(m.name + " (local avatar)") != null;
+                if (vrmFileExists)
+                    Assert.IsTrue(vrmActive, m.name + ".vrm exists locally but failed to bind as skinned VRM avatar (silent primitive fallback).");
                 totalMentorSteps += m.StepCount;
                 Assert.AreEqual(0f, m.UnsupportedTranslationM, 0.005f, m.name + " had unsupported airborne translation.");
                 Assert.Greater(m.StanceGroundReactionForceN, 400f, m.name + " missing stance ground support.");

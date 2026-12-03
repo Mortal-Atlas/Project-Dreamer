@@ -317,8 +317,11 @@ namespace DreamMachine.UnityBridge
                     if (!goingToBed) gait = new Vector3(posed.OffsetX, 0f, posed.OffsetZ);
                 }
                 bool isMentor = i < FamilySeats.Son;
-                Vector3 goal = new Vector3(state.X, 0f, state.Z);
-                if (!isMentor && haveGait && !goingToBed) goal += gait;
+                bool lyingNewborn = !isMentor && !goingToBed && (!haveGait || posed.Stage <= MotorStage.Roll);
+                Vector3 goal = lyingNewborn
+                    ? new Vector3(i == FamilySeats.Son ? -0.38f : 0.38f, 0f, 1.38f)
+                    : new Vector3(state.X, 0f, state.Z);
+                if (!isMentor && !lyingNewborn && haveGait && !goingToBed) goal += gait;
                 if (goingToBed) goal = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
 
                 Vector3? attention = null;

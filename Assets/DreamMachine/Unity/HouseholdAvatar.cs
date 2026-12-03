@@ -135,10 +135,20 @@ namespace DreamMachine.UnityBridge
             if (name == null) return null;
             GameObject prefab = null;
 #if UNITY_EDITOR
-            prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/DreamMachineLocalAvatars/" + name + ".vrm");
+            string assetPath = "Assets/DreamMachineLocalAvatars/" + name + ".vrm";
+            prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (prefab == null && System.IO.File.Exists(System.IO.Path.Combine(Application.dataPath, "DreamMachineLocalAvatars", name + ".vrm")))
+            {
+                UnityEditor.AssetDatabase.ImportAsset(assetPath, UnityEditor.ImportAssetOptions.ForceUpdate);
+                prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            }
 #endif
             if (prefab == null) prefab = Resources.Load<GameObject>("DreamerLocalAvatars/" + name);
-            if (prefab == null) return null;
+            if (prefab == null)
+            {
+                Debug.LogWarning("Local VRM avatar asset not loaded for " + name + " (" + body.PersonId + ").");
+                return null;
+            }
             var procedural = new List<Renderer>();
             foreach (var renderer in body.GetComponentsInChildren<Renderer>())
                 if (!renderer.TryGetComponent<TextMesh>(out _)) procedural.Add(renderer);

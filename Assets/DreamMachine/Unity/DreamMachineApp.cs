@@ -646,6 +646,12 @@ namespace DreamMachine.UnityBridge
         static List<Renderer> HideSelfHeadRenderers(Actor actor)
         {
             var hidden = new List<Renderer>();
+            Transform label = actor.Body.transform.Find("Label");
+            if (label != null)
+            {
+                var lr = label.GetComponent<Renderer>();
+                if (lr != null && lr.enabled) { lr.enabled = false; hidden.Add(lr); }
+            }
             if (actor.LocalAvatar != null && actor.LocalAvatar.IsVisible)
             {
                 actor.LocalAvatar.SetSelfHeadVisible(false);
