@@ -13,6 +13,8 @@ namespace DreamMachine.UnityBridge
         readonly Vrm10Instance _vrm;
         readonly Vrm10Runtime _runtime;
         readonly Renderer[] _procedural;
+        readonly Renderer[] _headRenderers;
+        readonly Transform _leftEyeBone, _rightEyeBone;
         readonly Bone _hips, _spine, _chest, _neck, _head;
         readonly Chain _leftArm, _rightArm, _leftLeg, _rightLeg;
         readonly Vector3 _restHips;
@@ -80,6 +82,18 @@ namespace DreamMachine.UnityBridge
                 Vector3 expressed = spin.InverseTransformPoint(End.Source.position);
                 Vector3 target = new Vector3(RestEnd.x, ground + SoleHeight + (expressed.y - sourceAnkle) / scale,
                     RestEnd.z + expressed.z / scale);
+                SolveLegLocal(spin, root, target);
+            }
+
+            public void GroundAtWorld(Transform spin, Transform root, Vector3 worldFootPoint, float ground)
+            {
+                Vector3 localFoot = root.InverseTransformPoint(worldFootPoint);
+                Vector3 target = new Vector3(localFoot.x, Mathf.Max(ground + SoleHeight, localFoot.y + SoleHeight), localFoot.z);
+                SolveLegLocal(spin, root, target);
+            }
+
+            void SolveLegLocal(Transform spin, Transform root, Vector3 target)
+            {
                 Vector3 hip = root.InverseTransformPoint(Top.Target.position);
                 Vector3 toward = target - hip;
                 float distance = Mathf.Clamp(toward.magnitude, Mathf.Abs(UpperLength - LowerLength) + .001f, UpperLength + LowerLength - .001f);
@@ -168,6 +182,16 @@ namespace DreamMachine.UnityBridge
                 Map(BodySegment.LeftHand, HumanBodyBones.LeftHand), _root);
             _rightArm = new Chain(Map(BodySegment.RightUpperArm, HumanBodyBones.RightUpperArm), Map(BodySegment.RightForearm, HumanBodyBones.RightLowerArm),
                 Map(BodySegment.RightHand, HumanBodyBones.RightHand), _root);
+            _leftEyeBone = animator.GetBoneTransform(HumanBodyBones.LeftEye);
+            _rightEyeBone = animator.GetBoneTransform(HumanBodyBones.RightEye);
+            var headRends = new List<Renderer>();
+            foreach (var r in vrm.GetComponentsInChildren<Renderer>(true))
+            {
+                string n = r.name.ToLowerInvariant();
+                if (n.Contains("face") || n.Contains("hair") || n.Contains("head") || n.Contains("eye") || n.Contains("brow"))
+                    headRends.Add(r);
+            }
+            _headRenderers = headRends.ToArray();
             var knuckle = animator.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
             _rightPalm = knuckle == null ? Vector3.zero : _rightArm.End.Target.InverseTransformPoint(knuckle.position);
             (_ground, _height) = MeasureMesh();
@@ -175,6 +199,36 @@ namespace DreamMachine.UnityBridge
             vrm.LookAtTarget = null;
             _runtime = vrm.Runtime;
             animator.enabled = false;
+        }
+
+        public bool IsVisible => _visible == true && _vrm != null && _vrm.gameObject.activeSelf;
+
+        public bool TryGetEyePose(out Vector3 position, out Quaternion rotation)
+        {
+            if (_leftEyeBone != null && _rightEyeBone != null)
+            {
+                position = (_leftEyeBone.position + _rightEyeBone.position) * 0.5f;
+                Transform refHead = _head.Target != null ? _head.Target : _root;
+                rotation = refHead.rotation;
+                position += rotation * Vector3.forward * 0.03f;
+                return true;
+            }
+            if (_head.Target != null)
+            {
+                rotation = _head.Target.rotation;
+                position = _head.Target.position + rotation * new Vector3(0f, 0.04f, 0.09f);
+                return true;
+            }
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            return false;
+        }
+
+        public void SetSelfHeadVisible(bool visible)
+        {
+            if (_headRenderers == null) return;
+            for (int i = 0; i < _headRenderers.Length; i++)
+                if (_headRenderers[i] != null) _headRenderers[i].enabled = visible;
         }
 
         // Sample the actual bind-pose soles, including the shoes' offset below each foot bone.
@@ -211,7 +265,7 @@ namespace DreamMachine.UnityBridge
             _vrm.gameObject.SetActive(visible);
         }
 
-        public void Follow(Vector3? attention, Vector3? contact, bool seated, bool sleeping, bool consuming, float time, float dt)
+        public void Follow(Vector3? attention, Vector3? contact, bool seated, bool sleeping, bool consuming, float time, float dt, MentorEmbodiment mentor = null)
         {
             var dimensions = _body.Dimensions;
             float scale = dimensions.Height / _height;
@@ -222,12 +276,13 @@ namespace DreamMachine.UnityBridge
             float lift = (_sourcePelvis.localPosition.y - stand) / scale;
             bool reaching = contact.HasValue && !seated && !sleeping && !_body.Walking;
             _reachWeight = Mathf.MoveTowards(_reachWeight, reaching ? 1f : 0f, 5f * dt);
-            float crouch = _reachWeight * dimensions.Height * .31f / scale;
+            float mentorCrouch = mentor != null ? mentor.CrouchWeight : 0f;
+            float crouch = Mathf.Max(_reachWeight * dimensions.Height * .26f, mentorCrouch * dimensions.Height * .24f) / scale;
             // A few millimetres of flexion avoids straight-leg locking at the imported leg length.
             _hips.Target.position = _root.TransformPoint(_restHips + Vector3.up * (lift - .004f - crouch));
             _hips.Rotate(_spin, _root);
             _spine.Rotate(_spin, _root);
-            _spine.Target.rotation = Quaternion.AngleAxis(29f * _reachWeight, _root.right) * _spine.Target.rotation;
+            _spine.Target.rotation = Quaternion.AngleAxis(24f * Mathf.Max(_reachWeight, mentorCrouch), _root.right) * _spine.Target.rotation;
             _chest.Rotate(_spin, _root);
             _neck.Rotate(_spin, _root);
             _head.Rotate(_spin, _root);
@@ -244,7 +299,18 @@ namespace DreamMachine.UnityBridge
                 Vector3 goal = Vector3.Lerp(palm, contact.Value, _reachWeight) - pose * (_rightPalm * scale);
                 _rightArm.Reach(_root, goal, pose);
             }
-            if (sleeping || seated || _sourcePelvis.localPosition.y < stand * .9f)
+            if (sleeping || seated)
+            {
+                _leftLeg.Follow(_spin, _root);
+                _rightLeg.Follow(_spin, _root);
+            }
+            else if (mentor != null)
+            {
+                // World-locked stance foot IK keeps VRoid shoes planted flush on the floor with zero sliding.
+                _leftLeg.GroundAtWorld(_spin, _root, mentor.LeftPlantWorld, _ground);
+                _rightLeg.GroundAtWorld(_spin, _root, mentor.RightPlantWorld, _ground);
+            }
+            else if (_sourcePelvis.localPosition.y < stand * .9f)
             {
                 _leftLeg.Follow(_spin, _root);
                 _rightLeg.Follow(_spin, _root);
@@ -261,6 +327,8 @@ namespace DreamMachine.UnityBridge
             float openness = _body.RigPivot("leftEye").localScale.y;
             _runtime.Expression.SetWeight(ExpressionKey.Blink, Mathf.Clamp01((1f - openness) / .88f));
             _runtime.Expression.SetWeight(ExpressionKey.Aa, consuming ? .18f + .12f * Mathf.Sin(14f * time) : 0f);
+            if (mentor != null)
+                _runtime.Expression.SetWeight(ExpressionKey.Happy, mentor.GestureWeight * 0.25f);
             _runtime.Process();
         }
     }

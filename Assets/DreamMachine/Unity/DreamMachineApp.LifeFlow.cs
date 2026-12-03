@@ -134,16 +134,21 @@ namespace DreamMachine.UnityBridge
                     float devAge = resetBodiesToNewborn ? 0f : WorldSimulation.AnatomyAge(child.Body.AgeDays);
                     actor.Body.ApplyDevelopmentAge(devAge);
                 }
+                var mentor = actor.Body.GetComponent<MentorEmbodiment>();
                 var driver = actor.Body.GetComponent<EmbodimentDriver>();
-                if (driver != null)
+                int seat = actor.Spec.Id == "father" ? 0 : actor.Spec.Id == "mother" ? 1 : actor.Spec.Id == "son" ? 2 : 3;
+                Vector3 goal = actor.Pos;
+                if (_sim.Home != null)
                 {
-                    int seat = actor.Spec.Id == "father" ? 0 : actor.Spec.Id == "mother" ? 1 : actor.Spec.Id == "son" ? 2 : 3;
-                    Vector3 goal = actor.Pos;
-                    if (_sim.Home != null)
-                    {
-                        var hp = _sim.Home.ReadPerson(seat);
-                        goal = new Vector3(hp.X, 0f, hp.Z);
-                    }
+                    var hp = _sim.Home.ReadPerson(seat);
+                    goal = new Vector3(hp.X, 0f, hp.Z);
+                }
+                if (mentor != null)
+                {
+                    mentor.ResetState(goal, actor.Yaw);
+                }
+                else if (driver != null)
+                {
                     bool isLearner = child != null;
                     float scale = isLearner ? BodyGrowth.HeightFraction(child.Body.AgeDays) : 1f;
                     bool lying = _sim.IsNight || (isLearner && (_sim.Skeleton == null || _sim.Skeleton.Walkers[seat].Stage <= MotorStage.Roll));

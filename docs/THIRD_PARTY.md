@@ -16,6 +16,8 @@ The repo has no top-level license of its own. Local VRM character files are not 
 | [OHF-Voice/piper1-gpl `a95d40da`](https://github.com/OHF-Voice/piper1-gpl/blob/a95d40da48580e4052988dd1cdc87e6873ec6c8c/COPYING) | Current Piper engine named by the rhasspy README. Not vendored. | `COPYING` is GNU GPL 3.0. | Confirmed at that commit. |
 | [Piper voices `v1.0.0` list](https://github.com/rhasspy/piper/blob/73c04d81d5590ecc46e522de3601ce7fb29fc2be/VOICES.md) | Planned voice models. Not downloaded. | `VOICES.md` links ONNX files and states no license. | Unverified. Each voice needs its own card before use. |
 | [MediaPipe `v0.10.21`](https://github.com/google-ai-edge/mediapipe/blob/v0.10.21/LICENSE) | Planned pose teacher. Not in the manifest. | `LICENSE` is Apache 2.0. | Confirmed at that tag. No project pin exists. |
+| [Quaternius Universal Animation Library](https://quaternius.com/) | Adult mentor visual presentation candidate only (Merlin/Marie). Never used for learner training or weight copying. | CC0 1.0 Universal (Public Domain). | Verified 2026-12-02; local downloads stay excluded under `/Assets/ThirdParty/`. |
+| [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu/) | Adult mentor visual reference candidate only. Never used for learner training. | Free for academic, research, and commercial use with attribution to Carnegie Mellon University Graphics Lab. | Verified 2026-12-02; local downloads stay excluded under `/TrainingClips/`. |
 
 ## Packages in `Packages/manifest.json`
 

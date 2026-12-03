@@ -1,6 +1,7 @@
 param(
     [switch]$RunUnity,
     [switch]$RunPlayMode,
+    [switch]$CaptureFootage,
     [string]$UnityPath = "C:\Program Files\Unity\Hub\Editor\6000.3.19f1\Editor\Unity.exe"
 )
 $ErrorActionPreference = "Stop"
@@ -56,22 +57,23 @@ try {
     dotnet test dotnet/DreamMachine.Core.Tests -c Release --nologo --verbosity minimal
     if ($LASTEXITCODE -ne 0) { throw "dotnet test failed with exit code $LASTEXITCODE" }
 
-    function Invoke-UnityTests([string]$Platform, [string]$ResultsName, [string]$LogName) {
+    function Invoke-UnityTests([string]$Platform, [string]$ResultsName, [string]$LogName, [bool]$WithGraphics = $false) {
         if (-not (Test-Path -LiteralPath $UnityPath)) { throw "Unity Editor not found at $UnityPath" }
         $logsDir = Join-Path $RepoRoot "Logs"
         New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
         $resultsXml = Join-Path $logsDir $ResultsName
         $logFile = Join-Path $logsDir $LogName
         if (Test-Path -LiteralPath $resultsXml) { Remove-Item -LiteralPath $resultsXml -Force }
-        $argList = @(
-            "-batchmode",
-            "-nographics",
+        $argsArr = @("-batchmode")
+        if (-not $WithGraphics) { $argsArr += "-nographics" }
+        $argsArr += @(
             "-projectPath", "`"$RepoRoot`"",
             "-runTests",
             "-testPlatform", $Platform,
             "-testResults", "`"$resultsXml`"",
             "-logFile", "`"$logFile`""
-        ) -join " "
+        )
+        $argList = $argsArr -join " "
         $proc = Start-Process -FilePath $UnityPath -ArgumentList $argList -WindowStyle Hidden -PassThru
         $proc.WaitForExit()
         $unityExit = $proc.ExitCode
@@ -88,12 +90,12 @@ try {
 
     if ($RunUnity) {
         Write-Host "=== 4. Unity batchmode EditMode tests ==="
-        Invoke-UnityTests -Platform "EditMode" -ResultsName "editmode-results.xml" -LogName "editmode-unity.log"
+        Invoke-UnityTests -Platform "EditMode" -ResultsName "editmode-results.xml" -LogName "editmode-unity.log" -WithGraphics:$false
     }
 
     if ($RunPlayMode) {
         Write-Host "=== 5. Unity batchmode PlayMode tests ==="
-        Invoke-UnityTests -Platform "PlayMode" -ResultsName "playmode-results.xml" -LogName "playmode-unity.log"
+        Invoke-UnityTests -Platform "PlayMode" -ResultsName "playmode-results.xml" -LogName "playmode-unity.log" -WithGraphics:$CaptureFootage
     }
 }
 finally {

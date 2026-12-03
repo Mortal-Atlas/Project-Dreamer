@@ -590,13 +590,88 @@ namespace DreamMachine.UnityBridge
         {
             if (_eye == null || _seg == null || _babies.Count == 0) return;
             Actor baby = _babies[_focus];
-            Transform gaze = baby.Body.RigPivot("gaze");
-            _eye.transform.SetPositionAndRotation(gaze.position, gaze.rotation);
-            _seg.transform.position = _eye.transform.position;
-            _seg.transform.rotation = _eye.transform.rotation;
-            _eye.Render();
-            if (_idShader != null) _seg.Render();
+            if (!TryGetViewerEyePose(baby, out Vector3 eyePos, out Quaternion eyeRot)) return;
+            _eye.transform.SetPositionAndRotation(eyePos, eyeRot);
+            _seg.transform.SetPositionAndRotation(eyePos, eyeRot);
+            // Hide ONLY the viewer's own head/hair meshes during first-person capture to prevent self-mesh occlusion
+            // while preserving 100% of environmental and interpersonal occlusion.
+            var hidden = HideSelfHeadRenderers(baby);
+            try
+            {
+                _eye.Render();
+                if (_idShader != null) _seg.Render();
+            }
+            finally
+            {
+                RestoreRenderers(hidden, baby);
+            }
             _hud.SetPreviews(_eyeRt, _segRt);
+        }
+
+        public RenderTexture EyeRenderTexture => _eyeRt;
+        public Camera EyeCamera => _eye;
+
+        public bool CaptureFirstPersonEyeNow()
+        {
+            if (_eye == null || _babies.Count == 0) return false;
+            CaptureVision();
+            return true;
+        }
+
+        static bool TryGetViewerEyePose(Actor actor, out Vector3 position, out Quaternion rotation)
+        {
+            if (actor.LocalAvatar != null && actor.LocalAvatar.IsVisible && actor.LocalAvatar.TryGetEyePose(out position, out rotation))
+                return true;
+            Transform leftEye = actor.Body.RigPivot("leftEye");
+            Transform rightEye = actor.Body.RigPivot("rightEye");
+            Transform head = actor.Body.RigPivot("head");
+            if (leftEye != null && rightEye != null && head != null)
+            {
+                rotation = head.rotation;
+                position = (leftEye.position + rightEye.position) * 0.5f + rotation * Vector3.forward * 0.03f;
+                return true;
+            }
+            Transform gaze = actor.Body.RigPivot("gaze");
+            if (gaze != null)
+            {
+                rotation = gaze.rotation;
+                position = gaze.position + rotation * Vector3.forward * 0.03f;
+                return true;
+            }
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            return false;
+        }
+
+        static List<Renderer> HideSelfHeadRenderers(Actor actor)
+        {
+            var hidden = new List<Renderer>();
+            if (actor.LocalAvatar != null && actor.LocalAvatar.IsVisible)
+            {
+                actor.LocalAvatar.SetSelfHeadVisible(false);
+                return hidden;
+            }
+            Transform head = actor.Body.RigPivot("head");
+            if (head != null)
+            {
+                foreach (var r in head.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r != null && r.enabled)
+                    {
+                        r.enabled = false;
+                        hidden.Add(r);
+                    }
+                }
+            }
+            return hidden;
+        }
+
+        static void RestoreRenderers(List<Renderer> hidden, Actor actor)
+        {
+            if (actor.LocalAvatar != null && actor.LocalAvatar.IsVisible)
+                actor.LocalAvatar.SetSelfHeadVisible(true);
+            for (int i = 0; i < hidden.Count; i++)
+                if (hidden[i] != null) hidden[i].enabled = true;
         }
 
         void SmoothAndApply(Actor actor, float[] target, float dt)
@@ -744,11 +819,17 @@ namespace DreamMachine.UnityBridge
             _eye = new GameObject("Baby Eye").AddComponent<Camera>();
             _eye.clearFlags = CameraClearFlags.SolidColor;
             _eye.backgroundColor = new Color(0.62f, 0.78f, 0.90f);
+            _eye.nearClipPlane = 0.02f;
+            _eye.farClipPlane = 50f;
+            _eye.fieldOfView = 72f;
             _eye.targetTexture = _eyeRt;
             _eye.enabled = false;
             _seg = new GameObject("Baby Segmentation").AddComponent<Camera>();
             _seg.clearFlags = CameraClearFlags.SolidColor;
             _seg.backgroundColor = Color.black;
+            _seg.nearClipPlane = 0.02f;
+            _seg.farClipPlane = 50f;
+            _seg.fieldOfView = 72f;
             _seg.targetTexture = _segRt;
             _seg.enabled = false;
             if (_idShader != null) _seg.SetReplacementShader(_idShader, "");

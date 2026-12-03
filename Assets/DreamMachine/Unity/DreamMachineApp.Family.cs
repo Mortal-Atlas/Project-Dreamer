@@ -27,7 +27,8 @@ namespace DreamMachine.UnityBridge
             for (int i = 0; i < _livingActors.Length && i < skeleton.Walkers.Length; i++)
             {
                 if (_livingActors[i] == null || _livingActors[i].Body == null || skeleton.Walkers[i] == null) continue;
-                // Do not overwrite joint/pelvis transforms when EmbodimentDriver owns the physics ragdoll.
+                // Never overwrite transforms owned by MentorEmbodiment (Merlin/Marie) or EmbodimentDriver (Arthur/Alice).
+                if (_livingActors[i].Body.GetComponent<MentorEmbodiment>() != null) continue;
                 if (_livingActors[i].Body.GetComponent<EmbodimentDriver>() != null) continue;
                 if (_sim.IsNight) continue;
                 _livingActors[i].Body.ApplyAgeGait(skeleton.Walkers[i].Pose);

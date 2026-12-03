@@ -44,8 +44,10 @@ namespace DreamMachine.UnityBridge
         void BuildLivingRoom()
         {
             var root = new GameObject("Household play and rest area").transform;
-            Transform floor = Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -0.08f, 1.2f), new Vector3(8.4f, 0.08f, 7.4f), "#C4A574");
-            if (floor.GetComponent<Collider>() == null) floor.gameObject.AddComponent<BoxCollider>();
+            Transform floor = Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -0.04f, 1.2f), new Vector3(8.4f, 0.08f, 7.4f), "#C4A574");
+            // Keep Ground (y=0) as the single authoritative floor collider so feet never step between two offset floor planes.
+            var floorCol = floor.GetComponent<Collider>();
+            if (floorCol != null) Destroy(floorCol);
             Piece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 1.2f, 4.85f), new Vector3(8.4f, 2.5f, 0.1f), "#F4E7D6");
             Piece(root, PrimitiveType.Cube, "South wall left", new Vector3(-2.5f, 1.2f, -2.4f), new Vector3(3.3f, 2.5f, 0.1f), "#F4E7D6");
             Piece(root, PrimitiveType.Cube, "South wall right", new Vector3(2.7f, 1.2f, -2.4f), new Vector3(2.9f, 2.5f, 0.1f), "#F4E7D6");
@@ -314,25 +316,16 @@ namespace DreamMachine.UnityBridge
                     haveGait = true;
                     if (!goingToBed) gait = new Vector3(posed.OffsetX, 0f, posed.OffsetZ);
                 }
-                Vector3 goal = new Vector3(state.X, 0f, state.Z) + gait;
+                bool isMentor = i < FamilySeats.Son;
+                Vector3 goal = new Vector3(state.X, 0f, state.Z);
+                if (!isMentor && haveGait && !goingToBed) goal += gait;
                 if (goingToBed) goal = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
-                var driver = actor.Body.GetComponent<EmbodimentDriver>();
-                if (driver == null) driver = actor.Body.gameObject.AddComponent<EmbodimentDriver>();
-                driver.SetPaused(_governor.Paused || _awaitingLifeChoice);
-                if (haveGait) driver.Offer(posed, goal, goingToBed);
-                float ageDays = actor.State != null ? actor.State.Physiology.AgeDays : HumanoidAnatomy.AdultAgeDays;
-                float development = haveGait && !posed.Scripted ? BodyGrowth.DevelopmentDays(ageDays) : HumanoidAnatomy.AdultAgeDays;
-                actor.Body.ApplyDevelopmentAge(development);
-                actor.Body.ShowEarlyClothes(!_researchPresentation);
-                actor.Pos = driver.HasRoot ? driver.WorldPosition : actor.Body.transform.position;
-                float moved = Vector3.Distance(previous, actor.Pos);
-                actor.GaitDistance += moved;
-                ShowIntent(actor, haveGait && posed.Intent && _researchPresentation, goal);
+
                 Vector3? attention = null;
                 if (state.Person >= 0)
                 {
                     var other = life.ReadPerson(state.Person);
-                    attention = new Vector3(other.X, state.Person < 2 ? 1.25f : .45f, other.Z);
+                    attention = new Vector3(other.X, state.Person < 2 ? 1.25f : .35f, other.Z);
                 }
                 else if (state.Item >= 0)
                     attention = _livingItems[state.Item].position + Vector3.up * (state.Item == 3 ? .18f : .13f);
@@ -345,26 +338,62 @@ namespace DreamMachine.UnityBridge
                 if (ballPractice) attention = _livingItems[HouseholdLife.BallItem].position;
                 bool acting = state.Phase == HomePhase.Act && state.Activity != HomeActivity.Sleep && state.Activity != HomeActivity.Rest &&
                     state.Activity != HomeActivity.Inspect;
-                bool seated = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && moved < .002f;
-                if (haveGait)
+                Vector3? contact = acting ? ContactPoint(state.Activity, state.Item, actor.Pos) : null;
+                int scan = life.ActiveSocketDecision(i);
+                if (acting && state.Activity == HomeActivity.Sort && scan >= 0)
+                    contact = _livingItems[HouseholdLife.SortingBoard].TransformPoint(SocketPositions[new SocketDecision(life.Experience(scan).Details).Choice]);
+
+                MentorEmbodiment mentorCtrl = null;
+                EmbodimentDriver driver = null;
+                if (isMentor)
                 {
-                    var hands = actor.Body.GetComponentsInChildren<GraspPoint>();
-                    for (int h = 0; h < hands.Length; h++) hands[h].Reaching = acting && posed.Hesitation < 0.2f;
+                    mentorCtrl = actor.Body.GetComponent<MentorEmbodiment>();
+                    if (mentorCtrl == null) mentorCtrl = actor.Body.gameObject.AddComponent<MentorEmbodiment>();
+                    actor.Body.ApplyDevelopmentAge(HumanoidAnatomy.AdultAgeDays);
+                    bool seatedNow = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && !mentorCtrl.Walking;
+                    bool teaching = state.Reason == HomeReason.Teach || (acting && state.Item >= 0);
+                    mentorCtrl.StepMentor(goal, attention, contact, teaching, seatedNow, sleeping, bed, _sim.SimSeconds, dt);
+                    actor.Pos = mentorCtrl.WorldPosition;
+                    actor.Yaw = mentorCtrl.YawDegrees;
                 }
-                // Closed-loop physical learning: feed real Unity PhysX joint error, stability, and mentor visual pose back into the kernel.
-                if (i >= FamilySeats.Son && !_governor.Paused && !_awaitingLifeChoice && !_sim.IsNight && _sim.TickCount >= _nextPhysicalFeedbackTick[i])
+                else
+                {
+                    driver = actor.Body.GetComponent<EmbodimentDriver>();
+                    if (driver == null) driver = actor.Body.gameObject.AddComponent<EmbodimentDriver>();
+                    driver.SetPaused(_governor.Paused || _awaitingLifeChoice);
+                    if (haveGait) driver.Offer(posed, goal, goingToBed);
+                    float ageDays = actor.State != null ? actor.State.Physiology.AgeDays : 0f;
+                    float development = BodyGrowth.DevelopmentDays(ageDays);
+                    actor.Body.ApplyDevelopmentAge(development);
+                    actor.Pos = driver.HasRoot ? driver.WorldPosition : actor.Body.transform.position;
+                    if (haveGait)
+                    {
+                        var hands = actor.Body.GetComponentsInChildren<GraspPoint>();
+                        for (int h = 0; h < hands.Length; h++) hands[h].Reaching = acting && posed.Hesitation < 0.2f;
+                    }
+                }
+
+                actor.Body.ShowEarlyClothes(!_researchPresentation);
+                float moved = Vector3.Distance(previous, actor.Pos);
+                actor.GaitDistance += moved;
+                ShowIntent(actor, !isMentor && haveGait && posed.Intent && _researchPresentation, goal);
+                bool seated = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && moved < .002f;
+
+                // Closed-loop physical learning: Arthur/Alice observe Merlin/Marie's external joint radians
+                // and adapt strictly from their own measured Unity PhysX outcomes.
+                if (!isMentor && driver != null && !_governor.Paused && !_awaitingLifeChoice && !_sim.IsNight && _sim.TickCount >= _nextPhysicalFeedbackTick[i])
                 {
                     _nextPhysicalFeedbackTick[i] = _sim.TickCount + 20;
                     int mentorSeat = i - 2;
-                    EmbodimentDriver mentorDriver = _livingActors[mentorSeat] != null && _livingActors[mentorSeat].Body != null
-                        ? _livingActors[mentorSeat].Body.GetComponent<EmbodimentDriver>()
+                    MentorEmbodiment mentorSource = _livingActors[mentorSeat] != null && _livingActors[mentorSeat].Body != null
+                        ? _livingActors[mentorSeat].Body.GetComponent<MentorEmbodiment>()
                         : null;
                     float[] observedMentorPose = null;
                     bool observedMentor = state.Observed > 0 || state.Phase == HomePhase.Observe;
-                    if (mentorDriver != null && mentorDriver.HasRoot && Vector3.Distance(driver.WorldPosition, mentorDriver.WorldPosition) <= 4.5f)
+                    if (mentorSource != null && Vector3.Distance(driver.WorldPosition, mentorSource.WorldPosition) <= 5.5f)
                     {
                         observedMentor = true;
-                        observedMentorPose = mentorDriver.MeasureExternalJointAngles();
+                        observedMentorPose = mentorSource.MeasureExternalJointAngles();
                     }
                     string targetName = state.Item >= 0 ? HouseholdLife.ItemName(state.Item) : "play-mat";
                     float targetDist = state.Item >= 0 ? Vector3.Distance(driver.WorldPosition, _livingItems[state.Item].position) : 0.35f;
@@ -372,18 +401,15 @@ namespace DreamMachine.UnityBridge
                         ? (haveGait ? posed.Stage.ToString().ToLowerInvariant() + "-posture" : "posture")
                         : state.Activity.ToString().ToLowerInvariant();
                     float measuredErr = driver.CurrentMeanJointErrorRad;
-                    bool stable = driver.IsPhysicallyStable;
-                    bool succeeded = stable && measuredErr < 0.55f;
+                    bool stable = driver.IsPhysicallyStable && driver.HasGroundContact;
+                    bool succeeded = stable && measuredErr < 0.65f;
                     _sim.RecordPhysicalLearningOutcome(life.PersonId(i), skillKey, targetName,
                         measuredErr, targetDist, stable, observedMentor, succeeded, observedMentorPose);
                 }
+
                 ShowDream(i, actor, sleeping && _showDreams, state.Replay >= 0 ? life.Experience(state.Replay) : default);
-                Vector3? contact = acting ? ContactPoint(state.Activity, state.Item, actor.Pos) : null;
-                int scan = life.ActiveSocketDecision(i);
-                if (acting && state.Activity == HomeActivity.Sort && scan >= 0)
-                    contact = _livingItems[HouseholdLife.SortingBoard].TransformPoint(SocketPositions[new SocketDecision(life.Experience(scan).Details).Choice]);
                 UpdateLocalAvatar(actor, attention, contact,
-                    seated, sleeping, acting && (state.Activity == HomeActivity.Eat || state.Activity == HomeActivity.Drink), dt);
+                    seated, sleeping, acting && (state.Activity == HomeActivity.Eat || state.Activity == HomeActivity.Drink), dt, mentorCtrl);
             }
             DrawPractice();
         }
@@ -406,7 +432,7 @@ namespace DreamMachine.UnityBridge
             }
         }
 
-        void UpdateLocalAvatar(Actor actor, Vector3? attention, Vector3? contact, bool seated, bool sleeping, bool consuming, float dt)
+        void UpdateLocalAvatar(Actor actor, Vector3? attention, Vector3? contact, bool seated, bool sleeping, bool consuming, float dt, MentorEmbodiment mentor = null)
         {
             // The supplied learner meshes have mature proportions. Infant and child anatomy retains its own view.
             bool ageAppropriate = HasAgeAppropriateAvatar(actor);
@@ -418,7 +444,7 @@ namespace DreamMachine.UnityBridge
             if (actor.LocalAvatar == null) return;
             bool visible = ageAppropriate;
             actor.LocalAvatar.SetVisible(visible);
-            if (visible) actor.LocalAvatar.Follow(attention, contact, seated, sleeping, consuming, _sim.SimSeconds, dt);
+            if (visible) actor.LocalAvatar.Follow(attention, contact, seated, sleeping, consuming, _sim.SimSeconds, dt, mentor);
         }
 
         static bool HasAgeAppropriateAvatar(Actor actor) =>
