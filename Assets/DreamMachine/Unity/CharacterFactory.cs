@@ -130,6 +130,24 @@ namespace DreamMachine.UnityBridge
             }
         }
 
+        internal Vector3 AnatomicalJointOffset(string name)
+        {
+            HumanoidDimensions d = Dimensions;
+            switch (name)
+            {
+                case "chest": return Vector3.up * (d.Torso * .82f);
+                case "head": return Vector3.up * (d.Torso * .18f + d.Neck + d.Head * .5f);
+            }
+            foreach (Limb limb in _limbs)
+            {
+                if (limb.Root.name == name)
+                    return Vector3.right * (limb.Side * (limb.Arm ? d.ShoulderWidth * .56f : d.HipWidth * .52f));
+                if (limb.Hinge.name == name) return Vector3.down * (limb.Arm ? d.UpperArm : d.Thigh);
+                if (limb.EndMesh.parent.name == name) return Vector3.down * (limb.Arm ? d.Forearm : d.Shin);
+            }
+            return Vector3.zero;
+        }
+
         static void ResizeCapsule(Transform mesh, float length, float diameter)
         {
             mesh.localPosition = Vector3.down * (length * 0.5f);
@@ -199,6 +217,45 @@ namespace DreamMachine.UnityBridge
             }
         }
 
+        internal void PlantFeet(Vector3 leftSole, Vector3 rightSole)
+        {
+            var leftSolePivot = RigPivot("leftSole");
+            var rightSolePivot = RigPivot("rightSole");
+            float extraReach = Mathf.Max(RequiredPelvisDrop(_leftHip, _leftAnkle, leftSolePivot, leftSole),
+                RequiredPelvisDrop(_rightHip, _rightAnkle, rightSolePivot, rightSole));
+            _pelvis.localPosition -= Vector3.up * Mathf.Min(.15f, extraReach);
+            PlantFoot(_leftHip, _leftKnee, _leftAnkle, leftSolePivot, leftSole);
+            PlantFoot(_rightHip, _rightKnee, _rightAnkle, rightSolePivot, rightSole);
+        }
+
+        float RequiredPelvisDrop(Transform hip, Transform ankle, Transform sole, Vector3 target)
+        {
+            if (hip == null || ankle == null || sole == null) return 0f;
+            Vector3 span = hip.position - target + _rootSpin.rotation * ankle.InverseTransformPoint(sole.position);
+            float legLength = Dimensions.Thigh + Dimensions.Shin - .002f;
+            float reachableHeight = Mathf.Sqrt(Mathf.Max(0f, legLength * legLength - span.x * span.x - span.z * span.z));
+            return Mathf.Max(0f, span.y - reachableHeight);
+        }
+
+        void PlantFoot(Transform hip, Transform knee, Transform ankle, Transform sole, Vector3 target)
+        {
+            if (hip == null || knee == null || ankle == null || sole == null) return;
+            var upright = _rootSpin.rotation;
+            Vector3 ankleTarget = target - upright * ankle.InverseTransformPoint(sole.position);
+            Vector3 span = ankleTarget - hip.position;
+            if (span.sqrMagnitude < .0001f) return;
+            float thigh = Dimensions.Thigh, shin = Dimensions.Shin;
+            float distance = Mathf.Clamp(span.magnitude, Mathf.Abs(thigh - shin) + .001f, thigh + shin - .001f);
+            Vector3 along = span.normalized;
+            Vector3 bend = Vector3.ProjectOnPlane(_rootSpin.forward, along).normalized;
+            float kneeAlong = (thigh * thigh + distance * distance - shin * shin) / (2f * distance);
+            float kneeOut = Mathf.Sqrt(Mathf.Max(0f, thigh * thigh - kneeAlong * kneeAlong));
+            Vector3 kneeTarget = hip.position + along * kneeAlong + bend * kneeOut;
+            hip.rotation = Quaternion.FromToRotation(upright * Vector3.down, kneeTarget - hip.position) * upright;
+            knee.rotation = Quaternion.FromToRotation(upright * Vector3.down, hip.position + along * distance - knee.position) * upright;
+            ankle.rotation = upright;
+        }
+
         public void SetShoulderAbducted(string joint, float pitchRad, float rollDeg, float yawDeg = 0f)
         {
             if (!_pivots.TryGetValue(joint, out Transform pivot) || pivot == null) return;
@@ -214,21 +271,32 @@ namespace DreamMachine.UnityBridge
         }
 
         public void ApplyHouseholdPose(Vector3? target, bool reach, bool seated, bool sleeping, float dt, float time)
+            => ApplyHouseholdPose(target, reach, seated, sleeping, dt, time, -1f);
+
+        public void ApplyHouseholdPose(Vector3? target, bool reach, bool seated, bool sleeping, float dt, float time,
+            float seatSurfaceY, Vector3? handTarget = null, float handWeight = 1f)
         {
             float blend = 1f - Mathf.Exp(-8f * dt);
             _seatAmount = Mathf.Lerp(_seatAmount, seated ? 1f : 0f, blend);
             _sleepAmount = Mathf.Lerp(_sleepAmount, sleeping ? 1f : 0f, blend);
             if (!Walking)
             {
-                float seatedHeight = Dimensions.AnkleHeight + Dimensions.Shin;
-                _pelvis.localPosition = Vector3.up * Mathf.Lerp(Mathf.Lerp(_pelvis.localPosition.y, seatedHeight, _seatAmount), .36f, _sleepAmount);
+                float seatedHeight = seatSurfaceY > 0.05f ? seatSurfaceY + 0.055f : (Dimensions.AnkleHeight + Dimensions.Shin);
+                _pelvis.localPosition = Vector3.up * Mathf.Lerp(Mathf.Lerp(_pelvis.localPosition.y, seatedHeight, _seatAmount), .09f, _sleepAmount);
                 float bend = _seatAmount * (1f - _sleepAmount);
-                _leftHip.localRotation = Quaternion.Slerp(_leftHip.localRotation, Quaternion.Euler(-89f, 0f, 0f), bend);
-                _rightHip.localRotation = Quaternion.Slerp(_rightHip.localRotation, Quaternion.Euler(-89f, 0f, 0f), bend);
-                _leftKnee.localRotation = Quaternion.Slerp(_leftKnee.localRotation, Quaternion.Euler(89f, 0f, 0f), bend);
-                _rightKnee.localRotation = Quaternion.Slerp(_rightKnee.localRotation, Quaternion.Euler(89f, 0f, 0f), bend);
+                _leftHip.localRotation = Quaternion.Slerp(_leftHip.localRotation, Quaternion.Euler(-86f, 0f, -5f), bend);
+                _rightHip.localRotation = Quaternion.Slerp(_rightHip.localRotation, Quaternion.Euler(-86f, 0f, 5f), bend);
+                _leftKnee.localRotation = Quaternion.Slerp(_leftKnee.localRotation, Quaternion.Euler(86f, 0f, 0f), bend);
+                _rightKnee.localRotation = Quaternion.Slerp(_rightKnee.localRotation, Quaternion.Euler(86f, 0f, 0f), bend);
+                if (_seatAmount > 0.2f && _sleepAmount < 0.2f)
+                {
+                    SetShoulderAbducted("leftShoulder", -0.26f, -15f);
+                    SetShoulderAbducted("rightShoulder", -0.26f, 15f);
+                    SetJoint("leftElbow", -0.68f);
+                    SetJoint("rightElbow", -0.68f);
+                }
             }
-            _pelvis.localRotation = Quaternion.Euler(-90f * _sleepAmount, 0f, 0f);
+            _pelvis.localRotation = Quaternion.Euler(-88f * _sleepAmount, 0f, 0f);
             Quaternion head = Quaternion.identity;
             if (target.HasValue && !sleeping)
             {
@@ -239,17 +307,17 @@ namespace DreamMachine.UnityBridge
                     float pitch = Mathf.Clamp(-Mathf.Atan2(aim.y, new Vector2(aim.x, aim.z).magnitude) * Mathf.Rad2Deg, -20f, 32f);
                     head = Quaternion.Euler(pitch, yaw, 0f);
                 }
-                if (reach && !Walking)
-                {
-                    Transform shoulder = RigPivot("rightShoulder");
-                    Vector3 handAim = shoulder.parent.InverseTransformDirection(target.Value - shoulder.position);
-                    // Keep reach vector anatomically outside the torso centerline so the arm never cuts through the chest.
-                    if (handAim.x < 0.04f) handAim.x = 0.04f;
-                    if (handAim.z < 0.08f) handAim.z = 0.08f;
-                    if (handAim.sqrMagnitude > .0001f)
-                        shoulder.localRotation = Quaternion.Slerp(shoulder.localRotation, Quaternion.FromToRotation(Vector3.down, handAim.normalized), .72f);
-                    SetJoint("rightElbow", -.42f);
-                }
+            }
+            Vector3? reachPoint = handTarget ?? target;
+            if (reach && !Walking && reachPoint.HasValue)
+            {
+                Transform shoulder = RigPivot("rightShoulder");
+                Vector3 handAim = shoulder.parent.InverseTransformDirection(reachPoint.Value - shoulder.position);
+                handAim.x = Mathf.Max(.04f, handAim.x);
+                handAim.z = Mathf.Max(.08f, handAim.z);
+                shoulder.localRotation = Quaternion.Slerp(shoulder.localRotation,
+                    Quaternion.FromToRotation(Vector3.down, handAim.normalized), .72f * handWeight);
+                SetJoint("rightElbow", Mathf.Lerp(-.18f, -.42f, handWeight));
             }
             _head.localRotation = Quaternion.Slerp(_head.localRotation, head, blend);
             float blinkTime = Mathf.Repeat(time + (AnatomySeed % 11) * .29f, 4.7f);
@@ -289,24 +357,36 @@ namespace DreamMachine.UnityBridge
                 _head.localRotation = Quaternion.Euler(sample.HeadPitch * Mathf.Rad2Deg, sample.HeadYaw * Mathf.Rad2Deg, 0f);
         }
 
-        public void ApplyBedPose(BedSlot bed, float settled)
+        public void ApplyBedPose(BedSlot bed, float settled, float yaw = 0f)
         {
             Walking = false;
             if (settled < 0f) settled = 0f;
             if (settled > 1f) settled = 1f;
             if (_rootSpin != null)
-                _rootSpin.localRotation = Quaternion.Euler(0f, bed.YawDegrees, bed.OnSide ? 75f * settled : 0f);
+                _rootSpin.localRotation = Quaternion.Euler(0f, yaw, 0f);
             if (_pelvis != null)
             {
-                _pelvis.localPosition = Vector3.up * 0.04f;
-                _pelvis.localRotation = Quaternion.Euler(-88f * settled, 0f, 0f);
+                float standH = Dimensions.PelvisHeight > 0.1f ? Dimensions.PelvisHeight : 0.85f;
+                _pelvis.localPosition = Vector3.up * Mathf.Lerp(standH * 0.48f, 0.085f, settled);
+                // The hips and legs settle along the mattress. The head tilt keeps the face toward the ceiling.
+                _pelvis.localRotation = Quaternion.Euler(-90f * settled, 0f, bed.OnSide ? 24f * settled : 0f);
             }
-            SetJoint("leftHip", 0.12f * settled);
-            SetJoint("rightHip", 0.12f * settled);
-            SetJoint("leftKnee", 0.08f * settled);
-            SetJoint("rightKnee", 0.08f * settled);
-            SetJoint("leftShoulder", -0.2f * settled);
-            SetJoint("rightShoulder", -0.15f * settled);
+            if (_neck != null) _neck.localRotation = Quaternion.identity;
+            if (_head != null) _head.localRotation = Quaternion.Euler(14f * settled, 0f, 0f);
+            SetJoint("leftHip", -.07f * settled);
+            SetJoint("rightHip", -.07f * settled);
+            SetJoint("leftKnee", .08f * settled);
+            SetJoint("rightKnee", .08f * settled);
+            SetJoint("leftAnkle", 0f);
+            SetJoint("rightAnkle", 0f);
+            SetShoulderAbducted("leftShoulder", -0.10f * settled, -14f);
+            SetShoulderAbducted("rightShoulder", -0.10f * settled, 14f);
+            SetJoint("leftElbow", -0.24f * settled);
+            SetJoint("rightElbow", -0.24f * settled);
+            Transform lEye = RigPivot("leftEye");
+            Transform rEye = RigPivot("rightEye");
+            if (lEye != null) lEye.localScale = new Vector3(1f, Mathf.Lerp(1f, 0.12f, settled), 1f);
+            if (rEye != null) rEye.localScale = new Vector3(1f, Mathf.Lerp(1f, 0.12f, settled), 1f);
         }
 
         public void SetJoint(string joint, float radians)
@@ -540,7 +620,7 @@ namespace DreamMachine.UnityBridge
         }
 
         public static Transform Primitive(Transform parent, PrimitiveType type, Material source, Color color,
-            Vector3 localPos, Vector3 localScale, int numericId, bool anatomyEnvelope = false)
+            Vector3 localPos, Vector3 localScale, int numericId, bool anatomyEnvelope = false, bool keepCollider = false)
         {
             var go = GameObject.CreatePrimitive(type);
             go.name = type.ToString();
@@ -550,8 +630,13 @@ namespace DreamMachine.UnityBridge
             var collider = go.GetComponent<Collider>();
             if (collider != null)
             {
-                if (anatomyEnvelope) collider.enabled = false;
-                else Object.Destroy(collider);
+                if (keepCollider) collider.isTrigger = false;
+                else if (anatomyEnvelope) collider.enabled = false;
+                else
+                {
+                    collider.enabled = false;
+                    Object.Destroy(collider);
+                }
             }
             var renderer = go.GetComponent<Renderer>();
             renderer.sharedMaterial = MakeMaterial(source, color, numericId);

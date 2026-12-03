@@ -193,6 +193,129 @@ namespace DreamMachine.Development
     }
 
     /// <summary>
+    /// Pure-C# serializable snapshot of an articulated learner's complete physical state (root + 15 bones),
+    /// velocities, smoothed joint drives, scale, caregiver support/hold state, and grasped object.
+    /// Enables atomic checkpoint restore without limb deformation or joint explosion.
+    /// </summary>
+    public sealed class InfantPhysicalSnapshot
+    {
+        public const int ExpectedBoneCount = 15;
+        public bool Valid;
+        public float AppliedScale;
+        public float RootPosX, RootPosY, RootPosZ;
+        public float RootRotX, RootRotY, RootRotZ, RootRotW = 1f;
+        public float RootLinVelX, RootLinVelY, RootLinVelZ;
+        public float RootAngVelX, RootAngVelY, RootAngVelZ;
+        public int BoneCount;
+        public float[] BoneRelRot;
+        public float[] BoneSmooth;
+        public float[] BoneLinVel;
+        public float[] BoneAngVel;
+        public bool HeldByCaregiver, HeadSupported, Sleeping;
+        public int HeldBySeat = -1;
+        public float CareSupportWeight;
+        public string GraspedObjectId = "";
+        public int GraspHand = -1;
+
+        public Dictionary<string, object> ToData()
+        {
+            return new Dictionary<string, object>
+            {
+                { "valid", Valid ? 1 : 0 },
+                { "scale", SafeFloat(AppliedScale, 0.30f) },
+                { "rx", SafeFloat(RootPosX) },
+                { "ry", SafeFloat(RootPosY) },
+                { "rz", SafeFloat(RootPosZ) },
+                { "qx", SafeFloat(RootRotX) },
+                { "qy", SafeFloat(RootRotY) },
+                { "qz", SafeFloat(RootRotZ) },
+                { "qw", SafeFloat(RootRotW, 1f) },
+                { "vx", SafeFloat(RootLinVelX) },
+                { "vy", SafeFloat(RootLinVelY) },
+                { "vz", SafeFloat(RootLinVelZ) },
+                { "wx", SafeFloat(RootAngVelX) },
+                { "wy", SafeFloat(RootAngVelY) },
+                { "wz", SafeFloat(RootAngVelZ) },
+                { "bones", BoneCount },
+                { "relRot", ToFloatList(BoneRelRot) },
+                { "smooth", ToFloatList(BoneSmooth) },
+                { "linVel", ToFloatList(BoneLinVel) },
+                { "angVel", ToFloatList(BoneAngVel) },
+                { "held", HeldByCaregiver ? 1 : 0 },
+                { "headSup", HeadSupported ? 1 : 0 },
+                { "sleep", Sleeping ? 1 : 0 },
+                { "heldSeat", HeldBySeat },
+                { "careW", SafeFloat(CareSupportWeight) },
+                { "grasp", GraspedObjectId ?? "" },
+                { "graspHand", GraspHand }
+            };
+        }
+
+        public static InfantPhysicalSnapshot FromData(Dictionary<string, object> data)
+        {
+            if (data == null) return null;
+            var snap = new InfantPhysicalSnapshot();
+            if (data.ContainsKey("valid")) snap.Valid = MiniJson.AsInt(data["valid"]) != 0;
+            if (data.ContainsKey("scale")) snap.AppliedScale = SafeFloat(MiniJson.AsFloat(data["scale"]), 0.30f);
+            if (data.ContainsKey("rx")) snap.RootPosX = SafeFloat(MiniJson.AsFloat(data["rx"]));
+            if (data.ContainsKey("ry")) snap.RootPosY = SafeFloat(MiniJson.AsFloat(data["ry"]));
+            if (data.ContainsKey("rz")) snap.RootPosZ = SafeFloat(MiniJson.AsFloat(data["rz"]));
+            if (data.ContainsKey("qx")) snap.RootRotX = SafeFloat(MiniJson.AsFloat(data["qx"]));
+            if (data.ContainsKey("qy")) snap.RootRotY = SafeFloat(MiniJson.AsFloat(data["qy"]));
+            if (data.ContainsKey("qz")) snap.RootRotZ = SafeFloat(MiniJson.AsFloat(data["qz"]));
+            if (data.ContainsKey("qw")) snap.RootRotW = SafeFloat(MiniJson.AsFloat(data["qw"]), 1f);
+            if (data.ContainsKey("vx")) snap.RootLinVelX = SafeFloat(MiniJson.AsFloat(data["vx"]));
+            if (data.ContainsKey("vy")) snap.RootLinVelY = SafeFloat(MiniJson.AsFloat(data["vy"]));
+            if (data.ContainsKey("vz")) snap.RootLinVelZ = SafeFloat(MiniJson.AsFloat(data["vz"]));
+            if (data.ContainsKey("wx")) snap.RootAngVelX = SafeFloat(MiniJson.AsFloat(data["wx"]));
+            if (data.ContainsKey("wy")) snap.RootAngVelY = SafeFloat(MiniJson.AsFloat(data["wy"]));
+            if (data.ContainsKey("wz")) snap.RootAngVelZ = SafeFloat(MiniJson.AsFloat(data["wz"]));
+            if (data.ContainsKey("bones")) snap.BoneCount = MiniJson.AsInt(data["bones"]);
+            if (data.ContainsKey("relRot")) snap.BoneRelRot = FromFloatList(data["relRot"], ExpectedBoneCount * 4);
+            if (data.ContainsKey("smooth")) snap.BoneSmooth = FromFloatList(data["smooth"], ExpectedBoneCount * 3);
+            if (data.ContainsKey("linVel")) snap.BoneLinVel = FromFloatList(data["linVel"], ExpectedBoneCount * 3);
+            if (data.ContainsKey("angVel")) snap.BoneAngVel = FromFloatList(data["angVel"], ExpectedBoneCount * 3);
+            if (data.ContainsKey("held")) snap.HeldByCaregiver = MiniJson.AsInt(data["held"]) != 0;
+            if (data.ContainsKey("headSup")) snap.HeadSupported = MiniJson.AsInt(data["headSup"]) != 0;
+            if (data.ContainsKey("sleep")) snap.Sleeping = MiniJson.AsInt(data["sleep"]) != 0;
+            if (data.ContainsKey("heldSeat")) snap.HeldBySeat = MiniJson.AsInt(data["heldSeat"]);
+            if (data.ContainsKey("careW"))
+            {
+                float cw = SafeFloat(MiniJson.AsFloat(data["careW"]));
+                snap.CareSupportWeight = cw < 0f ? 0f : cw > 1f ? 1f : cw;
+            }
+            if (data.ContainsKey("grasp")) snap.GraspedObjectId = MiniJson.AsString(data["grasp"]);
+            if (data.ContainsKey("graspHand")) snap.GraspHand = MiniJson.AsInt(data["graspHand"]);
+            if (snap.BoneCount != ExpectedBoneCount || snap.BoneRelRot == null || snap.BoneRelRot.Length != ExpectedBoneCount * 4)
+                snap.Valid = false;
+            return snap;
+        }
+
+        static List<object> ToFloatList(float[] src)
+        {
+            if (src == null) return new List<object>(0);
+            var list = new List<object>(src.Length);
+            for (int i = 0; i < src.Length; i++)
+                list.Add(SafeFloat(src[i]));
+            return list;
+        }
+
+        static float[] FromFloatList(object raw, int maxLen)
+        {
+            var arr = MiniJson.AsArray(raw);
+            if (arr.Count == 0) return null;
+            int n = arr.Count > maxLen ? maxLen : arr.Count;
+            var result = new float[n];
+            for (int i = 0; i < n; i++)
+                result[i] = SafeFloat(MiniJson.AsFloat(arr[i]));
+            return result;
+        }
+
+        static float SafeFloat(float v, float fallback = 0f) =>
+            float.IsNaN(v) || float.IsInfinity(v) ? fallback : v;
+    }
+
+    /// <summary>
     /// Per-infant physiological need regulation, persistent curiosity, functional developmental milestones,
     /// and experience-built caregiver attachment. Zero allocations per tick.
     /// </summary>
@@ -239,6 +362,7 @@ namespace DreamMachine.Development
         public FunctionalMilestoneState Milestones;
         public IntentionRecord CurrentIntention;
         public InfantJointCommand MotorCommand;
+        public InfantPhysicalSnapshot PhysicalSnapshot;
 
         InfantMotorBehavior _prevBehavior;
         float _motorPhaseSec;
@@ -301,6 +425,7 @@ namespace DreamMachine.Development
                 Tick = 0
             };
             MotorCommand = default;
+            PhysicalSnapshot = null;
         }
 
         public bool NeedsCaregiverAttention =>
@@ -1359,7 +1484,7 @@ namespace DreamMachine.Development
 
         public Dictionary<string, object> ToData()
         {
-            return new Dictionary<string, object>
+            var dict = new Dictionary<string, object>
             {
                 { "loneliness", Loneliness },
                 { "discomfort", Discomfort },
@@ -1379,6 +1504,10 @@ namespace DreamMachine.Development
                 { "posZ", LastPhysicalPosZ },
                 { "yawDeg", LastPhysicalYawDeg },
                 { "hasPose", HasSavedPhysicalPose ? 1 : 0 },
+                { "beingHeld", BeingHeld ? 1 : 0 },
+                { "heldBySeat", HeldBySeat },
+                { "headSup", HeadSupported ? 1 : 0 },
+                { "carePhase", (int)CarePhase },
                 { "msMask", EncodeMilestoneMask() },
                 { "msRollDeg", Milestones.MaxMeasuredRollDeg },
                 { "msChestLift", Milestones.MaxMeasuredChestLiftM },
@@ -1397,6 +1526,9 @@ namespace DreamMachine.Development
                 { "msSitP", Milestones.SitProgress },
                 { "msStandP", Milestones.StandProgress }
             };
+            if (PhysicalSnapshot != null && PhysicalSnapshot.Valid)
+                dict["physSnap"] = PhysicalSnapshot.ToData();
+            return dict;
         }
 
         public void LoadData(Dictionary<string, object> data)
@@ -1425,6 +1557,16 @@ namespace DreamMachine.Development
             if (data.ContainsKey("posZ")) LastPhysicalPosZ = MiniJson.AsFloat(data["posZ"]);
             if (data.ContainsKey("yawDeg")) LastPhysicalYawDeg = MiniJson.AsFloat(data["yawDeg"]);
             if (data.ContainsKey("hasPose")) HasSavedPhysicalPose = MiniJson.AsInt(data["hasPose"]) != 0;
+            if (data.ContainsKey("beingHeld")) BeingHeld = MiniJson.AsInt(data["beingHeld"]) != 0;
+            if (data.ContainsKey("heldBySeat")) HeldBySeat = MiniJson.AsInt(data["heldBySeat"]);
+            if (data.ContainsKey("headSup")) HeadSupported = MiniJson.AsInt(data["headSup"]) != 0;
+            if (data.ContainsKey("carePhase"))
+            {
+                int cp = MiniJson.AsInt(data["carePhase"]);
+                if (Enum.IsDefined(typeof(CaregivingPhase), (byte)cp)) CarePhase = (CaregivingPhase)cp;
+            }
+            if (data.ContainsKey("physSnap") && data["physSnap"] is Dictionary<string, object> psDict)
+                PhysicalSnapshot = InfantPhysicalSnapshot.FromData(psDict);
             if (data.ContainsKey("msMask")) DecodeMilestoneMask(MiniJson.AsInt(data["msMask"]));
             if (data.ContainsKey("msRollDeg")) Milestones.MaxMeasuredRollDeg = MiniJson.AsFloat(data["msRollDeg"]);
             if (data.ContainsKey("msChestLift")) Milestones.MaxMeasuredChestLiftM = MiniJson.AsFloat(data["msChestLift"]);

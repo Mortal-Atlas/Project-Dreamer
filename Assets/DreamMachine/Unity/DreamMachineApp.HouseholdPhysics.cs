@@ -1,0 +1,277 @@
+using DreamMachine.Sim;
+using UnityEngine;
+using Numerics = System.Numerics;
+
+namespace DreamMachine.UnityBridge
+{
+    public sealed partial class DreamMachineApp
+    {
+        readonly Rigidbody[] _householdBodies = new Rigidbody[(int)HouseholdBody.Count];
+        readonly HouseholdBodyState[] _householdDefaults = new HouseholdBodyState[(int)HouseholdBody.Count];
+        readonly HouseholdBodyState[] _householdPaused = new HouseholdBodyState[(int)HouseholdBody.Count];
+        readonly bool[] _householdEscaped = new bool[(int)HouseholdBody.Count];
+        PhysicsMaterial _householdWood, _householdRubber;
+        const int HouseholdPropLayer = 8;
+        readonly System.Collections.Generic.List<(Transform Pivot, Rigidbody Body)> _mentorContactBodies =
+            new System.Collections.Generic.List<(Transform, Rigidbody)>();
+        bool _householdBodiesPaused, _ballInTransfer;
+
+        Mesh _ballSeamMesh;
+
+        void BuildBallSeam(Transform ball, float radius)
+        {
+            const int segments = 64;
+            const float halfBand = .006f;
+            var vertices = new Vector3[segments * 2];
+            var normals = new Vector3[vertices.Length];
+            var triangles = new int[segments * 6];
+            float edgeRadius = Mathf.Sqrt(radius * radius - halfBand * halfBand) + .0008f;
+            for (int i = 0; i < segments; i++)
+            {
+                float angle = i * (2f * Mathf.PI / segments);
+                var edge = new Vector3(Mathf.Cos(angle) * edgeRadius, 0f, Mathf.Sin(angle) * edgeRadius);
+                int lower = 2 * i, upper = lower + 1, next = (lower + 2) % vertices.Length;
+                vertices[lower] = edge + Vector3.down * halfBand;
+                vertices[upper] = edge + Vector3.up * halfBand;
+                normals[lower] = vertices[lower].normalized;
+                normals[upper] = vertices[upper].normalized;
+                int t = i * 6;
+                triangles[t] = lower; triangles[t + 1] = upper; triangles[t + 2] = next;
+                triangles[t + 3] = upper; triangles[t + 4] = next + 1; triangles[t + 5] = next;
+            }
+            var seam = new GameObject("Ball seam", typeof(MeshFilter), typeof(MeshRenderer));
+            seam.transform.SetParent(ball, false);
+            _ballSeamMesh = new Mesh { name = "Ball seam", vertices = vertices, normals = normals, triangles = triangles };
+            seam.GetComponent<MeshFilter>().sharedMesh = _ballSeamMesh;
+            seam.GetComponent<MeshRenderer>().sharedMaterial = CharacterFactory.MakeMaterial(_unlit, CharacterFactory.Hex("#F4D09F"), 0);
+        }
+
+        Rigidbody RegisterHouseholdBody(HouseholdBody id, Transform root, float mass)
+        {
+            var body = root.gameObject.AddComponent<Rigidbody>();
+            var contact = root.gameObject.AddComponent<HouseholdPropContact>();
+            contact.App = this;
+            contact.Id = id;
+            foreach (var collider in root.GetComponentsInChildren<Collider>())
+                collider.gameObject.layer = HouseholdPropLayer;
+            body.mass = mass;
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            body.linearDamping = 0.04f;
+            body.angularDamping = 0.09f;
+            body.maxAngularVelocity = 40f;
+            body.maxLinearVelocity = 16f;
+            body.maxDepenetrationVelocity = 2f;
+            body.solverIterations = 12;
+            body.solverVelocityIterations = 6;
+            // Use simulation poses directly for the renderer, contact sensors, and the checkpoint.
+            body.interpolation = RigidbodyInterpolation.None;
+            _householdBodies[(int)id] = body;
+            _householdDefaults[(int)id] = BodyState(body, false);
+            return body;
+        }
+
+        void BuildMentorContacts(Actor actor)
+        {
+            Add("leftHand", new Vector3(.09f, .13f, .10f), Vector3.down * .055f);
+            Add("rightHand", new Vector3(.09f, .13f, .10f), Vector3.down * .055f);
+            Add("leftFoot", new Vector3(.11f, .07f, .22f), new Vector3(0f, -.05f, .065f));
+            Add("rightFoot", new Vector3(.11f, .07f, .22f), new Vector3(0f, -.05f, .065f));
+            Add("chest", new Vector3(.32f, .28f, .20f), Vector3.zero);
+
+            void Add(string name, Vector3 size, Vector3 center)
+            {
+                var pivot = actor.Body.RigPivot(name);
+                var go = new GameObject(actor.Spec.Id + " " + name + " contact");
+                go.transform.SetParent(transform, false);
+                go.transform.SetPositionAndRotation(pivot.position, pivot.rotation);
+                var collider = go.AddComponent<BoxCollider>();
+                collider.size = size;
+                collider.center = center;
+                collider.excludeLayers = ~(1 << HouseholdPropLayer);
+                collider.layerOverridePriority = 10;
+                var contact = go.AddComponent<HouseholdMentorContact>();
+                contact.PersonId = actor.Spec.Id;
+                var body = go.AddComponent<Rigidbody>();
+                body.isKinematic = true;
+                body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+                _mentorContactBodies.Add((pivot, body));
+            }
+        }
+
+        void FixedUpdate()
+        {
+            if (!_ready || _sim?.Home == null) return;
+            UpdateMentorContacts(snap: false);
+        }
+
+        void UpdateMentorContacts(bool snap)
+        {
+            foreach (var (pivot, body) in _mentorContactBodies)
+            {
+                if (snap)
+                {
+                    body.position = pivot.position;
+                    body.rotation = pivot.rotation;
+                }
+                else
+                {
+                    body.MovePosition(pivot.position);
+                    body.MoveRotation(pivot.rotation);
+                }
+            }
+        }
+
+        static HouseholdBodyState BodyState(Rigidbody body, bool escaped)
+        {
+            Quaternion q = body.rotation;
+            return new HouseholdBodyState(ToNumerics(body.position), new Numerics.Quaternion(q.x, q.y, q.z, q.w),
+                ToNumerics(body.linearVelocity), ToNumerics(body.angularVelocity), body.IsSleeping(), escaped);
+        }
+
+        static Numerics.Vector3 ToNumerics(Vector3 v) => new Numerics.Vector3(v.x, v.y, v.z);
+        static Vector3 ToUnity(Numerics.Vector3 v) => new Vector3(v.X, v.Y, v.Z);
+
+        static void ApplyBodyState(Rigidbody body, HouseholdBodyState state, bool paused)
+        {
+            body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+            body.isKinematic = paused;
+            body.detectCollisions = true;
+            body.position = ToUnity(state.Position);
+            var q = state.Rotation;
+            body.rotation = new Quaternion(q.X, q.Y, q.Z, q.W);
+            body.transform.SetPositionAndRotation(body.position, body.rotation);
+            if (paused) return;
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            body.linearVelocity = ToUnity(state.Velocity);
+            body.angularVelocity = ToUnity(state.AngularVelocity);
+            if (state.Sleeping) body.Sleep();
+            else body.WakeUp();
+        }
+
+        void RestoreHouseholdBodies()
+        {
+            if (_sim.Home == null || _householdBodies[0] == null) return;
+            _ballInTransfer = false;
+            System.Array.Clear(_propContacts, 0, _propContacts.Length);
+            _householdBodiesPaused = _governor.Paused || _awaitingLifeChoice;
+            for (int i = 0; i < _householdBodies.Length; i++)
+            {
+                var id = (HouseholdBody)i;
+                var body = _householdBodies[i];
+                if (body == null) continue;
+                if (!_sim.Home.ReadPhysicalBody(id, out var state))
+                {
+                    state = _householdDefaults[i];
+                    if (id == HouseholdBody.Ball)
+                    {
+                        var ball = _sim.Home.ReadBallPose();
+                        state = new HouseholdBodyState(ToNumerics(BallPosition(ball)),
+                            new Numerics.Quaternion(ball.Qx, ball.Qy, ball.Qz, ball.Qw),
+                            Numerics.Vector3.Zero, Numerics.Vector3.Zero, false, false);
+                    }
+                    if (id == HouseholdBody.BoxLid && _sim.Home.ReadItem(3).Value != 0)
+                    {
+                        var open = Quaternion.Euler(-73f, 0f, 0f);
+                        state = new HouseholdBodyState(state.Position, new Numerics.Quaternion(open.x, open.y, open.z, open.w),
+                            Numerics.Vector3.Zero, Numerics.Vector3.Zero, false, false);
+                    }
+                }
+                _householdEscaped[i] = state.Escaped;
+                _householdPaused[i] = state;
+                ApplyBodyState(body, state, _householdBodiesPaused);
+            }
+            Physics.SyncTransforms();
+            ObserveHouseholdBodies();
+        }
+
+        void SetHouseholdBodiesPaused(bool paused)
+        {
+            if (paused == _householdBodiesPaused || _householdBodies[0] == null) return;
+            for (int i = 0; i < _householdBodies.Length; i++)
+            {
+                var body = _householdBodies[i];
+                if (body == null || (i == 0 && _ballInTransfer)) continue;
+                if (paused) _householdPaused[i] = BodyState(body, _householdEscaped[i]);
+                ApplyBodyState(body, _householdPaused[i], paused);
+            }
+            _householdBodiesPaused = paused;
+        }
+
+        void ObserveHouseholdBodies()
+        {
+            var home = _sim.Home;
+            if (home == null || _householdBodies[0] == null) return;
+            for (int i = 0; i < _householdBodies.Length; i++)
+            {
+                var body = _householdBodies[i];
+                if (body == null || (i == 0 && _ballInTransfer)) continue;
+                Vector3 pos = body.position;
+                if (!_householdEscaped[i] && (pos.y < -0.25f || Mathf.Abs(pos.x) > 16f || Mathf.Abs(pos.z) > 16f))
+                {
+                    _householdEscaped[i] = true;
+                    Debug.LogError($"Household physics failure at tick {_sim.TickCount}: {(HouseholdBody)i} left the world at {pos}.", body);
+                }
+                var sample = _householdBodiesPaused ? _householdPaused[i] : BodyState(body, _householdEscaped[i]);
+                if (sample.Valid) home.ObservePhysicalBody((HouseholdBody)i, sample);
+                var candidate = _propContacts[i];
+                if (!candidate.Pending) continue;
+                if (Time.fixedTime > candidate.Deadline || _householdEscaped[i])
+                    _propContacts[i] = default;
+                else if (!_householdBodiesPaused && (Vector3.Distance(pos, candidate.Position) >= .015f ||
+                    Quaternion.Angle(body.rotation, candidate.Rotation) >= 8f))
+                {
+                    home.ObserveObjectContact(candidate.Actor, (HouseholdBody)i);
+                    _propContacts[i] = default;
+                }
+            }
+        }
+
+        readonly (bool Pending, int Actor, Vector3 Position, Quaternion Rotation, float Deadline)[] _propContacts =
+            new (bool, int, Vector3, Quaternion, float)[(int)HouseholdBody.Count];
+
+        internal bool ObservePropCollision(HouseholdBody id, Collision collision)
+        {
+            int i = (int)id;
+            if (_householdBodiesPaused || (id == HouseholdBody.Ball && _ballInTransfer) ||
+                _householdEscaped[i] || collision.impulse.magnitude < .003f) return false;
+            var person = collision.collider.GetComponentInParent<SegmentedBody>();
+            var mentor = collision.collider.GetComponent<HouseholdMentorContact>();
+            string actor = person != null ? person.PersonId : mentor != null ? mentor.PersonId : null;
+            if (actor == null) return false;
+            int seat = _sim.Home.FindPerson(actor);
+            if (seat < 0) return false;
+            var body = _householdBodies[i];
+            _propContacts[i] = (true, seat, body.position, body.rotation, Time.fixedTime + .18f);
+            return true;
+        }
+
+        void UpdateBallTransferBody()
+        {
+            var body = _householdBodies[(int)HouseholdBody.Ball];
+            if (body == null) return;
+            bool transferring = _sim.Home.BallTransferRunning && _practiceHand != null;
+            if (transferring)
+            {
+                if (!_ballInTransfer)
+                {
+                    body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                    body.isKinematic = true;
+                    body.detectCollisions = false;
+                    _ballInTransfer = true;
+                }
+                body.transform.SetPositionAndRotation(_ballOrigin + _practiceHand.ObjectPosition, _practiceHand.ObjectRotation);
+            }
+            else if (_ballInTransfer)
+            {
+                _ballInTransfer = false;
+                var pose = _sim.Home.ReadBallTransferPose();
+                var state = new HouseholdBodyState(ToNumerics(BallPosition(pose)),
+                    new Numerics.Quaternion(pose.Qx, pose.Qy, pose.Qz, pose.Qw),
+                    Numerics.Vector3.Zero, Numerics.Vector3.Zero, false, false);
+                _householdPaused[0] = state;
+                ApplyBodyState(body, state, _householdBodiesPaused);
+                _sim.Home.ObservePhysicalBody(HouseholdBody.Ball, state);
+            }
+        }
+    }
+}

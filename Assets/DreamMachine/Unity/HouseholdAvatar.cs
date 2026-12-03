@@ -20,7 +20,8 @@ namespace DreamMachine.UnityBridge
         readonly Vector3 _restHips;
         readonly Vector3 _rightPalm;
         readonly float _height, _ground;
-        float _reachWeight;
+        float _reachWeight, _mouthOpen, _animationTime;
+        Vector3 _reachTarget, _lookDirection;
         bool? _visible;
 
         struct Bone
@@ -248,6 +249,11 @@ namespace DreamMachine.UnityBridge
         }
 
         public bool IsVisible => _visible == true && _vrm != null && _vrm.gameObject.activeSelf;
+        public Vector3 HipsWorldPosition => _hips.Target != null ? _hips.Target.position : Vector3.zero;
+        public Vector3 HeadWorldPosition => _head.Target != null ? _head.Target.position : Vector3.zero;
+        public Vector3 LeftFootWorldPosition => _leftLeg != null && _leftLeg.End.Target != null ? _leftLeg.End.Target.position : Vector3.zero;
+        public Vector3 RightFootWorldPosition => _rightLeg != null && _rightLeg.End.Target != null ? _rightLeg.End.Target.position : Vector3.zero;
+        public Vector3 TorsoUpWorld => (_head.Target != null && _hips.Target != null) ? (_head.Target.position - _hips.Target.position).normalized : Vector3.up;
 
         public bool TryGetEyePose(out Vector3 position, out Quaternion rotation)
         {
@@ -320,25 +326,48 @@ namespace DreamMachine.UnityBridge
             _root.rotation = _spin.rotation;
             float stand = GroundedGait.PelvisHeight(dimensions, false);
             float lift = (_sourcePelvis.localPosition.y - stand) / scale;
-            bool reaching = contact.HasValue && !seated && !sleeping && !_body.Walking;
-            _reachWeight = Mathf.MoveTowards(_reachWeight, reaching ? 1f : 0f, 5f * dt);
+            float sleepRecline = mentor != null ? mentor.SleepReclineWeight : (sleeping ? 1f : 0f);
+            float seatedWeight = mentor != null ? mentor.SeatedWeight : (seated ? 1f : 0f);
+            float seatSurfY = mentor != null && mentor.ActiveSeatSurfaceY > 0.05f ? mentor.ActiveSeatSurfaceY : 0.40f;
+            bool reaching = contact.HasValue && seatedWeight < 0.25f && sleepRecline < 0.1f && !sleeping && !_body.Walking;
+            if (mentor != null)
+            {
+                _reachTarget = mentor.ReachTarget;
+                _reachWeight = mentor.ReachWeight;
+            }
+            else
+            {
+                if (reaching)
+                    _reachTarget = _reachWeight < .001f ? _rightArm.End.Target.position :
+                        Vector3.MoveTowards(_reachTarget, contact.Value, 1.25f * dt);
+                _reachWeight = Mathf.MoveTowards(_reachWeight, reaching ? 1f : 0f, 5f * dt);
+            }
+            _animationTime += dt;
             float mentorCrouch = mentor != null ? mentor.CrouchWeight : 0f;
             // Avoid double-subtracting crouch drop (MentorEmbodiment already lowers _sourcePelvis, which enters lift).
             float extraCrouch = mentor != null ? 0f : (_reachWeight * dimensions.Height * .26f) / scale;
-            float hipY = Mathf.Max(_ground + 0.34f, _restHips.y + lift - .004f - extraCrouch);
+            float standHipY = Mathf.Max(_ground + 0.34f, _restHips.y + lift - .004f - extraCrouch);
+            float seatedHipY = _ground + (seatSurfY + 0.085f) / scale;
+            float sleepHipY = _ground + 0.135f / scale;
+            float hipY = Mathf.Lerp(Mathf.Lerp(standHipY, seatedHipY, seatedWeight), sleepHipY, sleepRecline);
             _hips.Target.position = _root.TransformPoint(new Vector3(_restHips.x, hipY, _restHips.z));
             _hips.Rotate(_spin, _root);
             _spine.Rotate(_spin, _root);
-            float leanForwardDeg = mentor != null ? 18f * mentorCrouch : 24f * _reachWeight;
+            float leanForwardDeg = (mentor != null ? 18f * mentorCrouch : 24f * _reachWeight) * (1f - sleepRecline);
             _spine.Target.rotation = Quaternion.AngleAxis(leanForwardDeg, _root.right) * _spine.Target.rotation;
             _chest.Rotate(_spin, _root);
             _neck.Rotate(_spin, _root);
             _head.Rotate(_spin, _root);
+            if (sleepRecline > 0.05f && _head.Target != null)
+            {
+                // Tilt the face slightly toward the room while the head is supported by the pillow.
+                _head.Target.rotation = Quaternion.AngleAxis(14f * sleepRecline, _root.right) * _head.Target.rotation;
+            }
             // Enforce natural lateral shoulder abduction clearance on VRoid arms so hands/forearms never clip hips/waist/chest.
-            float minAbduct = sleeping ? 0.14f : 0.24f;
+            float minAbduct = sleepRecline > 0.2f ? 0.16f : (seatedWeight > 0.3f ? 0.20f : 0.24f);
             _leftArm.Follow(_spin, _root, -1f, minAbduct);
             _rightArm.Follow(_spin, _root, 1f, minAbduct);
-            bool holdingInfant = mentor != null && mentor.HoldWeight > 0.05f && !sleeping;
+            bool holdingInfant = mentor != null && mentor.HoldWeight > 0.05f && sleepRecline < 0.1f && !sleeping;
             if (holdingInfant)
             {
                 float hw = mentor.HoldWeight;
@@ -349,15 +378,15 @@ namespace DreamMachine.UnityBridge
                 _leftArm.Reach(_root, leftGoal, Quaternion.identity, -1f, cradleNaturalWrist: true);
                 _rightArm.Reach(_root, rightGoal, Quaternion.identity, 1f, cradleNaturalWrist: true);
             }
-            else if (reaching)
+            else if (_reachWeight > .001f)
             {
                 Transform wrist = _rightArm.End.Target;
                 Vector3 palm = wrist.TransformPoint(_rightPalm);
-                Vector3 intent = contact.Value - _rightArm.Top.Target.position;
+                Vector3 intent = _reachTarget - _rightArm.Top.Target.position;
                 Quaternion pose = wrist.rotation;
                 if (_rightPalm.sqrMagnitude > .0001f && intent.sqrMagnitude > .0001f)
                     pose = Quaternion.Slerp(pose, Quaternion.FromToRotation(wrist.TransformDirection(_rightPalm), intent) * pose, _reachWeight);
-                Vector3 goal = Vector3.Lerp(palm, contact.Value, _reachWeight) - pose * (_rightPalm * scale);
+                Vector3 goal = Vector3.Lerp(palm, _reachTarget, _reachWeight) - pose * (_rightPalm * scale);
                 // Keep reaching right hand/forearm outside the avatar's own torso core cylinder.
                 Vector3 localGoal = _root.InverseTransformPoint(goal);
                 float minLat = 0.20f / Mathf.Max(0.4f, scale);
@@ -370,16 +399,21 @@ namespace DreamMachine.UnityBridge
                 }
                 _rightArm.Reach(_root, goal, pose, 1f);
             }
-            if (sleeping || seated)
+            if (sleepRecline > 0.15f || sleeping)
             {
                 _leftLeg.Follow(_spin, _root);
                 _rightLeg.Follow(_spin, _root);
             }
             else if (mentor != null)
             {
-                // World-locked stance foot IK keeps VRoid shoes planted flush on the floor with zero sliding.
+                // World-locked stance foot IK keeps VRoid shoes planted flush on the floor (walking, idle, or sitting).
                 _leftLeg.GroundAtWorld(_spin, _root, mentor.LeftPlantWorld, _ground);
                 _rightLeg.GroundAtWorld(_spin, _root, mentor.RightPlantWorld, _ground);
+            }
+            else if (seated)
+            {
+                _leftLeg.Follow(_spin, _root);
+                _rightLeg.Follow(_spin, _root);
             }
             else if (_sourcePelvis.localPosition.y < stand * .9f)
             {
@@ -391,15 +425,20 @@ namespace DreamMachine.UnityBridge
                 _leftLeg.Ground(_spin, _root, scale, dimensions.AnkleHeight, _ground);
                 _rightLeg.Ground(_spin, _root, scale, dimensions.AnkleHeight, _ground);
             }
-            if (attention.HasValue && !sleeping)
-                _runtime.LookAt.LookAtInput = new LookAtInput { WorldPosition = attention.Value };
-            else
-                _runtime.LookAt.SetYawPitchManually(0f, 0f);
+            Vector3 look = attention.HasValue && !sleeping && sleepRecline < .25f
+                ? (attention.Value - _head.Target.position).normalized : _head.Target.forward;
+            if (_lookDirection.sqrMagnitude < .01f) _lookDirection = _head.Target.forward;
+            _lookDirection = Vector3.RotateTowards(_lookDirection, look, 2.5f * dt, 0f);
+            _runtime.LookAt.LookAtInput = new LookAtInput { WorldPosition = _head.Target.position + _lookDirection * 2f };
             float openness = _body.RigPivot("leftEye").localScale.y;
-            _runtime.Expression.SetWeight(ExpressionKey.Blink, Mathf.Clamp01((1f - openness) / .88f));
-            _runtime.Expression.SetWeight(ExpressionKey.Aa, consuming ? .18f + .12f * Mathf.Sin(14f * time) : 0f);
+            float blinkVal = Mathf.Clamp01((1f - openness) / .88f);
+            if (sleepRecline > 0.25f || sleeping) blinkVal = Mathf.Max(blinkVal, Mathf.Clamp01(sleepRecline));
+            _runtime.Expression.SetWeight(ExpressionKey.Blink, blinkVal);
+            _mouthOpen = Mathf.MoveTowards(_mouthOpen,
+                consuming ? .18f + .12f * Mathf.Sin(14f * _animationTime) : 0f, 3f * dt);
+            _runtime.Expression.SetWeight(ExpressionKey.Aa, _mouthOpen);
             if (mentor != null)
-                _runtime.Expression.SetWeight(ExpressionKey.Happy, Mathf.Max(mentor.GestureWeight * 0.25f, mentor.HoldWeight * 0.45f));
+                _runtime.Expression.SetWeight(ExpressionKey.Happy, sleepRecline > 0.25f ? 0f : Mathf.Max(mentor.GestureWeight * 0.25f, mentor.HoldWeight * 0.45f));
             _runtime.Process();
         }
 

@@ -79,7 +79,9 @@ namespace DreamMachine.UnityBridge
                 _sensoryScanCooldown[p] = 0.25f + p * 0.2f;
                 _sensoryGoalWorld[p] = InfantMatHomePosition(FamilySeats.Son + p);
                 _hasSensoryGoal[p] = false;
+                _forcedMentorSeat[p] = -1;
             }
+            for (int k = 0; k < _learnerWasSleeping.Length; k++) _learnerWasSleeping[k] = false;
             _demoCameraOverride = false;
         }
 
@@ -122,9 +124,9 @@ namespace DreamMachine.UnityBridge
                 {
                     driver.SetCaregiverHold(false, 0f, driver.WorldPosition, driver.WorldPosition,
                         driver.WorldPosition, driver.transform.rotation, false);
-                    if (driver.HasRoot && driver.WorldPosition.y > 0.25f && infant != null && child != null)
+                    if (driver.HasRoot && (driver.WorldPosition.y > 0.22f || driver.WorldPosition.z < 0.25f) && infant != null && child != null)
                     {
-                        Vector3 safeLand = ComputeClearLandingSpot(seat, driver.WorldPosition);
+                        Vector3 safeLand = ComputeClearLandingSpot(seat, InfantMatHomePosition(seat));
                         driver.PreservePhysicalPlacement(safeLand, driver.WorldYawDeg,
                             BodyGrowth.HeightFraction(child.Body.AgeDays),
                             infant.PostureMode <= InfantPostureMode.ProneTummyTime, infant.PostureMode);

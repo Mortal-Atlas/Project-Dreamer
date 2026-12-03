@@ -31,6 +31,16 @@ namespace DreamMachine.Sim
         Adult = 4
     }
 
+    public struct MentorPhysicalSnapshot
+    {
+        public bool Valid;
+        public float PosX, PosY, PosZ, YawDeg;
+        public int BedPhase;
+        public float SleepReclineWeight, SeatedWeight;
+        public bool Seated, Sleeping;
+        public int SeatItem;
+    }
+
     public sealed class SimProfile
     {
         public float PhysiologyMs;
@@ -67,6 +77,7 @@ namespace DreamMachine.Sim
         public HouseholdSkeleton Skeleton { get; private set; }
         public readonly CaregiverNeeds Care = new CaregiverNeeds();
         public readonly InfantState[] Infants = { new InfantState(), new InfantState() };
+        public readonly MentorPhysicalSnapshot[] MentorSnapshots = new MentorPhysicalSnapshot[2];
         readonly float[] _parentA = new float[10];
         readonly float[] _parentB = new float[10];
         readonly float[] _wetIn = new float[4];

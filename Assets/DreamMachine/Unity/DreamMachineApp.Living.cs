@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text;
 using DreamMachine.Body;
 using DreamMachine.Development;
@@ -14,13 +15,12 @@ namespace DreamMachine.UnityBridge
         [SerializeField] bool LegacyHouseholdPresentation;
         readonly Transform[] _livingItems = new Transform[HouseholdLife.ItemCount];
         readonly Actor[] _livingActors = new Actor[4];
-        Transform _lid, _revealed, _stackA, _stackB, _food, _water;
+        Transform _lid, _revealed, _food, _water;
         Transform _lidGrip;
         Transform _storedToys, _boardMark;
         readonly Transform[] _socketMarks = new Transform[3];
         static readonly Vector3[] SocketPositions = { new Vector3(-.16f, .107f, -.03f),
             new Vector3(0, .107f, -.03f), new Vector3(.16f, .107f, -.03f) };
-        readonly Transform[] _sortPieces = new Transform[3];
         readonly Transform[] _searchLids = new Transform[HouseholdLife.SearchBoxCount];
         readonly Transform[] _searchLabels = new Transform[HouseholdLife.SearchBoxCount];
         Transform _redBoat, _stripedBoat;
@@ -31,6 +31,34 @@ namespace DreamMachine.UnityBridge
         readonly Transform[] _sleepDreams = new Transform[4];
         readonly TextMesh[] _sleepDreamText = new TextMesh[4];
         readonly int[] _nextPhysicalFeedbackTick = new int[4];
+        readonly bool[] _learnerWasSleeping = new bool[4];
+        readonly int[] _forcedMentorSeat = { -1, -1 };
+        readonly List<FurnitureObstacle> _furnitureObstacles = new List<FurnitureObstacle>();
+
+        public IReadOnlyList<FurnitureObstacle> FurnitureObstacles => _furnitureObstacles;
+
+        public bool TrySeatMentor(string mentorId, int seatItem)
+        {
+            int seat = mentorId == "father" ? 0 : mentorId == "mother" ? 1 : -1;
+            if (seat < 0) return false;
+            _forcedMentorSeat[seat] = seatItem;
+            return true;
+        }
+
+        public bool TryGetAvatarPostureMetrics(string personId, out Vector3 hipsWorld, out Vector3 headWorld,
+            out Vector3 leftFootWorld, out Vector3 rightFootWorld, out Vector3 torsoUp)
+        {
+            hipsWorld = headWorld = leftFootWorld = rightFootWorld = Vector3.zero;
+            torsoUp = Vector3.up;
+            if (!_actors.TryGetValue(personId, out Actor actor) || actor == null || actor.LocalAvatar == null || !actor.LocalAvatar.IsVisible)
+                return false;
+            hipsWorld = actor.LocalAvatar.HipsWorldPosition;
+            headWorld = actor.LocalAvatar.HeadWorldPosition;
+            leftFootWorld = actor.LocalAvatar.LeftFootWorldPosition;
+            rightFootWorld = actor.LocalAvatar.RightFootWorldPosition;
+            torsoUp = actor.LocalAvatar.TorsoUpWorld;
+            return true;
+        }
 
         void EnableLivingPresentation()
         {
@@ -44,93 +72,214 @@ namespace DreamMachine.UnityBridge
 
         void BuildLivingRoom()
         {
+            _furnitureObstacles.Clear();
             var root = new GameObject("Household play and rest area").transform;
-            Transform floor = Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -0.036f, 1.2f), new Vector3(8.4f, 0.08f, 7.4f), "#C4A574");
-            // Keep Ground (y=0) as the single authoritative floor collider so feet never step between two offset floor planes.
-            var floorCol = floor.GetComponent<Collider>();
-            if (floorCol != null) Destroy(floorCol);
+            root.SetParent(transform, false);
+            // These surfaces tile the same top of the Ground collider without overlapping.
+            Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -.10f, 1.2f), new Vector3(8.4f, .20f, 7.4f), "#C4A574");
+            Piece(root, PrimitiveType.Cube, "West yard", new Vector3(-10.1f, -.10f, 0f), new Vector3(11.8f, .20f, 32f), "#5C7A54");
+            Piece(root, PrimitiveType.Cube, "East yard", new Vector3(10.1f, -.10f, 0f), new Vector3(11.8f, .20f, 32f), "#5C7A54");
+            Piece(root, PrimitiveType.Cube, "South yard", new Vector3(0f, -.10f, -9.25f), new Vector3(8.4f, .20f, 13.5f), "#5C7A54");
+            Piece(root, PrimitiveType.Cube, "North yard", new Vector3(0f, -.10f, 10.45f), new Vector3(8.4f, .20f, 11.1f), "#5C7A54");
+
+            _householdWood = new PhysicsMaterial("Household wood") { dynamicFriction = .42f, staticFriction = .55f };
+            _householdRubber = new PhysicsMaterial("Household ball rubber")
+            {
+                dynamicFriction = HouseholdLife.BallFriction, staticFriction = HouseholdLife.BallFriction,
+                bounciness = .58f, bounceCombine = PhysicsMaterialCombine.Maximum
+            };
+            // The yard's visible perimeter keeps ordinary rolls and rebounds on the physical terrain.
+            SolidPiece(root, PrimitiveType.Cube, "West yard boundary", new Vector3(-15.85f, .75f, 0f), new Vector3(.18f, 1.5f, 32f), "#8F8A72");
+            SolidPiece(root, PrimitiveType.Cube, "East yard boundary", new Vector3(15.85f, .75f, 0f), new Vector3(.18f, 1.5f, 32f), "#8F8A72");
+            SolidPiece(root, PrimitiveType.Cube, "South yard boundary", new Vector3(0f, .75f, -15.85f), new Vector3(31.52f, 1.5f, .18f), "#8F8A72");
+            SolidPiece(root, PrimitiveType.Cube, "North yard boundary", new Vector3(0f, .75f, 15.85f), new Vector3(31.52f, 1.5f, .18f), "#8F8A72");
+
             // Cutaway low curb on the camera-facing North wall so the default room view never clips or hides Arthur & Alice.
-            Piece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 0.10f, 4.85f), new Vector3(8.4f, 0.20f, 0.1f), "#E8D4BE");
-            Piece(root, PrimitiveType.Cube, "South wall left", new Vector3(-2.5f, 1.2f, -2.4f), new Vector3(3.3f, 2.5f, 0.1f), "#F4E7D6");
-            Piece(root, PrimitiveType.Cube, "South wall right", new Vector3(2.7f, 1.2f, -2.4f), new Vector3(2.9f, 2.5f, 0.1f), "#F4E7D6");
-            Piece(root, PrimitiveType.Cube, "West wall", new Vector3(-4.15f, 1.2f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
-            Piece(root, PrimitiveType.Cube, "East wall", new Vector3(4.15f, 1.2f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
+            SolidPiece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 0.10f, 4.85f), new Vector3(8.4f, 0.20f, 0.1f), "#E8D4BE");
+            SolidPiece(root, PrimitiveType.Cube, "South wall left", new Vector3(-2.5f, 1.25f, -2.4f), new Vector3(3.3f, 2.5f, 0.1f), "#F4E7D6");
+            SolidPiece(root, PrimitiveType.Cube, "South wall right", new Vector3(2.7f, 1.25f, -2.4f), new Vector3(2.9f, 2.5f, 0.1f), "#F4E7D6");
+            SolidPiece(root, PrimitiveType.Cube, "West wall", new Vector3(-4.15f, 1.25f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
+            SolidPiece(root, PrimitiveType.Cube, "East wall", new Vector3(4.15f, 1.25f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
             Piece(root, PrimitiveType.Cylinder, "Rug", new Vector3(0.15f, 0.006f, 1.45f), new Vector3(2.8f, 0.005f, 2.8f), "#C47B62");
             var sofa = new GameObject("Sofa").transform;
             sofa.SetParent(root, false);
             sofa.localPosition = new Vector3(-1.7f, 0f, 3.15f);
-            Piece(sofa, PrimitiveType.Capsule, "Sofa seat", new Vector3(0f, 0.28f, 0f), new Vector3(1.5f, 0.22f, 0.55f), "#8E5A4A");
-            Piece(sofa, PrimitiveType.Capsule, "Sofa back", new Vector3(0f, 0.58f, -0.22f), new Vector3(1.5f, 0.36f, 0.16f), "#A56B58");
-            Piece(root, PrimitiveType.Capsule, "Terrace", new Vector3(0, -.022f, 1.45f), new Vector3(6.2f, 0.03f, 4.2f), "#D7C4A4");
-            // Keep Play mat clearly visible above the rug/terrace without altering the single authoritative Ground collider.
-            Transform playMat = Piece(root, PrimitiveType.Cube, "Play mat", new Vector3(0, .014f, 1.44f), new Vector3(2.15f, .006f, 1.32f), "#688C80");
-            var matCol = playMat.GetComponent<Collider>();
-            if (matCol != null) Destroy(matCol);
+            sofa.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    SolidPiece(sofa, PrimitiveType.Cube, "Sofa leg", new Vector3(sx * 0.68f, 0.06f, sz * 0.24f), new Vector3(0.08f, 0.12f, 0.08f), "#5B3A2E");
+            SolidPiece(sofa, PrimitiveType.Cube, "Sofa base", new Vector3(0f, 0.19f, 0f), new Vector3(1.54f, 0.14f, 0.66f), "#6D4438");
+            SolidPiece(sofa, PrimitiveType.Cube, "Sofa seat", new Vector3(0f, 0.34f, 0.03f), new Vector3(1.44f, 0.16f, 0.58f), "#8E5A4A");
+            SolidPiece(sofa, PrimitiveType.Cube, "Sofa back", new Vector3(0f, 0.58f, -0.26f), new Vector3(1.54f, 0.42f, 0.14f), "#A56B58");
+            for (int sx = -1; sx <= 1; sx += 2)
+                SolidPiece(sofa, PrimitiveType.Cube, "Sofa armrest", new Vector3(sx * 0.71f, 0.41f, 0f), new Vector3(0.12f, 0.32f, 0.64f), "#7D4E40");
+            _furnitureObstacles.Add(new FurnitureObstacle
+            {
+                Name = "Sofa",
+                HorizontalBounds = new Bounds(new Vector3(-1.7f, 0.4f, 3.15f), new Vector3(1.54f, 0.8f, 0.66f)),
+                BedPerson = -1,
+                SeatItem = -2
+            });
+            // Thin textile covers share the underlying floor support.
+            Piece(root, PrimitiveType.Cube, "Play mat", new Vector3(0, .010f, 1.44f), new Vector3(2.15f, .006f, 1.32f), "#688C80");
             for (int i = 0; i < _livingItems.Length; i++)
             {
                 var item = new GameObject(HouseholdLife.ItemName(i)).transform;
                 item.SetParent(root, false);
+                var initial = _sim.Home.ReadItem(i);
+                item.localPosition = new Vector3(initial.X, i == HouseholdLife.BallItem ? HouseholdLife.BallRadius : 0f, initial.Z);
                 _livingItems[i] = item;
             }
-            Piece(_livingItems[0], PrimitiveType.Cube, "Picture card", new Vector3(0, .045f, 0), new Vector3(.34f, .08f, .23f), "#EBCFA2");
+            SolidPiece(_livingItems[0], PrimitiveType.Cube, "Picture card", new Vector3(0, .045f, 0), new Vector3(.34f, .08f, .23f), "#EBCFA2");
+            RegisterHouseholdBody(HouseholdBody.Cards, _livingItems[0], .16f);
             Piece(_livingItems[0], PrimitiveType.Cylinder, "Printed moon", new Vector3(-.07f, .086f, 0), new Vector3(.10f, .004f, .10f), "#2E535B");
             Piece(_livingItems[0], PrimitiveType.Cube, "Printed house", new Vector3(.07f, .086f, 0), new Vector3(.07f, .004f, .09f), "#C46C55");
-            Transform ball = Piece(_livingItems[HouseholdLife.BallItem], PrimitiveType.Sphere, "Ball", Vector3.zero,
+            Transform ball = _livingItems[HouseholdLife.BallItem];
+            Piece(ball, PrimitiveType.Sphere, "Ball shell", Vector3.zero,
                 Vector3.one * (2f * HouseholdLife.BallRadius), "#E3A540");
-            if (ball.GetComponent<SphereCollider>() == null) ball.gameObject.AddComponent<SphereCollider>();
-            if (ball.GetComponent<Rigidbody>() == null)
-            {
-                var ballBody = ball.gameObject.AddComponent<Rigidbody>();
-                ballBody.mass = 0.25f;
-                ballBody.linearDamping = 0.2f;
-            }
-            Piece(_livingItems[HouseholdLife.BallItem], PrimitiveType.Sphere, "Ball seam", Vector3.zero,
-                new Vector3(.253f, .05f, .253f), "#F4D09F");
-            _ballShelf = Piece(root, PrimitiveType.Cube, "Ball transfer table", Vector3.zero,
+            // A narrow, curved band on the same sphere follows the physical body's rotation.
+            BuildBallSeam(ball, HouseholdLife.BallRadius);
+            var sphere = ball.gameObject.AddComponent<SphereCollider>();
+            sphere.radius = HouseholdLife.BallRadius;
+            sphere.sharedMaterial = _householdRubber;
+            RegisterHouseholdBody(HouseholdBody.Ball, ball, HouseholdLife.BallMass);
+            _ballShelf = SolidPiece(root, PrimitiveType.Cube, "Ball transfer table", Vector3.zero,
                 new Vector3(2f * HouseholdLife.BallShelfHalfWidth, HouseholdLife.BallShelfTop, 2f * HouseholdLife.BallShelfHalfDepth),
                 "#486E77");
             _ballShelf.gameObject.SetActive(false);
-            Piece(_livingItems[2], PrimitiveType.Cube, "Block base", new Vector3(0, .075f, 0), Vector3.one * .15f, "#B77443");
-            _stackA = Piece(_livingItems[2], PrimitiveType.Cube, "Block A", Vector3.zero, Vector3.one * .14f, "#BD6151");
-            _stackB = Piece(_livingItems[2], PrimitiveType.Cube, "Block B", Vector3.zero, Vector3.one * .135f, "#E6BB73");
+            var blockBase = _livingItems[2];
+            SolidPiece(blockBase, PrimitiveType.Cube, "Block base", new Vector3(0, .075f, 0), Vector3.one * .15f, "#B77443");
+            RegisterHouseholdBody(HouseholdBody.BlockBase, blockBase, .23f);
+            BuildLoosePiece(root, HouseholdBody.BlockA, PrimitiveType.Cube, "Block A",
+                blockBase.position + new Vector3(.18f, .071f, 0), Vector3.one * .14f, "#BD6151", .19f);
+            BuildLoosePiece(root, HouseholdBody.BlockB, PrimitiveType.Cube, "Block B",
+                blockBase.position + new Vector3(-.18f, .069f, 0), Vector3.one * .135f, "#E6BB73", .17f);
             Box(_livingItems[3], .37f, .23f, "#A35E49");
+            RegisterHouseholdBody(HouseholdBody.Box, _livingItems[3], .45f);
             _lid = new GameObject("Working lid").transform;
-            _lid.SetParent(_livingItems[3], false);
-            _lid.localPosition = new Vector3(0, .23f, -.16f);
-            Piece(_lid, PrimitiveType.Cube, "Lid", new Vector3(0, 0, .16f), new Vector3(.40f, .034f, .35f), "#D19465");
-            _lidGrip = Piece(_lid, PrimitiveType.Cube, "Lid handle", new Vector3(0, .037f, .27f),
+            _lid.SetParent(root, false);
+            var hingeOffset = new Vector3(0, .248f, -.17f);
+            _lid.position = _livingItems[3].position + hingeOffset;
+            SolidPiece(_lid, PrimitiveType.Cube, "Lid", new Vector3(0, 0, .16f), new Vector3(.40f, .034f, .35f), "#D19465");
+            _lidGrip = SolidPiece(_lid, PrimitiveType.Cube, "Lid handle", new Vector3(0, .037f, .27f),
                 new Vector3(.11f, .04f, .055f), "#80513D");
+            RegisterHouseholdBody(HouseholdBody.BoxLid, _lid, .10f);
+            var hinge = _lid.gameObject.AddComponent<HingeJoint>();
+            hinge.connectedBody = _householdBodies[(int)HouseholdBody.Box];
+            hinge.autoConfigureConnectedAnchor = false;
+            hinge.connectedAnchor = hingeOffset;
+            hinge.axis = Vector3.right;
+            hinge.useLimits = true;
+            hinge.limits = new JointLimits { min = -105f, max = 0f };
             _revealed = Piece(_livingItems[3], PrimitiveType.Sphere, "Contents", new Vector3(0, .10f, 0), Vector3.one * .14f, "#83B8A4");
             Box(_livingItems[4], .37f, .19f, "#A87857");
+            RegisterHouseholdBody(HouseholdBody.FoodContainer, _livingItems[4], .40f);
             _food = Piece(_livingItems[4], PrimitiveType.Sphere, "Food portions", new Vector3(0, .22f, 0), new Vector3(.25f, .12f, .25f), "#87A95D");
-            Piece(_livingItems[5], PrimitiveType.Cylinder, "Cup", new Vector3(0, .105f, 0), new Vector3(.24f, .105f, .24f), "#C8DAD7");
+            ConvexPiece(_livingItems[5], PrimitiveType.Cylinder, "Cup", new Vector3(0, .105f, 0), new Vector3(.24f, .105f, .24f), "#C8DAD7");
+            RegisterHouseholdBody(HouseholdBody.Cup, _livingItems[5], .24f);
             _water = Piece(_livingItems[5], PrimitiveType.Cylinder, "Water fill", new Vector3(0, .212f, 0), new Vector3(.19f, .007f, .19f), "#6BACC0");
             for (int i = 6; i < 8; i++)
             {
-                var seat = _livingItems[i];
-                Piece(seat, PrimitiveType.Cube, "Learner seat", new Vector3(0, .05f, 0), new Vector3(.32f, .07f, .31f), "#946451");
-                Piece(seat, PrimitiveType.Cube, "Chair back", new Vector3(0, .16f, -.15f), new Vector3(.32f, .21f, .04f), "#B4805D");
+                Transform seat = _livingItems[i];
+                float seatX = i == 6 ? -1.85f : 1.87f;
+                float seatYaw = i == 6 ? 120f : -120f;
+                seat.localPosition = new Vector3(seatX, 0f, 2.50f);
+                seat.localRotation = Quaternion.Euler(0f, seatYaw, 0f);
+                for (int cx = -1; cx <= 1; cx += 2)
+                    for (int cz = -1; cz <= 1; cz += 2)
+                        SolidPiece(seat, PrimitiveType.Cube, "Chair leg", new Vector3(cx * 0.19f, 0.17f, cz * 0.18f), new Vector3(0.05f, 0.34f, 0.05f), "#77513D");
+                SolidPiece(seat, PrimitiveType.Cube, "Learner seat", new Vector3(0f, 0.37f, 0f), new Vector3(0.46f, 0.06f, 0.44f), "#946451");
+                SolidPiece(seat, PrimitiveType.Cube, "Chair back", new Vector3(0f, 0.61f, -0.20f), new Vector3(0.46f, 0.42f, 0.05f), "#B4805D");
+                _furnitureObstacles.Add(new FurnitureObstacle
+                {
+                    Name = HouseholdLife.ItemName(i),
+                    HorizontalBounds = new Bounds(new Vector3(seatX, 0.4f, 2.50f), new Vector3(0.48f, 0.8f, 0.48f)),
+                    BedPerson = -1,
+                    SeatItem = i
+                });
             }
             for (int i = 8; i < HouseholdLife.SortingBoard; i++)
             {
-                var bed = _livingItems[i];
-                if (i >= 10) bed.localScale = new Vector3(.84f, 1f, .72f);
-                Piece(bed, PrimitiveType.Cube, "Bed frame", new Vector3(0, .10f, -.69f), new Vector3(.66f, .20f, 1.48f), "#775641");
-                Piece(bed, PrimitiveType.Cube, "Linen", new Vector3(0, .22f, -.69f), new Vector3(.64f, .14f, 1.42f), "#8FA9AE");
-                Piece(bed, PrimitiveType.Cube, "Pillow", new Vector3(0, .31f, -1.27f), new Vector3(.50f, .09f, .25f), "#E8D8BC");
+                Transform bed = _livingItems[i];
+                int person = i - 8;
+                BedSlot slot = BedRest.Select(person);
+                bed.localPosition = new Vector3(slot.AnchorX, 0f, slot.AnchorZ);
+                if (i >= 10)
+                {
+                    bed.localScale = new Vector3(.84f, 1f, .72f);
+                    for (int bx = -1; bx <= 1; bx += 2)
+                    {
+                        SolidPiece(bed, PrimitiveType.Cube, "Bed leg", new Vector3(bx * 0.28f, 0.04f, 0.00f), new Vector3(0.06f, 0.08f, 0.06f), "#5E4332");
+                        SolidPiece(bed, PrimitiveType.Cube, "Bed leg", new Vector3(bx * 0.28f, 0.04f, -1.38f), new Vector3(0.06f, 0.08f, 0.06f), "#5E4332");
+                    }
+                    SolidPiece(bed, PrimitiveType.Cube, "Bed frame", new Vector3(0f, 0.13f, -0.69f), new Vector3(0.66f, 0.12f, 1.48f), "#775641");
+                    SolidPiece(bed, PrimitiveType.Cube, "Headboard", new Vector3(0f, 0.30f, -1.41f), new Vector3(0.66f, 0.44f, 0.06f), "#654735");
+                    SolidPiece(bed, PrimitiveType.Cube, "Linen", new Vector3(0f, 0.23f, -0.69f), new Vector3(0.64f, 0.12f, 1.42f), "#8FA9AE");
+                    SolidPiece(bed, PrimitiveType.Cube, "Pillow", new Vector3(0f, 0.32f, -1.24f), new Vector3(0.50f, 0.08f, 0.26f), "#E8D8BC");
+                    _furnitureObstacles.Add(new FurnitureObstacle
+                    {
+                        Name = HouseholdLife.ItemName(i),
+                        HorizontalBounds = new Bounds(new Vector3(slot.AnchorX, 0.2f, slot.AnchorZ - 0.69f * 0.72f), new Vector3(0.68f * 0.84f, 0.6f, 1.50f * 0.72f)),
+                        BedPerson = person,
+                        SeatItem = i
+                    });
+                }
+                else
+                {
+                    for (int bx = -1; bx <= 1; bx += 2)
+                    {
+                        SolidPiece(bed, PrimitiveType.Cube, "Bed leg", new Vector3(bx * 0.37f, 0.04f, 0.42f), new Vector3(0.07f, 0.08f, 0.07f), "#5E4332");
+                        SolidPiece(bed, PrimitiveType.Cube, "Bed leg", new Vector3(bx * 0.37f, 0.04f, -1.62f), new Vector3(0.07f, 0.08f, 0.07f), "#5E4332");
+                    }
+                    SolidPiece(bed, PrimitiveType.Cube, "Bed frame", new Vector3(0f, 0.13f, -.60f), new Vector3(.86f, .12f, 2.22f), "#775641");
+                    SolidPiece(bed, PrimitiveType.Cube, "Headboard", new Vector3(0f, .36f, -1.68f), new Vector3(.86f, .56f, .06f), "#654735");
+                    SolidPiece(bed, PrimitiveType.Cube, "Linen", new Vector3(0f, .24f, -.60f), new Vector3(.82f, .12f, 2.10f), "#8FA9AE");
+                    SolidPiece(bed, PrimitiveType.Cube, "Pillow", new Vector3(0f, .32f, -1.43f), new Vector3(.58f, .05f, .30f), "#E8D8BC");
+                    _furnitureObstacles.Add(new FurnitureObstacle
+                    {
+                        Name = HouseholdLife.ItemName(i),
+                        HorizontalBounds = new Bounds(new Vector3(slot.AnchorX, 0.2f, slot.AnchorZ - .60f), new Vector3(.88f, .60f, 2.24f)),
+                        BedPerson = person,
+                        SeatItem = i
+                    });
+                }
             }
-            Piece(root, PrimitiveType.Cube, "Supply shelf", new Vector3(-2.45f, .34f, 1.38f), new Vector3(.54f, .69f, .85f), "#8A614D");
-            Piece(root, PrimitiveType.Cube, "Supply table", new Vector3(2.40f, .27f, 2.90f), new Vector3(.55f, .54f, .61f), "#A77454");
+            SolidPiece(root, PrimitiveType.Cube, "Supply shelf", new Vector3(-2.45f, 0.345f, 1.38f), new Vector3(0.54f, 0.69f, 0.85f), "#8A614D");
+            _furnitureObstacles.Add(new FurnitureObstacle
+            {
+                Name = "Supply shelf",
+                HorizontalBounds = new Bounds(new Vector3(-2.45f, 0.35f, 1.38f), new Vector3(0.56f, 0.7f, 0.86f)),
+                BedPerson = -1,
+                SeatItem = -1
+            });
+            var table = new GameObject("Supply table").transform;
+            table.SetParent(root, false);
+            table.localPosition = new Vector3(2.40f, 0f, 2.90f);
+            for (int tx = -1; tx <= 1; tx += 2)
+                for (int tz = -1; tz <= 1; tz += 2)
+                    SolidPiece(table, PrimitiveType.Cube, "Table leg", new Vector3(tx * 0.24f, 0.25f, tz * 0.26f), new Vector3(0.05f, 0.50f, 0.05f), "#7E563E");
+            SolidPiece(table, PrimitiveType.Cube, "Supply table top", new Vector3(0f, 0.52f, 0f), new Vector3(0.58f, 0.04f, 0.64f), "#A77454");
+            _furnitureObstacles.Add(new FurnitureObstacle
+            {
+                Name = "Supply table",
+                HorizontalBounds = new Bounds(new Vector3(2.40f, 0.27f, 2.90f), new Vector3(0.58f, 0.54f, 0.64f)),
+                BedPerson = -1,
+                SeatItem = -1
+            });
             var sort = _livingItems[HouseholdLife.SortingBoard];
-            Piece(sort, PrimitiveType.Cube, "Shape board", new Vector3(0, .05f, 0), new Vector3(.60f, .10f, .35f), "#6A858F");
+            SolidPiece(sort, PrimitiveType.Cube, "Shape board", new Vector3(0, .05f, 0), new Vector3(.60f, .10f, .35f), "#6A858F");
             _socketMarks[0] = Piece(sort, PrimitiveType.Cylinder, "Round socket", SocketPositions[0], new Vector3(.12f,.002f,.12f), "#F0D491");
             _socketMarks[1] = Piece(sort, PrimitiveType.Cube, "Square socket", SocketPositions[1], new Vector3(.11f,.004f,.11f), "#D78A74");
             _socketMarks[2] = Piece(sort, PrimitiveType.Cube, "Long socket", SocketPositions[2], new Vector3(.064f,.008f,.13f), "#B3CCC3");
             _boardMark = Piece(sort, PrimitiveType.Cube, "Orientation mark", Vector3.zero, new Vector3(.044f, .014f, .045f), "#EFD796");
             var cuePosition = new Vector3(0, .065f, .24f);
-            _sortPieces[0] = Piece(sort, PrimitiveType.Cylinder, "Round piece", cuePosition, new Vector3(.10f, .054f, .10f), "#F0D491");
-            _sortPieces[1] = Piece(sort, PrimitiveType.Cube, "Square piece", cuePosition, new Vector3(.098f, .11f, .098f), "#D78A74");
-            _sortPieces[2] = Piece(sort, PrimitiveType.Cube, "Long piece", cuePosition, new Vector3(.055f, .11f, .12f), "#B3CCC3");
+            Vector3 pieceRow = sort.position + new Vector3(cuePosition.x, .056f, -.30f);
+            BuildLoosePiece(root, HouseholdBody.RoundPiece, PrimitiveType.Cylinder, "Round piece",
+                pieceRow, new Vector3(.10f, .054f, .10f), "#F0D491", .06f);
+            BuildLoosePiece(root, HouseholdBody.SquarePiece, PrimitiveType.Cube, "Square piece",
+                pieceRow + Vector3.right * .13f, new Vector3(.098f, .11f, .098f), "#D78A74", .06f);
+            BuildLoosePiece(root, HouseholdBody.LongPiece, PrimitiveType.Cube, "Long piece",
+                pieceRow + Vector3.right * .26f, new Vector3(.055f, .11f, .12f), "#B3CCC3", .06f);
             Box(_livingItems[HouseholdLife.ToyBin], .43f, .15f, "#89756A");
             _storedToys = Piece(_livingItems[HouseholdLife.ToyBin], PrimitiveType.Cube, "Blocks stored in bin", new Vector3(0, .097f, 0), new Vector3(.21f,.12f,.17f), "#BC775B");
             BuildLivingSearchProps(root);
@@ -257,11 +406,11 @@ namespace DreamMachine.UnityBridge
 
         void Box(Transform parent, float width, float height, string color)
         {
-            Piece(parent, PrimitiveType.Cube, "Base", Vector3.up * .025f, new Vector3(width, .05f, width), color);
+            SolidPiece(parent, PrimitiveType.Cube, "Base", Vector3.up * .025f, new Vector3(width, .05f, width), color);
             for (int i = -1; i <= 1; i += 2)
             {
-                Piece(parent, PrimitiveType.Cube, "Side", new Vector3(i * width * .46f, height * .5f, 0), new Vector3(.025f, height, width), color);
-                Piece(parent, PrimitiveType.Cube, "End", new Vector3(0, height * .5f, i * width * .46f), new Vector3(width, height, .025f), color);
+                SolidPiece(parent, PrimitiveType.Cube, "Side", new Vector3(i * width * .46f, height * .5f, 0), new Vector3(.025f, height, width), color);
+                SolidPiece(parent, PrimitiveType.Cube, "End", new Vector3(0, height * .5f, i * width * .46f), new Vector3(width, height, .025f), color);
             }
         }
 
@@ -272,38 +421,65 @@ namespace DreamMachine.UnityBridge
             return mesh;
         }
 
-        void DrawLiving(float dt)
+        Transform SolidPiece(Transform parent, PrimitiveType shape, string part, Vector3 local, Vector3 scale, string color)
+        {
+            Transform mesh = CharacterFactory.Primitive(parent, shape, _unlit, CharacterFactory.Hex(color), local, scale, 0,
+                anatomyEnvelope: false, keepCollider: true);
+            mesh.name = part;
+            mesh.GetComponent<Collider>().sharedMaterial = _householdWood;
+            return mesh;
+        }
+
+        void BuildLoosePiece(Transform parent, HouseholdBody id, PrimitiveType shape, string name, Vector3 position,
+            Vector3 scale, string color, float mass)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = position;
+            if (shape == PrimitiveType.Cube) SolidPiece(root, shape, "Mesh", Vector3.zero, scale, color);
+            else ConvexPiece(root, shape, "Mesh", Vector3.zero, scale, color);
+            RegisterHouseholdBody(id, root, mass);
+        }
+
+        Transform ConvexPiece(Transform parent, PrimitiveType shape, string part, Vector3 local, Vector3 scale, string color)
+        {
+            Transform mesh = Piece(parent, shape, part, local, scale, color);
+            var collider = mesh.gameObject.AddComponent<MeshCollider>();
+            collider.sharedMesh = mesh.GetComponent<MeshFilter>().sharedMesh;
+            collider.convex = true;
+            collider.sharedMaterial = _householdWood;
+            return mesh;
+        }
+
+        void DrawLiving(float dt, float motionDt = 0f)
         {
             HouseholdLife life = _sim.Home;
+            if (motionDt <= 0f) motionDt = dt;
             for (int i = 0; i < _livingItems.Length; i++)
             {
+                if (i <= 5) continue; // Movable bodies are owned by PhysX.
                 var item = life.ReadItem(i);
-                _livingItems[i].position = new Vector3(item.X, i == HouseholdLife.BallItem ? HouseholdLife.BallRadius : 0f, item.Z);
+                _livingItems[i].position = new Vector3(item.X, 0f, item.Z);
             }
             DrawBall();
-            int stack = life.ReadItem(2).Value;
             float blend = 1f - Mathf.Exp(-9f * dt);
-            _stackA.localPosition = Vector3.Lerp(_stackA.localPosition, stack > 0 ? new Vector3(0, .22f, 0) : new Vector3(.18f, .07f, 0), blend);
-            _stackB.localPosition = Vector3.Lerp(_stackB.localPosition, stack > 1 ? new Vector3(0, .357f, 0) : new Vector3(-.18f, .068f, 0), blend);
-            bool open = life.ReadItem(3).Value != 0;
-            _lid.localRotation = Quaternion.Slerp(_lid.localRotation, Quaternion.Euler(open ? -73f : 0f, 0f, 0f), blend);
-            _revealed.gameObject.SetActive(open);
+            _revealed.gameObject.SetActive(Quaternion.Angle(_livingItems[3].rotation, _lid.rotation) > 25f);
             _food.gameObject.SetActive(life.ReadItem(4).Value > 0);
             _water.gameObject.SetActive(life.ReadItem(5).Value > 0);
             int sortingState = life.ReadItem(HouseholdLife.SortingBoard).Value;
             int rotation = ShapeBoard.Rotation(sortingState);
             _boardMark.localPosition = new Vector3(SocketPositions[rotation].x, .107f, -.136f);
-            for (int i = 0; i < _sortPieces.Length; i++)
+            for (int i = 0; i < _socketMarks.Length; i++)
             {
                 _socketMarks[i].localPosition = SocketPositions[ShapeBoard.Socket(i, rotation)];
-                _sortPieces[i].gameObject.SetActive(i == ShapeBoard.Cue(sortingState));
             }
             _storedToys.gameObject.SetActive(life.ReadItem(HouseholdLife.ToyBin).Value > 0);
             DrawLivingSearch(life, blend);
             for (int i = 0; i < _livingActors.Length; i++)
                 if (_livingActors[i] == null) _livingActors[i] = _actors[life.PersonId(i)];
-            UpdateInfantRegulationAndCareAssignments(dt);
             int ballActor = life.BallIntent?.Actor ?? -1;
+            UpdateLearnerBedTransitions(life, ballActor);
+            UpdateInfantRegulationAndCareAssignments(dt);
             for (int i = 0; i < _livingActors.Length; i++)
             {
                 Actor actor = _livingActors[i];
@@ -337,7 +513,12 @@ namespace DreamMachine.UnityBridge
                     goal = lyingNewborn ? InfantMatHomePosition(i) : new Vector3(state.X, 0f, state.Z);
                     if (!isMentor && !lyingNewborn && haveGait && !goingToBed) goal += gait;
                 }
-                if (goingToBed) goal = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
+                if (goingToBed && !isMentor) goal = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
+                else if (goingToBed && isMentor)
+                {
+                    float bSign = bed.AnchorX < 0f ? 1f : -1f;
+                    goal = new Vector3(bed.AnchorX + bSign * 0.68f, 0f, bed.LieZ);
+                }
 
                 Vector3? attention = null;
                 if (state.Person >= 0)
@@ -368,16 +549,60 @@ namespace DreamMachine.UnityBridge
                     mentorCtrl = actor.Body.GetComponent<MentorEmbodiment>();
                     if (mentorCtrl == null) mentorCtrl = actor.Body.gameObject.AddComponent<MentorEmbodiment>();
                     actor.Body.ApplyDevelopmentAge(HumanoidAnatomy.AdultAgeDays);
-                    bool seatedNow = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && !mentorCtrl.Walking;
+                    bool finishingHoldBeforeBed = goingToBed && mentorCtrl.IsHoldingInfant;
                     bool teaching = state.Reason == HomeReason.Teach || (acting && state.Item >= 0);
-                    bool finishingHoldBeforeBed = sleeping && mentorCtrl.IsHoldingInfant;
-                    if (!sleeping || finishingHoldBeforeBed)
+                    float seatSurfaceY = 0.40f;
+                    float seatYawDeg = 180f;
+                    int activeSeatItem = -1;
+                    bool seatedNow = false;
+                    if (!goingToBed && !finishingHoldBeforeBed)
+                    {
+                        if (_forcedMentorSeat[i] == -2)
+                        {
+                            goal = new Vector3(i == 0 ? -1.95f : -1.45f, 0f, 3.12f);
+                            seatSurfaceY = 0.42f;
+                            seatYawDeg = 180f;
+                            activeSeatItem = -2;
+                            seatedNow = true;
+                        }
+                        else if (_forcedMentorSeat[i] == 6 || _forcedMentorSeat[i] == 7)
+                        {
+                            int sIdx = _forcedMentorSeat[i];
+                            goal = _livingItems[sIdx].position;
+                            seatSurfaceY = 0.40f;
+                            seatYawDeg = sIdx == 6 ? 120f : -120f;
+                            activeSeatItem = sIdx;
+                            seatedNow = true;
+                        }
+                        else if (practicing || (state.Activity == HomeActivity.Rest && (state.Item == 6 || state.Item == 7)))
+                        {
+                            if (state.Item == 6 || state.Item == 7)
+                            {
+                                goal = _livingItems[state.Item].position;
+                                seatSurfaceY = 0.40f;
+                                seatYawDeg = state.Item == 6 ? 120f : -120f;
+                                activeSeatItem = state.Item;
+                            }
+                            seatedNow = practicing || !mentorCtrl.Walking;
+                        }
+                    }
+                    if (_forcedMentorSeat[i] != -1)
+                        mentorCtrl.ClearCaregivingPose();
+                    else if (!sleeping || finishingHoldBeforeBed)
                         DriveMentorCaregiving(i, mentorCtrl, dt, ref goal, ref attention, ref contact, ref teaching, ref seatedNow);
                     else
                         mentorCtrl.ClearCaregivingPose();
+                    if (mentorCtrl.IsHoldingInfant) seatedNow = false;
                     int zoneCount = BuildSafetyZonesForParent(i, out InfantSafetyZone[] safetyZones);
                     bool effectiveSleep = sleeping && !finishingHoldBeforeBed;
-                    mentorCtrl.StepMentor(goal, attention, contact, teaching, seatedNow, effectiveSleep, bed, _sim.SimSeconds, dt, safetyZones, zoneCount);
+                    mentorCtrl.StepMentor(goal, attention, contact, teaching, seatedNow, effectiveSleep, bed, _sim.SimSeconds, motionDt,
+                        safetyZones, zoneCount, goingToBed && !finishingHoldBeforeBed, seatSurfaceY, seatYawDeg,
+                        _furnitureObstacles, i, activeSeatItem);
+                    if (!mentorCtrl.HasHouseholdContacts)
+                    {
+                        BuildMentorContacts(actor);
+                        mentorCtrl.HasHouseholdContacts = true;
+                    }
                     actor.Pos = mentorCtrl.WorldPosition;
                     actor.Yaw = mentorCtrl.YawDegrees;
                 }
@@ -386,6 +611,7 @@ namespace DreamMachine.UnityBridge
                     driver = actor.Body.GetComponent<EmbodimentDriver>();
                     if (driver == null) driver = actor.Body.gameObject.AddComponent<EmbodimentDriver>();
                     driver.SetPaused(_governor.Paused || _awaitingLifeChoice);
+                    float ageDays = actor.State != null ? actor.State.Physiology.AgeDays : 0f;
                     if (haveGait) driver.Offer(posed, goal, goingToBed);
                     if (infant != null)
                     {
@@ -409,7 +635,6 @@ namespace DreamMachine.UnityBridge
                         driver.SetCaregiverHold(false, 0f, driver.WorldPosition, driver.WorldPosition,
                             driver.WorldPosition, driver.transform.rotation, false);
                     }
-                    float ageDays = actor.State != null ? actor.State.Physiology.AgeDays : 0f;
                     float development = BodyGrowth.DevelopmentDays(ageDays);
                     actor.Body.ApplyDevelopmentAge(development);
                     actor.Pos = driver.HasRoot ? driver.WorldPosition : actor.Body.transform.position;
@@ -425,7 +650,12 @@ namespace DreamMachine.UnityBridge
                 actor.GaitDistance += moved;
                 // Intention debug spheres are strictly hidden by default and only shown when explicitly toggled on.
                 ShowIntent(actor, _showIntentionMarkers && !isMentor && haveGait && posed.Intent, goal);
-                bool seated = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && moved < .002f;
+                bool seated = isMentor && mentorCtrl != null
+                    ? mentorCtrl.IsSeatedNow
+                    : (practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && moved < .002f);
+                bool sleepingAvatar = isMentor && mentorCtrl != null
+                    ? mentorCtrl.IsActivelySleepingOrLying
+                    : sleeping;
 
                 // Closed-loop physical learning: Arthur/Alice observe Merlin/Marie's external joint radians
                 // and adapt strictly from their own measured Unity PhysX outcomes.
@@ -450,7 +680,9 @@ namespace DreamMachine.UnityBridge
                         : state.Activity.ToString().ToLowerInvariant();
                     float measuredErr = driver.CurrentMeanJointErrorRad;
                     bool stable = driver.IsPhysicallyStable && (driver.HasGroundContact || driver.IsHeldByCaregiver);
-                    bool succeeded = stable && measuredErr < 0.72f;
+                    bool manipulates = state.Activity is HomeActivity.Roll or HomeActivity.Stack or HomeActivity.Sort
+                        or HomeActivity.Tidy or HomeActivity.Open or HomeActivity.Close;
+                    bool succeeded = stable && measuredErr < 0.72f && !manipulates;
                     _sim.RecordPhysicalLearningOutcome(life.PersonId(i), skillKey, targetName,
                         measuredErr, targetDist, stable, observedMentor, succeeded, observedMentorPose);
                     SimChild childRecord = _sim.Find(life.PersonId(i));
@@ -487,7 +719,8 @@ namespace DreamMachine.UnityBridge
 
                 ShowDream(i, actor, sleeping && _showDreams, state.Replay >= 0 ? life.Experience(state.Replay) : default);
                 UpdateLocalAvatar(actor, attention, contact,
-                    seated, sleeping, acting && (state.Activity == HomeActivity.Eat || state.Activity == HomeActivity.Drink), dt, mentorCtrl);
+                    seated, sleepingAvatar, (isMentor && Time.unscaledTime < _utteranceEnd[i]) ||
+                        acting && (state.Activity == HomeActivity.Eat || state.Activity == HomeActivity.Drink), motionDt, mentorCtrl);
             }
 
             // Measure live physical foot-to-infant clearance across all floor infants for safety verification.
@@ -495,6 +728,8 @@ namespace DreamMachine.UnityBridge
             {
                 var mentor = _livingActors[p]?.Body?.GetComponent<MentorEmbodiment>();
                 if (mentor == null) continue;
+                int zoneCount = BuildSafetyZonesForParent(p, out var zones);
+                _livingActors[p].Pos = mentor.ProtectFinalSupport(zones, zoneCount);
                 for (int s = FamilySeats.Son; s <= FamilySeats.Daughter; s++)
                 {
                     InfantState infant = _sim.GetInfantStateBySeat(s);
@@ -506,6 +741,39 @@ namespace DreamMachine.UnityBridge
             DrawPractice();
         }
 
+        void UpdateLearnerBedTransitions(HouseholdLife life, int ballActor)
+        {
+            // Place learners first so every mentor plans against the same current physical clearance.
+            for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
+            {
+                var actor = _livingActors[seat];
+                var driver = actor.Body.GetComponent<EmbodimentDriver>();
+                if (driver == null) continue;
+                bool practicing = ballActor == seat || seat == HouseholdLife.SearchActor && _sim.PhysicalPractice?.Active == true;
+                bool goingToBed = !practicing && life.ReadPerson(seat).Activity == HomeActivity.Sleep;
+                var infant = _sim.GetInfantStateBySeat(seat);
+                float scale = BodyGrowth.HeightFraction(actor.State.Physiology.AgeDays);
+                if (goingToBed)
+                {
+                    if (!_learnerWasSleeping[seat] && (infant == null || !infant.BeingHeld))
+                    {
+                        driver.PlaceAtBedAtomic(BedRest.Select(seat), scale);
+                        _learnerWasSleeping[seat] = true;
+                    }
+                }
+                else if (_learnerWasSleeping[seat])
+                {
+                    if (driver.HasRoot && driver.WorldPosition.z < .25f && infant != null)
+                    {
+                        Vector3 matSpot = ComputeClearLandingSpot(seat, InfantMatHomePosition(seat));
+                        driver.PreservePhysicalPlacement(matSpot, driver.WorldYawDeg, scale,
+                            infant.PostureMode <= InfantPostureMode.ProneTummyTime, infant.PostureMode);
+                    }
+                    _learnerWasSleeping[seat] = false;
+                }
+            }
+        }
+
         Vector3? ContactPoint(HomeActivity activity, int item, Vector3 origin)
         {
             Vector3 center = _livingItems[item].position;
@@ -514,7 +782,7 @@ namespace DreamMachine.UnityBridge
                 case HomeActivity.Open:
                 case HomeActivity.Close: return _lidGrip.position;
                 case HomeActivity.Roll: return center + Vector3.up * .065f + (origin - center).normalized * .09f;
-                case HomeActivity.Stack: return _stackA.position + Vector3.up * .071f;
+                case HomeActivity.Stack: return _householdBodies[(int)HouseholdBody.BlockA].position + Vector3.up * .071f;
                 case HomeActivity.Drink: return center + Vector3.up * .19f + (origin - center).normalized * .1f;
                 case HomeActivity.Eat: return _food.position + Vector3.up * .05f;
                 case HomeActivity.Sort: return center + Vector3.up * .11f;

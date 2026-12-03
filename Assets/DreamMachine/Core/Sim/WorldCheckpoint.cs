@@ -36,7 +36,7 @@ namespace DreamMachine.Sim
     {
         // Version 1 stores the embedded kernel at a completed tick boundary.
         const int CheckpointVersion = 1;
-        const int HouseholdCheckpointVersion = 9;
+        const int HouseholdCheckpointVersion = 11;
         const int MaxCheckpointBytes = 64 * 1024 * 1024;
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
@@ -125,13 +125,18 @@ namespace DreamMachine.Sim
                 Home.WriteBallTransfer(writer);
                 WriteSkeleton(writer);
                 WriteWalkers(writer);
+                if (HasValidMentorSnapshots() || Home.HasPhysicalBodyCheckpoint) WriteMentorSnapshots(writer);
+                if (Home.HasPhysicalBodyCheckpoint) Home.WritePhysicalBodies(writer);
             }
             byte[] bytes = payload.ToArray();
             using var envelope = new MemoryStream();
             using var manifest = new BinaryWriter(envelope);
             using var digest = SHA256.Create();
             manifest.Write("DreamMachine.World");
-            manifest.Write(Home == null ? CheckpointVersion : HouseholdCheckpointVersion);
+            int version = Home == null
+                ? CheckpointVersion
+                : Home.HasPhysicalBodyCheckpoint ? HouseholdCheckpointVersion : HasValidMentorSnapshots() ? 10 : 9;
+            manifest.Write(version);
             manifest.Write(bytes.Length);
             manifest.Write(digest.ComputeHash(bytes));
             manifest.Write(bytes);
@@ -164,9 +169,11 @@ namespace DreamMachine.Sim
                     world.Home.Read(payload, version);
                     if (version >= 6 && payload.ReadBoolean())
                         world.PhysicalPractice = HouseholdGripSession.Read(payload, world.Find(HouseholdGripSession.Arthur), world.TickCount);
-                    if (version >= 7) world.Home.ReadBallTransfer(payload);
+                    if (version >= 7) world.Home.ReadBallTransfer(payload, version >= 11);
                     if (version >= 8) world.ReadSkeleton(payload);
                     if (version >= 9) world.ReadWalkers(payload);
+                    if (version >= 10) world.ReadMentorSnapshots(payload);
+                    if (version >= 11) world.Home.ReadPhysicalBodies(payload);
                 }
                 if (payload.BaseStream.Position != payload.BaseStream.Length)
                     throw new InvalidDataException("Unexpected trailing checkpoint data.");
@@ -295,6 +302,57 @@ namespace DreamMachine.Sim
             {
                 if (Skeleton.Walkers[i] == null) throw new InvalidDataException("Skeleton walker is missing.");
                 Skeleton.Walkers[i].ReadCheckpoint(reader);
+            }
+        }
+
+        bool HasValidMentorSnapshots()
+        {
+            for (int i = 0; i < MentorSnapshots.Length; i++)
+                if (MentorSnapshots[i].Valid) return true;
+            return false;
+        }
+
+        void WriteMentorSnapshots(BinaryWriter writer)
+        {
+            writer.Write((byte)MentorSnapshots.Length);
+            for (int i = 0; i < MentorSnapshots.Length; i++)
+            {
+                MentorPhysicalSnapshot s = MentorSnapshots[i];
+                writer.Write(s.Valid);
+                writer.Write(s.PosX);
+                writer.Write(s.PosY);
+                writer.Write(s.PosZ);
+                writer.Write(s.YawDeg);
+                writer.Write(s.BedPhase);
+                writer.Write(s.SleepReclineWeight);
+                writer.Write(s.SeatedWeight);
+                writer.Write(s.Seated);
+                writer.Write(s.Sleeping);
+                writer.Write(s.SeatItem);
+            }
+        }
+
+        void ReadMentorSnapshots(BinaryReader reader)
+        {
+            int count = reader.ReadByte();
+            if (count < 0 || count > 8) throw new InvalidDataException("Invalid mentor snapshot count.");
+            for (int i = 0; i < count; i++)
+            {
+                var s = new MentorPhysicalSnapshot
+                {
+                    Valid = reader.ReadBoolean(),
+                    PosX = reader.ReadSingle(),
+                    PosY = reader.ReadSingle(),
+                    PosZ = reader.ReadSingle(),
+                    YawDeg = reader.ReadSingle(),
+                    BedPhase = reader.ReadInt32(),
+                    SleepReclineWeight = reader.ReadSingle(),
+                    SeatedWeight = reader.ReadSingle(),
+                    Seated = reader.ReadBoolean(),
+                    Sleeping = reader.ReadBoolean(),
+                    SeatItem = reader.ReadInt32()
+                };
+                if (i < MentorSnapshots.Length) MentorSnapshots[i] = s;
             }
         }
 

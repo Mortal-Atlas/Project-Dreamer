@@ -311,5 +311,80 @@ namespace DreamMachine.Tests
             Assert.AreEqual(1.58f, restoredInf.LastPhysicalPosZ, 1e-3f);
             Assert.AreEqual(42f, restoredInf.LastPhysicalYawDeg, 1e-2f);
         }
+
+        [Test]
+        public void FullArticulatedPhysicalAndMentorSnapshotsRoundTripThroughWorldCheckpoint()
+        {
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 7);
+            sim.EnableHouseholdLife();
+            InfantState son = sim.GetInfantState("son");
+            var snap = new InfantPhysicalSnapshot
+            {
+                Valid = true,
+                AppliedScale = 0.34f,
+                RootPosX = -0.31f, RootPosY = 0.12f, RootPosZ = 1.48f,
+                RootRotX = 0.1f, RootRotY = 0.2f, RootRotZ = 0.3f, RootRotW = 0.927f,
+                RootLinVelX = 0.02f, RootLinVelY = -0.01f, RootLinVelZ = 0.04f,
+                BoneCount = InfantPhysicalSnapshot.ExpectedBoneCount,
+                BoneRelRot = new float[InfantPhysicalSnapshot.ExpectedBoneCount * 4],
+                BoneSmooth = new float[InfantPhysicalSnapshot.ExpectedBoneCount * 3],
+                BoneLinVel = new float[InfantPhysicalSnapshot.ExpectedBoneCount * 3],
+                BoneAngVel = new float[InfantPhysicalSnapshot.ExpectedBoneCount * 3],
+                HeldByCaregiver = true,
+                HeadSupported = true,
+                Sleeping = false,
+                HeldBySeat = 1,
+                CareSupportWeight = 0.92f,
+                GraspedObjectId = "Block A"
+            };
+            for (int b = 0; b < InfantPhysicalSnapshot.ExpectedBoneCount; b++)
+            {
+                snap.BoneRelRot[b * 4 + 3] = 1f;
+                snap.BoneSmooth[b * 3 + 0] = -15f + b;
+                snap.BoneLinVel[b * 3 + 1] = 0.03f * b;
+            }
+            son.PhysicalSnapshot = snap;
+            son.BeingHeld = true;
+            son.HeldBySeat = 1;
+            son.HeadSupported = true;
+            son.CarePhase = CaregivingPhase.HoldingCradling;
+
+            sim.MentorSnapshots[0] = new MentorPhysicalSnapshot
+            {
+                Valid = true,
+                PosX = -2.08f, PosY = 0.30f, PosZ = -0.78f,
+                YawDeg = 0f,
+                BedPhase = 4,
+                SleepReclineWeight = 1f,
+                SeatedWeight = 0f,
+                Seated = false,
+                Sleeping = true,
+                SeatItem = 8
+            };
+
+            byte[] bytes = sim.CaptureCheckpoint();
+            WorldSimulation restored = WorldSimulation.RestoreCheckpoint(bytes);
+            InfantState rSon = restored.GetInfantState("son");
+
+            Assert.IsNotNull(rSon.PhysicalSnapshot);
+            Assert.IsTrue(rSon.PhysicalSnapshot.Valid);
+            Assert.AreEqual(0.34f, rSon.PhysicalSnapshot.AppliedScale, 1e-4f);
+            Assert.AreEqual(-0.31f, rSon.PhysicalSnapshot.RootPosX, 1e-4f);
+            Assert.AreEqual(0.12f, rSon.PhysicalSnapshot.RootPosY, 1e-4f);
+            Assert.AreEqual(1.48f, rSon.PhysicalSnapshot.RootPosZ, 1e-4f);
+            Assert.IsTrue(rSon.PhysicalSnapshot.HeldByCaregiver);
+            Assert.IsTrue(rSon.PhysicalSnapshot.HeadSupported);
+            Assert.AreEqual(1, rSon.PhysicalSnapshot.HeldBySeat);
+            Assert.AreEqual(0.92f, rSon.PhysicalSnapshot.CareSupportWeight, 1e-4f);
+            Assert.AreEqual("Block A", rSon.PhysicalSnapshot.GraspedObjectId);
+            Assert.AreEqual(-10f, rSon.PhysicalSnapshot.BoneSmooth[5 * 3 + 0], 1e-3f);
+            Assert.AreEqual(CaregivingPhase.HoldingCradling, rSon.CarePhase);
+
+            Assert.IsTrue(restored.MentorSnapshots[0].Valid);
+            Assert.AreEqual(4, restored.MentorSnapshots[0].BedPhase);
+            Assert.AreEqual(1f, restored.MentorSnapshots[0].SleepReclineWeight, 1e-4f);
+            Assert.IsTrue(restored.MentorSnapshots[0].Sleeping);
+            Assert.AreEqual(-0.78f, restored.MentorSnapshots[0].PosZ, 1e-4f);
+        }
     }
 }

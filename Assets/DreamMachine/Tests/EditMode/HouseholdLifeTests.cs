@@ -15,6 +15,33 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void CurrentPhysicalBodyPoseAndMomentumRoundTripWithoutReferenceMotion()
+        {
+            var world = Create();
+            var position = new System.Numerics.Vector3(2.8f, .6f, 1.7f);
+            var rotation = System.Numerics.Quaternion.CreateFromYawPitchRoll(.4f, -.3f, .2f);
+            var velocity = new System.Numerics.Vector3(.6f, -.3f, .1f);
+            var angular = new System.Numerics.Vector3(.4f, .8f, -.2f);
+            world.Home.ObservePhysicalBody(HouseholdBody.Ball,
+                new HouseholdBodyState(position, rotation, velocity, angular, false, false));
+            world.Home.ObservePhysicalBody(HouseholdBody.BlockB,
+                new HouseholdBodyState(position, rotation, default, default, true, true));
+            byte[] checkpoint = world.CaptureCheckpoint();
+            var restored = WorldSimulation.RestoreCheckpoint(checkpoint);
+            Assert.That(restored.CaptureCheckpoint(), Is.EqualTo(checkpoint));
+            restored.RunTicks(1500);
+            Assert.That(restored.Home.ReadPhysicalBody(HouseholdBody.Ball, out var ball), Is.True);
+            Assert.That(ball.Position, Is.EqualTo(position));
+            Assert.That(ball.Rotation, Is.EqualTo(rotation));
+            Assert.That(ball.Velocity, Is.EqualTo(velocity));
+            Assert.That(ball.AngularVelocity, Is.EqualTo(angular));
+            Assert.That(restored.Home.ReadPhysicalBody(HouseholdBody.BlockB, out var block), Is.True);
+            Assert.That(block.Sleeping && block.Escaped, Is.True);
+            Assert.That(restored.Home.ReadItem(HouseholdLife.BallItem).X, Is.EqualTo(position.X));
+            Assert.That(restored.Home.ReadBallPose().Y, Is.EqualTo(position.Y));
+        }
+
+        [Test]
         public void MultidayHouseholdChangesObjectsAndRecordsDistinctExperience()
         {
             var world = Create();

@@ -1,9 +1,28 @@
+using System.Collections.Generic;
 using DreamMachine.Body;
 using DreamMachine.Sim;
 using UnityEngine;
 
 namespace DreamMachine.UnityBridge
 {
+    public enum MentorBedPhase
+    {
+        Awake = 0,
+        ApproachingSide = 1,
+        SittingOnEdge = 2,
+        LyingDown = 3,
+        Sleeping = 4,
+        GettingUp = 5
+    }
+
+    public struct FurnitureObstacle
+    {
+        public string Name;
+        public Bounds HorizontalBounds;
+        public int BedPerson;
+        public int SeatItem;
+    }
+
     /// <summary>
     /// Dynamic horizontal exclusion zone around a floor infant including all moving limbs.
     /// Caregivers validate footsteps and path segments against every active exclusion zone before moving.
@@ -29,6 +48,18 @@ namespace DreamMachine.UnityBridge
         Vector3 _pos;
         float _yawDeg;
         float _gaitDistance;
+        const float MaxWalkSpeed = .82f;
+        const float LinearAcceleration = 3.6f;
+        const float TurnAcceleration = 720f;
+        const float MaxTurnSpeed = 175f;
+        Vector3 _moveVelocity;
+        float _turnVelocity;
+        float _poseTime;
+        Transform[] _blendedJoints;
+        Quaternion[] _jointRotations;
+        bool _havePreviousPose;
+        Vector3 _reachTarget;
+        float _reachWeight;
         float _crouchWeight;
         float _gestureWeight;
         float _holdWeight;
@@ -42,6 +73,15 @@ namespace DreamMachine.UnityBridge
         bool _hasDetourWaypoint;
         Vector3 _detourWaypoint;
         int _detourSideSign;
+        MentorBedPhase _bedPhase;
+        float _sleepReclineWeight;
+        float _seatedWeight;
+        float _activeSeatSurfaceY = 0.40f;
+        int _activeSeatItem = -1;
+
+        static readonly RaycastHit[] GroundRayHits = new RaycastHit[16];
+        static readonly float[] DetourStepAngles = { 35f, -35f, 65f, -65f, 95f, -95f, 125f, -125f, 155f, -155f };
+        static readonly float[] DetourArcAngles = { 55f, -55f, 95f, -95f, 130f, -130f };
 
         // World-locked stance foot anchors to eliminate foot sliding.
         bool _prevLeftSupport;
@@ -52,6 +92,7 @@ namespace DreamMachine.UnityBridge
         Vector3 _rightPlantStart;
 
         // Grounded telemetry metrics for acceptance verification.
+        internal bool HasHouseholdContacts;
         public int StepCount { get; private set; }
         public float TotalStrideDistanceM { get; private set; }
         public float MeanStrideLengthM => StepCount > 0 ? TotalStrideDistanceM / StepCount : 0f;
@@ -68,6 +109,8 @@ namespace DreamMachine.UnityBridge
         public Vector3 RightPlantWorld => _rightPlantWorld;
         public float CrouchWeight => _crouchWeight;
         public float GestureWeight => _gestureWeight;
+        internal float ReachWeight => _reachWeight;
+        internal Vector3 ReachTarget => _reachTarget;
         public float HoldWeight => _holdWeight;
         public bool IsHoldingInfant => _careHolding && _holdWeight > 0.15f;
         public bool IsKneelingForInfant => _careKneeling || _careKneelWeight > 0.25f;
@@ -84,11 +127,61 @@ namespace DreamMachine.UnityBridge
         public Vector3 WorldPosition => _pos;
         public float YawDegrees => _yawDeg;
         public bool Walking { get; private set; }
+        public MentorBedPhase BedPhase => _bedPhase;
+        public float SleepReclineWeight => _sleepReclineWeight;
+        public float SeatedWeight => _seatedWeight;
+        public float ActiveSeatSurfaceY => _activeSeatSurfaceY;
+        public bool IsActivelySleepingOrLying => _bedPhase == MentorBedPhase.LyingDown || _bedPhase == MentorBedPhase.Sleeping || (_bedPhase == MentorBedPhase.GettingUp && _sleepReclineWeight > 0.25f);
+        public bool IsSeatedNow => (_seatedWeight > 0.35f || _bedPhase == MentorBedPhase.SittingOnEdge) && !IsActivelySleepingOrLying;
 
         public void ResetSafetyMetrics()
         {
             MinInfantFootClearanceM = float.PositiveInfinity;
             UnsafeStepRejections = 0;
+        }
+
+        internal Vector3 ProtectFinalSupport(InfantSafetyZone[] zones, int count)
+        {
+            if (_body == null || count == 0) return _pos;
+
+            // Caregiving can finish after the other mentor has planned. Resolve the
+            // current clearance from the actual sole positions before publishing the pose.
+            Vector3 left = _body.RigPivot("leftSole").position;
+            Vector3 right = _body.RigPivot("rightSole").position;
+            Vector3 shift = Vector3.zero;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    Guard(_pos, zones[i]);
+                    Guard(left, zones[i]);
+                    Guard(right, zones[i]);
+                }
+            }
+            if (shift.sqrMagnitude < .000001f) return _pos;
+            _pos += shift;
+            transform.position = _pos;
+            _leftPlantWorld += shift;
+            _rightPlantWorld += shift;
+            _leftPlantStart += shift;
+            _rightPlantStart += shift;
+            Vector3 away = shift.normalized;
+            float inward = Vector3.Dot(_moveVelocity, away);
+            if (inward < 0f) _moveVelocity -= away * inward;
+            return _pos;
+
+            void Guard(Vector3 point, InfantSafetyZone zone)
+            {
+                Vector3 offset = point + shift - zone.Center;
+                offset.y = 0f;
+                float radius = zone.BodyRadius + .12f;
+                float distance = offset.magnitude;
+                if (distance >= radius) return;
+                Vector3 direction = distance > .001f ? offset / distance : (_pos - zone.Center).normalized;
+                direction.y = 0f;
+                if (direction.sqrMagnitude < .000001f) direction = Vector3.forward;
+                shift += direction.normalized * (radius - distance);
+            }
         }
 
         public void ObserveInfantFootClearance(EmbodimentDriver infantDriver)
@@ -135,6 +228,11 @@ namespace DreamMachine.UnityBridge
             _pos = new Vector3(position.x, groundY, position.z);
             _yawDeg = yawDeg;
             _gaitDistance = 0f;
+            _moveVelocity = Vector3.zero;
+            _turnVelocity = 0f;
+            _poseTime = 0f;
+            _havePreviousPose = false;
+            _reachWeight = 0f;
             _crouchWeight = 0f;
             _gestureWeight = 0f;
             _holdWeight = 0f;
@@ -158,38 +256,246 @@ namespace DreamMachine.UnityBridge
             _hasDetourWaypoint = false;
             _detourWaypoint = _pos;
             _detourSideSign = 0;
+            _bedPhase = MentorBedPhase.Awake;
+            _sleepReclineWeight = 0f;
+            _seatedWeight = 0f;
+            _activeSeatSurfaceY = 0.40f;
+            _activeSeatItem = -1;
+            _initialized = true;
+        }
+
+        public MentorPhysicalSnapshot CaptureSnapshot()
+        {
+            return new MentorPhysicalSnapshot
+            {
+                Valid = _initialized,
+                PosX = _pos.x,
+                PosY = _pos.y,
+                PosZ = _pos.z,
+                YawDeg = _yawDeg,
+                BedPhase = (int)_bedPhase,
+                SleepReclineWeight = _sleepReclineWeight,
+                SeatedWeight = _seatedWeight,
+                Seated = IsSeatedNow,
+                Sleeping = IsActivelySleepingOrLying,
+                SeatItem = _activeSeatItem
+            };
+        }
+
+        public void RestoreSnapshot(MentorPhysicalSnapshot snap)
+        {
+            if (!snap.Valid) return;
+            _body = GetComponent<SegmentedBody>();
+            _pos = new Vector3(snap.PosX, snap.PosY, snap.PosZ);
+            _yawDeg = snap.YawDeg;
+            _bedPhase = System.Enum.IsDefined(typeof(MentorBedPhase), snap.BedPhase)
+                ? (MentorBedPhase)snap.BedPhase
+                : MentorBedPhase.Awake;
+            _sleepReclineWeight = Mathf.Clamp01(snap.SleepReclineWeight);
+            _seatedWeight = Mathf.Clamp01(snap.SeatedWeight);
+            _activeSeatItem = snap.SeatItem;
+            _activeSeatSurfaceY = _bedPhase == MentorBedPhase.SittingOnEdge ? BedRest.MattressHeight + 0.02f : 0.40f;
+            _gaitDistance = 0f;
+            _moveVelocity = Vector3.zero;
+            _turnVelocity = 0f;
+            _poseTime = 0f;
+            _havePreviousPose = false;
+            _reachWeight = 0f;
+            _crouchWeight = 0f;
+            _gestureWeight = 0f;
+            _holdWeight = 0f;
+            _careKneelWeight = 0f;
+            ClearCaregivingPose();
+            transform.position = _pos;
+            Quaternion rot = Quaternion.Euler(0f, _yawDeg, 0f);
+            float hipHalf = _body != null && _body.Dimensions.HipWidth > 0.05f ? _body.Dimensions.HipWidth * 0.5f : 0.11f;
+            float baseFootY = SampleGroundY(_pos.x, _pos.z);
+            _leftPlantWorld = _leftPlantStart = new Vector3(_pos.x, baseFootY, _pos.z) + rot * new Vector3(-hipHalf, 0f, 0f);
+            _rightPlantWorld = _rightPlantStart = new Vector3(_pos.x, baseFootY, _pos.z) + rot * new Vector3(hipHalf, 0f, 0f);
+            _prevLeftSupport = true;
+            _prevRightSupport = true;
+            _hasDetourWaypoint = false;
+            _detourWaypoint = _pos;
+            _detourSideSign = 0;
             _initialized = true;
         }
 
         public void StepMentor(Vector3 simGoal, Vector3? attention, Vector3? contact, bool teaching,
             bool seated, bool sleeping, BedSlot bed, float simSeconds, float dt,
             InfantSafetyZone[] exclusionZones = null, int exclusionCount = 0)
+            => StepMentor(simGoal, attention, contact, teaching, seated, sleeping, bed, simSeconds, dt,
+                exclusionZones, exclusionCount, sleeping, 0.40f, _yawDeg, null, -1, -1);
+
+        public void StepMentor(Vector3 simGoal, Vector3? attention, Vector3? contact, bool teaching,
+            bool seated, bool sleeping, BedSlot bed, float simSeconds, float dt,
+            InfantSafetyZone[] exclusionZones, int exclusionCount,
+            bool goingToBed, float seatSurfaceY, float seatYawDeg,
+            IReadOnlyList<FurnitureObstacle> obstacles, int ownSeat, int seatItem)
         {
             if (_body == null) _body = GetComponent<SegmentedBody>();
             if (_body == null) return;
             if (!_initialized) ResetState(simGoal, 0f);
-            if (dt <= 0f) dt = WorldSimulation.Dt;
+            dt = Mathf.Clamp(dt, .001f, .1f);
+            _poseTime += dt;
+
+            bool wantBed = (goingToBed || sleeping) && !_careHolding;
+            float sideSign = bed.AnchorX < 0f ? 1f : -1f;
+            Vector3 bedSideFloor = new Vector3(bed.AnchorX + sideSign * 0.68f, SampleGroundY(bed.AnchorX + sideSign * 0.68f, bed.LieZ), bed.LieZ);
+            Vector3 bedEdgeSit = new Vector3(bed.AnchorX + sideSign * 0.34f, 0f, bed.LieZ);
+            Vector3 bedLiePos = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
+            float sitEdgeYaw = sideSign > 0f ? 90f : -90f;
+            const float supineYaw = 0f;
+
+            // Progress bedside approach -> sit on edge -> lie down -> sleep -> get up lifecycle.
+            if (!wantBed && (_bedPhase == MentorBedPhase.LyingDown || _bedPhase == MentorBedPhase.Sleeping || _bedPhase == MentorBedPhase.SittingOnEdge))
+            {
+                _bedPhase = MentorBedPhase.GettingUp;
+            }
+            else if (!wantBed && _bedPhase == MentorBedPhase.ApproachingSide)
+            {
+                _bedPhase = MentorBedPhase.Awake;
+            }
+
+            if (wantBed && _bedPhase == MentorBedPhase.Awake)
+            {
+                _bedPhase = MentorBedPhase.ApproachingSide;
+            }
+
+            if (_bedPhase == MentorBedPhase.ApproachingSide)
+            {
+                float dSide = Vector2.Distance(new Vector2(_pos.x, _pos.z), new Vector2(bedSideFloor.x, bedSideFloor.z));
+                if (dSide < 0.22f)
+                {
+                    _bedPhase = MentorBedPhase.SittingOnEdge;
+                }
+            }
+            else if (_bedPhase == MentorBedPhase.SittingOnEdge)
+            {
+                _activeSeatSurfaceY = bed.MattressY + 0.02f;
+                _activeSeatItem = bed.BedItem;
+                _seatedWeight = Mathf.MoveTowards(_seatedWeight, 1f, 2.6f * dt);
+                _sleepReclineWeight = Mathf.MoveTowards(_sleepReclineWeight, 0f, 3.0f * dt);
+                MoveBedside(bedEdgeSit, .65f, dt);
+                TurnToward(sitEdgeYaw, dt);
+                transform.position = _pos;
+                if (_seatedWeight >= 0.85f && Vector3.Distance(_pos, bedEdgeSit) < .012f)
+                {
+                    _bedPhase = MentorBedPhase.LyingDown;
+                }
+            }
+            else if (_bedPhase == MentorBedPhase.LyingDown)
+            {
+                _sleepReclineWeight = Mathf.MoveTowards(_sleepReclineWeight, 1f, 1.4f * dt);
+                _seatedWeight = Mathf.MoveTowards(_seatedWeight, 0f, 2.2f * dt);
+                MoveBedside(Vector3.Lerp(bedEdgeSit, bedLiePos, Mathf.SmoothStep(0f, 1f, _sleepReclineWeight)), .85f, dt);
+                TurnToward(supineYaw, dt);
+                transform.position = _pos;
+                if (_sleepReclineWeight >= .999f && Vector3.Distance(_pos, bedLiePos) < .006f &&
+                    Mathf.Abs(Mathf.DeltaAngle(_yawDeg, supineYaw)) < 1f)
+                {
+                    _sleepReclineWeight = 1f;
+                    _seatedWeight = 0f;
+                    _bedPhase = MentorBedPhase.Sleeping;
+                }
+            }
+            else if (_bedPhase == MentorBedPhase.Sleeping)
+            {
+                _sleepReclineWeight = 1f;
+                _seatedWeight = 0f;
+                MoveBedside(bedLiePos, .85f, dt);
+                TurnToward(supineYaw, dt);
+                transform.position = _pos;
+            }
+            else if (_bedPhase == MentorBedPhase.GettingUp)
+            {
+                if (_sleepReclineWeight > 0.01f)
+                {
+                    _sleepReclineWeight = Mathf.MoveTowards(_sleepReclineWeight, 0f, 1.6f * dt);
+                    _seatedWeight = Mathf.MoveTowards(_seatedWeight, 1f - _sleepReclineWeight, 2.0f * dt);
+                    MoveBedside(Vector3.Lerp(bedEdgeSit, bedLiePos, Mathf.SmoothStep(0f, 1f, _sleepReclineWeight)), .85f, dt);
+                    TurnToward(sitEdgeYaw, dt);
+                    transform.position = _pos;
+                }
+                else
+                {
+                    _sleepReclineWeight = 0f;
+                    _seatedWeight = Mathf.MoveTowards(_seatedWeight, 0f, 2.5f * dt);
+                    MoveBedside(bedSideFloor, .72f, dt);
+                    TurnToward(sitEdgeYaw, dt);
+                    transform.position = _pos;
+                    if (Vector2.Distance(new Vector2(_pos.x, _pos.z), new Vector2(bedSideFloor.x, bedSideFloor.z)) < 0.14f)
+                    {
+                        _seatedWeight = 0f;
+                        _activeSeatItem = -1;
+                        _bedPhase = MentorBedPhase.Awake;
+                    }
+                }
+            }
+
+            if (IsActivelySleepingOrLying)
+            {
+                Walking = false;
+                _crouchWeight = 0f;
+                _holdWeight = 0f;
+                _careKneelWeight = 0f;
+                _reachWeight = 0f;
+                _gestureWeight = 0f;
+                _body.ApplyBedPose(bed, _sleepReclineWeight, _yawDeg);
+                BlendLimbPose(dt);
+                LeftFootGroundDistanceM = 0f;
+                RightFootGroundDistanceM = 0f;
+                StanceGroundReactionForceN = 65f * 9.81f;
+                TiltErrorDeg = 0f;
+                return;
+            }
+
+            if (_bedPhase == MentorBedPhase.SittingOnEdge || _bedPhase == MentorBedPhase.GettingUp)
+            {
+                Walking = false;
+                _crouchWeight = 0f;
+                _activeSeatSurfaceY = bed.MattressY + 0.02f;
+                _body.ApplyGroundedGait(_gaitDistance, 0f, _yawDeg);
+                _body.ApplyHouseholdPose(attention, false, _bedPhase == MentorBedPhase.SittingOnEdge, false, dt, _poseTime, _activeSeatSurfaceY);
+                HumanoidDimensions sDims = _body.Dimensions;
+                float sHipHalf = sDims.HipWidth * 0.5f;
+                Quaternion sRot = Quaternion.Euler(0f, _yawDeg, 0f);
+                Vector3 fwdFoot = sRot * new Vector3(0f, 0f, Mathf.Clamp(sDims.Thigh * 0.86f, 0.24f, 0.36f));
+                _leftPlantWorld = Vector3.MoveTowards(_leftPlantWorld, _pos + fwdFoot + sRot * new Vector3(-sHipHalf, 0f, 0f), dt);
+                _rightPlantWorld = Vector3.MoveTowards(_rightPlantWorld, _pos + fwdFoot + sRot * new Vector3(sHipHalf, 0f, 0f), dt);
+                _leftPlantWorld.y = SampleGroundY(_leftPlantWorld.x, _leftPlantWorld.z);
+                _rightPlantWorld.y = SampleGroundY(_rightPlantWorld.x, _rightPlantWorld.z);
+                BlendLimbPose(dt);
+                _body.PlantFeet(_leftPlantWorld, _rightPlantWorld);
+                LeftFootGroundDistanceM = 0f;
+                RightFootGroundDistanceM = 0f;
+                StanceGroundReactionForceN = 65f * 9.81f;
+                TiltErrorDeg = 0f;
+                return;
+            }
 
             float groundY = SampleGroundY(_pos.x, _pos.z);
-            Vector3 targetPos = sleeping
-                ? new Vector3(bed.LieX, bed.MattressY, bed.LieZ)
+            Vector3 targetPos = _bedPhase == MentorBedPhase.ApproachingSide
+                ? bedSideFloor
                 : new Vector3(simGoal.x, groundY, simGoal.z);
 
-            if (!sleeping && exclusionZones != null && exclusionCount > 0)
+            if (exclusionZones != null && exclusionCount > 0)
             {
-                targetPos = EnsurePointOutsideSafetyZones(targetPos, exclusionZones, exclusionCount, 0.06f);
+                targetPos = EnsurePointOutsideSafetyZones(targetPos, exclusionZones, exclusionCount, .09f);
                 targetPos = PlanSafeNavigationTarget(_pos, targetPos, exclusionZones, exclusionCount);
             }
 
             Vector3 delta = targetPos - _pos;
             Vector3 horiz = new Vector3(delta.x, 0f, delta.z);
             float dist = horiz.magnitude;
-            float maxSpeed = sleeping ? 0.8f : 0.82f;
-            float stepDist = dist > 0.008f ? Mathf.Min(dist, maxSpeed * dt) : 0f;
-
-            // Validate planned footstep/path segment against EVERY active infant safety exclusion zone!
-            Vector3 stepDir = dist > 0.0001f ? horiz / dist : Vector3.zero;
-            if (!sleeping && stepDist > 0.0005f && exclusionZones != null && exclusionCount > 0)
+            bool activelySeated = seated && !_careHolding && !_careKneeling && dist < .24f;
+            float speedCap = activelySeated ? .55f : MaxWalkSpeed;
+            Vector3 wantedVelocity = DesiredVelocity(horiz, speedCap, dt);
+            _moveVelocity = PlanSafeVelocity(wantedVelocity, targetPos, dt, exclusionZones, exclusionCount);
+            float moveSpeed = _moveVelocity.magnitude;
+            float stepDist = moveSpeed * dt;
+            // Validate every proposed displacement against the active infant clearance envelope.
+            Vector3 stepDir = moveSpeed > .0001f ? _moveVelocity / moveSpeed : Vector3.zero;
+            if (stepDist > 0.0005f && exclusionZones != null && exclusionCount > 0)
             {
                 bool alreadyInside = SegmentEntersSafetyZone(_pos, _pos, exclusionZones, exclusionCount);
                 Vector3 plannedNext = _pos + stepDir * stepDist;
@@ -212,13 +518,24 @@ namespace DreamMachine.UnityBridge
                 }
             }
 
-            Walking = !sleeping && !seated && stepDist > 0.0008f;
-
-            float prevYaw = _yawDeg;
-            float desiredYaw = _yawDeg;
-            if (sleeping)
+            if (activelySeated)
             {
-                desiredYaw = bed.YawDegrees;
+                _seatedWeight = Mathf.MoveTowards(_seatedWeight, 1f, 3.0f * dt);
+                _activeSeatSurfaceY = seatSurfaceY > 0.05f ? seatSurfaceY : 0.40f;
+                _activeSeatItem = seatItem;
+            }
+            else
+            {
+                _seatedWeight = Mathf.MoveTowards(_seatedWeight, 0f, 4.0f * dt);
+                if (_seatedWeight < 0.05f) _activeSeatItem = -1;
+            }
+
+            Walking = !activelySeated && stepDist > 0.0008f;
+
+            float desiredYaw = _yawDeg;
+            if (activelySeated)
+            {
+                desiredYaw = seatYawDeg;
             }
             else if (Walking && stepDir.sqrMagnitude > 0.0001f)
             {
@@ -230,80 +547,96 @@ namespace DreamMachine.UnityBridge
                 if (look.x * look.x + look.z * look.z > 0.01f)
                     desiredYaw = Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg;
             }
-            float maxTurn = 155f * dt;
-            _yawDeg = Mathf.MoveTowardsAngle(_yawDeg, desiredYaw, maxTurn);
-            float yawRate = Mathf.Abs(Mathf.DeltaAngle(prevYaw, _yawDeg)) * Mathf.Deg2Rad / Mathf.Max(0.005f, dt);
-            PeakAngularSpeedRad = Mathf.Lerp(PeakAngularSpeedRad, yawRate, 0.35f);
+            TurnToward(desiredYaw, dt);
 
             if (stepDist > 0f && stepDir.sqrMagnitude > 0.0001f)
             {
                 Vector3 move = stepDir * stepDist;
-                _pos.x += move.x;
-                _pos.z += move.z;
-                if (!sleeping && exclusionZones != null && exclusionCount > 0)
+                Vector3 candidate = new Vector3(_pos.x + move.x, _pos.y, _pos.z + move.z);
+                if (obstacles != null && obstacles.Count > 0)
+                    candidate = Vector3.MoveTowards(_pos,
+                        PushOutOfFurniture(candidate, obstacles, ownSeat, seatItem, _bedPhase != MentorBedPhase.Awake), stepDist);
+                _pos.x = Mathf.Clamp(candidate.x, -3.75f, 3.75f);
+                _pos.z = Mathf.Clamp(candidate.z, -2.05f, 4.45f);
+                if (exclusionZones != null && exclusionCount > 0)
                 {
-                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount, 0.02f);
+                    // The infant can be placed into the current space between samples during a handoff.
+                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount, .04f);
                     _pos.x = safePos.x;
                     _pos.z = safePos.z;
                 }
-                _pos.y = sleeping ? Mathf.Lerp(_pos.y, targetPos.y, 1f - Mathf.Exp(-8f * dt)) : SampleGroundY(_pos.x, _pos.z);
+                _pos.y = SampleGroundY(_pos.x, _pos.z);
                 _gaitDistance += stepDist;
             }
             else
             {
-                if (!sleeping && exclusionZones != null && exclusionCount > 0)
+                if (exclusionZones != null && exclusionCount > 0)
                 {
-                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount, 0.02f);
+                    // The infant can be placed into the current space between samples during a handoff.
+                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount, .04f);
                     _pos.x = safePos.x;
                     _pos.z = safePos.z;
                 }
-                _pos.y = sleeping ? Mathf.Lerp(_pos.y, targetPos.y, 1f - Mathf.Exp(-8f * dt)) : SampleGroundY(_pos.x, _pos.z);
+                _pos.y = SampleGroundY(_pos.x, _pos.z);
             }
             transform.position = _pos;
 
-            if (sleeping)
-            {
-                _body.ApplyBedPose(bed, 1f);
-                LeftFootGroundDistanceM = 0f;
-                RightFootGroundDistanceM = 0f;
-                StanceGroundReactionForceN = 65f * 9.81f; // Supported by mattress
-                TiltErrorDeg = 0f;
-                return;
-            }
-
             // Grounded gait with world-locked stance foot anchors validated against infant safety zones.
             HumanoidDimensions dims = _body.Dimensions;
-            _body.ApplyGroundedGait(_gaitDistance, stepDist, _yawDeg);
+            _body.ApplyGroundedGait(_gaitDistance, Walking ? stepDist : 0f, _yawDeg);
 
             var leftSample = GroundedGait.Sample(dims, _gaitDistance, Walking, true);
             var rightSample = GroundedGait.Sample(dims, _gaitDistance, Walking, false);
             Quaternion bodyRot = Quaternion.Euler(0f, _yawDeg, 0f);
             float hipHalf = dims.HipWidth * 0.5f;
 
-            UpdateFootPlant(true, leftSample, bodyRot, -hipHalf, ref _prevLeftSupport, ref _leftPlantWorld, ref _leftPlantStart, exclusionZones, exclusionCount);
-            UpdateFootPlant(false, rightSample, bodyRot, hipHalf, ref _prevRightSupport, ref _rightPlantWorld, ref _rightPlantStart, exclusionZones, exclusionCount);
+            if (activelySeated || _seatedWeight > 0.35f)
+            {
+                Vector3 seatFwdFoot = bodyRot * new Vector3(0f, 0f, Mathf.Clamp(dims.Thigh * 0.88f, 0.24f, 0.38f));
+                _leftPlantWorld = Vector3.MoveTowards(_leftPlantWorld, _pos + seatFwdFoot + bodyRot * new Vector3(-hipHalf, 0f, 0f), dt);
+                _rightPlantWorld = Vector3.MoveTowards(_rightPlantWorld, _pos + seatFwdFoot + bodyRot * new Vector3(hipHalf, 0f, 0f), dt);
+                if (exclusionZones != null && exclusionCount > 0)
+                {
+                    _leftPlantWorld = EnsurePointOutsideSafetyZones(_leftPlantWorld, exclusionZones, exclusionCount, .04f);
+                    _rightPlantWorld = EnsurePointOutsideSafetyZones(_rightPlantWorld, exclusionZones, exclusionCount, .04f);
+                }
+                _leftPlantWorld.y = SampleGroundY(_leftPlantWorld.x, _leftPlantWorld.z);
+                _rightPlantWorld.y = SampleGroundY(_rightPlantWorld.x, _rightPlantWorld.z);
+            }
+            else
+            {
+                UpdateFootPlant(true, leftSample, bodyRot, -hipHalf, ref _prevLeftSupport, ref _leftPlantWorld, ref _leftPlantStart, exclusionZones, exclusionCount);
+                UpdateFootPlant(false, rightSample, bodyRot, hipHalf, ref _prevRightSupport, ref _rightPlantWorld, ref _rightPlantStart, exclusionZones, exclusionCount);
+            }
 
             // Crouch / kneel smoothly when demonstrating, caring for an infant on the mat, or interacting with low floor objects.
-            bool lowInteraction = !Walking && !seated && ((contact.HasValue && contact.Value.y < dims.PelvisHeight * 0.65f) || _careKneeling);
+            bool lowInteraction = !Walking && !activelySeated && ((contact.HasValue && contact.Value.y < dims.PelvisHeight * 0.65f) || _careKneeling);
             float wantCrouch = _careKneeling ? 1f : (lowInteraction ? 0.85f : 0f);
             _crouchWeight = Mathf.MoveTowards(_crouchWeight, wantCrouch, 2.8f * dt);
             _careKneelWeight = Mathf.MoveTowards(_careKneelWeight, _careKneeling ? 1f : 0f, 2.8f * dt);
             _holdWeight = Mathf.MoveTowards(_holdWeight, _careHolding ? 1f : 0f, 3.2f * dt);
 
-            bool wantGesture = !Walking && !_careHolding && (teaching || (attention.HasValue && !seated));
+            bool wantGesture = !Walking && !_careHolding && (teaching || (attention.HasValue && !activelySeated));
             _gestureWeight = Mathf.MoveTowards(_gestureWeight, wantGesture ? 1f : 0f, 3.0f * dt);
 
             // Apply household posture (sitting, gaze, blink, right-arm reach unless holding infant with both arms).
             bool allowSingleReach = contact.HasValue && !Walking && !_careHolding;
-            _body.ApplyHouseholdPose(attention, allowSingleReach, seated, false, dt, simSeconds);
+            if (allowSingleReach)
+            {
+                if (_reachWeight < .001f) _reachTarget = _body.RigPivot("rightHand").position;
+                _reachTarget = Vector3.MoveTowards(_reachTarget, contact.Value, 1.25f * dt);
+            }
+            _reachWeight = Mathf.MoveTowards(_reachWeight, allowSingleReach ? 1f : 0f, 5f * dt);
+            _body.ApplyHouseholdPose(attention, _reachWeight > .001f, activelySeated, false, dt, _poseTime,
+                _activeSeatSurfaceY, _reachTarget, _reachWeight);
 
             // Natural breathing + crouching/kneeling + cradling + teaching gesture overlay on procedural rig.
             Transform pelvis = _body.RigPivot("pelvis");
             Transform chest = _body.RigPivot("chest");
-            float rockAngleDeg = (_careHolding && _careRocking) ? Mathf.Sin(simSeconds * 2.1f) * 6.5f : 0f;
+            float rockAngleDeg = (_careHolding && _careRocking) ? Mathf.Sin(_poseTime * 2.1f) * 6.5f : 0f;
             if (chest != null)
             {
-                float breath = 1f + 0.022f * Mathf.Sin(simSeconds * 1.4f);
+                float breath = 1f + 0.022f * Mathf.Sin(_poseTime * 1.4f);
                 chest.localScale = new Vector3(1f, breath, 1f);
                 chest.localRotation = Quaternion.Euler(0f, 0f, rockAngleDeg * 0.45f);
             }
@@ -326,12 +659,12 @@ namespace DreamMachine.UnityBridge
             }
 
             // Compute exact cradle anchor and two-arm support points (left hand supports head/neck, right supports torso/pelvis).
-            UpdateCradleAnchors(dims, bodyRot, rockAngleDeg, simSeconds);
+            UpdateCradleAnchors(dims, bodyRot, rockAngleDeg);
 
             if (_holdWeight > 0.02f)
             {
                 // Two-arm infant cradling with generous outward shoulder abduction so elbows stay well outside chest/waist.
-                float rockArm = _careRocking ? Mathf.Sin(simSeconds * 2.1f) * 0.08f : 0f;
+                float rockArm = _careRocking ? Mathf.Sin(_poseTime * 2.1f) * 0.08f : 0f;
                 _body.SetShoulderAbducted("leftShoulder", -0.68f * _holdWeight + rockArm, -20f);
                 _body.SetShoulderAbducted("rightShoulder", -0.62f * _holdWeight - rockArm, 20f);
                 _body.SetJoint("leftElbow", -1.18f * _holdWeight);
@@ -348,24 +681,102 @@ namespace DreamMachine.UnityBridge
             else if (_gestureWeight > 0.05f && !Walking && teaching)
             {
                 // Subtle pointing/teaching gesture with left arm cleanly abducted away from torso.
-                float wave = Mathf.Sin(simSeconds * 2.4f) * 0.12f;
+                float wave = Mathf.Sin(_poseTime * 2.4f) * 0.12f;
                 _body.SetShoulderAbducted("leftShoulder", (-0.52f + wave) * _gestureWeight, -20f);
                 _body.SetJoint("leftElbow", -0.45f * _gestureWeight);
             }
 
-            // Compute honest ground-contact telemetry from actual sole pivots.
+            BlendLimbPose(dt);
+            _body.PlantFeet(_leftPlantWorld, _rightPlantWorld);
+
+            // Measure the resulting pose against the same support surface used by physics.
             Transform leftSole = _body.RigPivot("leftSole");
             Transform rightSole = _body.RigPivot("rightSole");
             float floorY = SampleGroundY(_pos.x, _pos.z);
             LeftFootGroundDistanceM = leftSole != null ? Mathf.Max(0f, leftSole.position.y - floorY) : leftSample.Lift;
             RightFootGroundDistanceM = rightSole != null ? Mathf.Max(0f, rightSole.position.y - floorY) : rightSample.Lift;
-            if (leftSample.Supports) LeftFootGroundDistanceM = Mathf.Min(LeftFootGroundDistanceM, 0.008f);
-            if (rightSample.Supports) RightFootGroundDistanceM = Mathf.Min(RightFootGroundDistanceM, 0.008f);
 
             bool anySupport = leftSample.Supports || rightSample.Supports;
             StanceGroundReactionForceN = anySupport ? 65f * 9.81f : 0f;
             if (!anySupport && stepDist > 0f) UnsupportedTranslationM += stepDist;
             TiltErrorDeg = _crouchWeight * 18f;
+        }
+
+        Vector3 PlanSafeVelocity(Vector3 desired, Vector3 destination, float dt, InfantSafetyZone[] zones, int count)
+        {
+            float dv = LinearAcceleration * dt;
+            Vector3 next = Vector3.MoveTowards(_moveVelocity, desired, dv);
+            if (count == 0 || zones == null || next.sqrMagnitude < .000001f ||
+                SegmentEntersSafetyZone(_pos, _pos, zones, count)) return next;
+
+            // Check the braking path before committing to a step. A changing target can
+            // otherwise steer safely while the parent's previous momentum is still inward.
+            float speed = next.magnitude;
+            float lookAhead = speed * dt + speed * speed / (2f * LinearAcceleration) + .035f;
+            Vector3 dir = next / speed;
+            if (!SegmentEntersSafetyZone(_pos, _pos + dir * lookAhead, zones, count)) return next;
+
+            Vector3 tangent = ReplanSafeDetourDirection(_pos, destination, dir, lookAhead, zones, count, out bool canTurn);
+            if (canTurn)
+            {
+                Vector3 turn = Vector3.MoveTowards(_moveVelocity, tangent * speed, dv);
+                if (!SegmentEntersSafetyZone(_pos, _pos + turn.normalized * lookAhead, zones, count)) return turn;
+            }
+
+            Vector3 braking = Vector3.MoveTowards(_moveVelocity, Vector3.zero, dv);
+            if (!SegmentEntersSafetyZone(_pos, _pos + braking * dt, zones, count)) return braking;
+            // A moving infant can close the margin within a single sample.
+            return canTurn ? tangent * Mathf.Min(speed, .18f) : Vector3.zero;
+        }
+
+        static float SpeedForStoppingDistance(float distance, float acceleration, float dt)
+        {
+            float halfStep = .5f * acceleration * dt;
+            return Mathf.Sqrt(2f * acceleration * distance + halfStep * halfStep) - halfStep;
+        }
+
+        static Vector3 DesiredVelocity(Vector3 delta, float speedCap, float dt)
+        {
+            float distance = delta.magnitude;
+            return distance < .002f ? Vector3.zero :
+                delta * (Mathf.Min(speedCap, SpeedForStoppingDistance(distance, LinearAcceleration, dt)) / distance);
+        }
+
+        void MoveBedside(Vector3 target, float speedCap, float dt)
+        {
+            Vector3 delta = target - _pos;
+            _moveVelocity = Vector3.MoveTowards(_moveVelocity, DesiredVelocity(delta, speedCap, dt), LinearAcceleration * dt);
+            _pos += _moveVelocity * dt;
+        }
+
+        void TurnToward(float target, float dt)
+        {
+            float angle = Mathf.DeltaAngle(_yawDeg, target);
+            float rate = Mathf.Sign(angle) * Mathf.Min(MaxTurnSpeed, SpeedForStoppingDistance(Mathf.Abs(angle), TurnAcceleration, dt));
+            _turnVelocity = Mathf.MoveTowards(_turnVelocity, rate, TurnAcceleration * dt);
+            _yawDeg += _turnVelocity * dt;
+            PeakAngularSpeedRad = Mathf.Max(PeakAngularSpeedRad, Mathf.Abs(_turnVelocity) * Mathf.Deg2Rad);
+        }
+
+        void BlendLimbPose(float dt)
+        {
+            if (_blendedJoints == null)
+            {
+                string[] names = { "pelvis", "chest", "head", "leftShoulder", "leftElbow", "rightShoulder",
+                    "rightElbow", "leftHip", "leftKnee", "leftAnkle", "rightHip", "rightKnee", "rightAnkle" };
+                _blendedJoints = new Transform[names.Length];
+                _jointRotations = new Quaternion[names.Length];
+                for (int i = 0; i < names.Length; i++) _blendedJoints[i] = _body.RigPivot(names[i]);
+            }
+            for (int i = 0; i < _blendedJoints.Length; i++)
+            {
+                var joint = _blendedJoints[i];
+                Quaternion target = joint.localRotation;
+                if (_havePreviousPose)
+                    joint.localRotation = Quaternion.RotateTowards(_jointRotations[i], target, (i < 3 ? 200f : 420f) * dt);
+                _jointRotations[i] = joint.localRotation;
+            }
+            _havePreviousPose = true;
         }
 
         void UpdateFootPlant(bool isLeft, GroundedGait.Leg sample, Quaternion bodyRot, float sideOffset,
@@ -393,7 +804,7 @@ namespace DreamMachine.UnityBridge
             {
                 // Keep stance foot world-locked while supporting; clamp only if beyond reach or near an infant safety zone.
                 float reach = Vector3.Distance(new Vector3(_pos.x, 0f, _pos.z), new Vector3(plantWorld.x, 0f, plantWorld.z));
-                float maxReach = _body != null ? (_body.Dimensions.Thigh + _body.Dimensions.Shin) * 0.55f : 0.42f;
+                float maxReach = _body != null ? (_body.Dimensions.Thigh + _body.Dimensions.Shin) * 0.68f : 0.54f;
                 if (reach > maxReach)
                 {
                     Vector3 clamped = Vector3.MoveTowards(plantWorld, idealFoot, reach - maxReach);
@@ -453,12 +864,11 @@ namespace DreamMachine.UnityBridge
             InfantSafetyZone[] zones, int count, out bool canStep)
         {
             // Try progressively wider tangent deflections (CW and CCW) around blocking infant safety zones.
-            float[] anglesDeg = { 35f, -35f, 65f, -65f, 95f, -95f, 125f, -125f, 155f, -155f };
             Vector3 bestDir = Vector3.zero;
             float bestScore = float.MaxValue;
-            for (int i = 0; i < anglesDeg.Length; i++)
+            for (int i = 0; i < DetourStepAngles.Length; i++)
             {
-                Vector3 cand = Quaternion.Euler(0f, anglesDeg[i], 0f) * rawDir;
+                Vector3 cand = Quaternion.Euler(0f, DetourStepAngles[i], 0f) * rawDir;
                 cand.y = 0f;
                 if (cand.sqrMagnitude < 0.001f) continue;
                 cand.Normalize();
@@ -524,7 +934,6 @@ namespace DreamMachine.UnityBridge
             Vector2 dir = ab.normalized;
             Vector2 perp = new Vector2(-dir.y, dir.x);
             Vector2 fromCenter = (p0 - bc).sqrMagnitude > 1e-4f ? (p0 - bc).normalized : -dir;
-            float[] arcAnglesDeg = { 55f, -55f, 95f, -95f, 130f, -130f };
 
             Vector3 bestWp = goal;
             float bestCost = float.MaxValue;
@@ -541,7 +950,7 @@ namespace DreamMachine.UnityBridge
                 }
                 else
                 {
-                    float angDeg = arcAnglesDeg[cIdx - 2];
+                    float angDeg = DetourArcAngles[cIdx - 2];
                     side = angDeg < 0f ? -1 : 1;
                     float rad = angDeg * Mathf.Deg2Rad;
                     float cs = Mathf.Cos(rad);
@@ -582,10 +991,10 @@ namespace DreamMachine.UnityBridge
             return goal;
         }
 
-        void UpdateCradleAnchors(HumanoidDimensions dims, Quaternion bodyRot, float rockAngleDeg, float simSeconds)
+        void UpdateCradleAnchors(HumanoidDimensions dims, Quaternion bodyRot, float rockAngleDeg)
         {
-            float swayX = _careRocking ? Mathf.Sin(simSeconds * 2.1f) * 0.042f : 0f;
-            float swayY = _careRocking ? Mathf.Abs(Mathf.Sin(simSeconds * 2.1f)) * 0.015f : 0f;
+            float swayX = _careRocking ? Mathf.Sin(_poseTime * 2.1f) * 0.042f : 0f;
+            float swayY = _careRocking ? Mathf.Abs(Mathf.Sin(_poseTime * 2.1f)) * 0.015f : 0f;
             // Standing cradle pocket sits snugly in front of parent's chest; lowers smoothly when kneeling/picking up.
             float standCradleY = dims.PelvisHeight + dims.Torso * 0.40f;
             float kneelCradleY = Mathf.Max(0.24f, standCradleY - dims.Height * 0.28f);
@@ -643,15 +1052,55 @@ namespace DreamMachine.UnityBridge
             return _body != null ? _body.Measure() : new float[JointNames.Count];
         }
 
+        static Vector3 PushOutOfFurniture(Vector3 pos, IReadOnlyList<FurnitureObstacle> obstacles, int ownSeat, int activeSeatItem, bool inBedSequence)
+        {
+            const float personRadius = 0.22f;
+            Vector3 res = pos;
+            for (int i = 0; i < obstacles.Count; i++)
+            {
+                FurnitureObstacle obs = obstacles[i];
+                if (inBedSequence && obs.BedPerson == ownSeat) continue;
+                if (activeSeatItem != -1 && obs.SeatItem == activeSeatItem) continue;
+                float minX = obs.HorizontalBounds.min.x - personRadius;
+                float maxX = obs.HorizontalBounds.max.x + personRadius;
+                float minZ = obs.HorizontalBounds.min.z - personRadius;
+                float maxZ = obs.HorizontalBounds.max.z + personRadius;
+                if (res.x > minX && res.x < maxX && res.z > minZ && res.z < maxZ)
+                {
+                    float dxMin = res.x - minX;
+                    float dxMax = maxX - res.x;
+                    float dzMin = res.z - minZ;
+                    float dzMax = maxZ - res.z;
+                    float best = dxMin;
+                    Vector3 fixedPos = new Vector3(minX, res.y, res.z);
+                    if (dxMax < best) { best = dxMax; fixedPos = new Vector3(maxX, res.y, res.z); }
+                    if (dzMin < best) { best = dzMin; fixedPos = new Vector3(res.x, res.y, minZ); }
+                    if (dzMax < best) { fixedPos = new Vector3(res.x, res.y, maxZ); }
+                    res = fixedPos;
+                }
+            }
+            return res;
+        }
+
         public static float SampleGroundY(float x, float z)
         {
-            Vector3 origin = new Vector3(x, 1.5f, z);
-            if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 3.0f))
+            int hits = Physics.RaycastNonAlloc(new Vector3(x, 1.8f, z), Vector3.down, GroundRayHits, 3.5f);
+            float best = 0f;
+            bool found = false;
+            for (int i = 0; i < hits; i++)
             {
-                if (hit.collider != null && (hit.collider.name == "Ground" || hit.collider.name == "Floor"))
-                    return hit.point.y;
+                Collider col = GroundRayHits[i].collider;
+                if (col == null) continue;
+                if (col.name == "Ground" || col.name == "Floor")
+                {
+                    if (!found || GroundRayHits[i].point.y > best)
+                    {
+                        best = GroundRayHits[i].point.y;
+                        found = true;
+                    }
+                }
             }
-            return 0f;
+            return found ? best : 0f;
         }
     }
 }

@@ -1,0 +1,21 @@
+phase,subject,joint_sep_m,overlaps,min_y_m,hips_y_m,head_y_m,foot_y_m,torso_up_y,torso_up_z,bed_phase,seated,ok
+furniture,Sofa,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,Left seat,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,Right seat,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,Merlin's bed,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,Marie's bed,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,Arthur's bed,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,Alice's bed,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,Supply shelf,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,Supply table,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,North wall,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,South wall left,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,South wall right,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,West wall,0.000,0,0.000,0,0,0,0,0,0,False,True
+furniture,East wall,0.000,0,0.000,0,0,0,0,0,0,False,True
+continue,Arthur,0.0013,0,0,0.021,0,0,0,0,0,False,True
+continue,Alice,0.0032,0,0,0.022,0,0,0,0,0,False,True
+seated,Merlin,0,0,0,0.485,1.018,0.116,0.999,0.025,0,True,True
+seated,Marie,0,0,0,0.508,1.071,0.117,0.998,0.011,0,True,True
+sleep,Merlin,0,0,0,0.414,0.387,0.429,-0.051,-0.999,4,False,True
+sleep,Marie,0,0,0,0.412,0.379,0.431,-0.057,-0.998,4,False,True

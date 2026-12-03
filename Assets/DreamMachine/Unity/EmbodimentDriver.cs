@@ -30,7 +30,10 @@ namespace DreamMachine.UnityBridge
         {
             if (collision == null || collision.collider == null) return;
             string colName = collision.collider.name;
-            if (colName != "Ground" && colName != "Floor" && colName != "Play mat" && colName != "Linen" && colName != "Bed frame")
+            if (colName != "Ground" && colName != "Floor" && colName != "Play mat"
+                && colName != "Linen" && colName != "Bed frame" && colName != "Pillow"
+                && colName != "Learner seat" && colName != "Chair seat"
+                && colName != "Sofa seat" && colName != "Sofa base")
                 return;
             _contactFrames = 2;
             InContact = true;
@@ -109,8 +112,11 @@ namespace DreamMachine.UnityBridge
         bool _hasGoal;
         bool _sleeping;
         bool _paused;
+        Vector3[] _pausedLinVel;
+        Vector3[] _pausedAngVel;
+        bool _hasSavedPauseVel;
         float _scale = 0.30f;
-        float _baseDimsHeight = 0.50f;
+        float _appliedAnatomyAge = -1f;
         float _appliedScale = -1f;
         float _totalMass = 3.5f;
         bool _spawned;
@@ -273,6 +279,197 @@ namespace DreamMachine.UnityBridge
             MaxAwakeInactivitySeconds = 0f;
         }
 
+        /// <summary>
+        /// Measures maximum separation in metres between every joint's anchor and its parent's connectedAnchor.
+        /// Healthy articulated rigs remain well below 0.025 m; large values indicate separated limbs.
+        /// </summary>
+        public float MeasureMaxJointAnchorSeparationM()
+        {
+            if (_bones == null) return 0f;
+            float maxSep = 0f;
+            for (int i = 1; i < _bones.Length; i++)
+            {
+                if (_bones[i].Transform == null || _bones[i].Joint == null) continue;
+                int p = _bones[i].ParentId;
+                if (p < 0 || _bones[p].Transform == null) continue;
+                Vector3 childAnchorWorld = _bones[i].Transform.TransformPoint(_bones[i].Joint.anchor);
+                Vector3 parentAnchorWorld = _bones[p].Transform.TransformPoint(_bones[i].Joint.connectedAnchor);
+                float sep = Vector3.Distance(childAnchorWorld, parentAnchorWorld);
+                if (sep > maxSep) maxSep = sep;
+            }
+            return maxSep;
+        }
+
+        public bool VerifyNoDuplicatePhysicsComponents(out string detail)
+        {
+            var drivers = GetComponents<EmbodimentDriver>();
+            if (drivers.Length != 1)
+            {
+                detail = $"Expected 1 EmbodimentDriver on {name}, found {drivers.Length}";
+                return false;
+            }
+            var mentors = GetComponents<MentorEmbodiment>();
+            if (mentors.Length != 0)
+            {
+                detail = $"Learner {name} unexpectedly has {mentors.Length} MentorEmbodiment components";
+                return false;
+            }
+            if (_bones != null)
+            {
+                for (int i = 0; i < _bones.Length; i++)
+                {
+                    if (_bones[i].Transform == null) continue;
+                    int rbCount = _bones[i].Transform.GetComponents<Rigidbody>().Length;
+                    int colCount = _bones[i].Transform.GetComponents<CapsuleCollider>().Length;
+                    int jCount = _bones[i].Transform.GetComponents<ConfigurableJoint>().Length;
+                    int expectedJoint = i == 0 ? 0 : 1;
+                    if (rbCount != 1 || colCount != 1 || jCount != expectedJoint)
+                    {
+                        detail = $"{name}.{_bones[i].Name} duplicates rb={rbCount}, col={colCount}, joint={jCount}";
+                        return false;
+                    }
+                }
+            }
+            detail = "ok";
+            return true;
+        }
+
+        public InfantPhysicalSnapshot CapturePhysicalSnapshot(int heldBySeat = -1)
+        {
+            var snap = new InfantPhysicalSnapshot();
+            if (_bones == null || _root == null) return snap;
+
+            snap.AppliedScale = _appliedScale > 0.05f ? _appliedScale : _scale;
+            Vector3 rp = _root.position;
+            Quaternion rr = _root.rotation;
+            Vector3 rv = _root.linearVelocity;
+            Vector3 rw = _root.angularVelocity;
+            snap.RootPosX = rp.x; snap.RootPosY = rp.y; snap.RootPosZ = rp.z;
+            snap.RootRotX = rr.x; snap.RootRotY = rr.y; snap.RootRotZ = rr.z; snap.RootRotW = rr.w;
+            snap.RootLinVelX = rv.x; snap.RootLinVelY = rv.y; snap.RootLinVelZ = rv.z;
+            snap.RootAngVelX = rw.x; snap.RootAngVelY = rw.y; snap.RootAngVelZ = rw.z;
+            snap.BoneCount = _bones.Length;
+            snap.BoneRelRot = new float[_bones.Length * 4];
+            snap.BoneSmooth = new float[_bones.Length * 3];
+            snap.BoneLinVel = new float[_bones.Length * 3];
+            snap.BoneAngVel = new float[_bones.Length * 3];
+
+            for (int i = 0; i < _bones.Length; i++)
+            {
+                int p = _bones[i].ParentId;
+                Quaternion rel = (p >= 0 && _bones[p].Transform != null && _bones[i].Transform != null)
+                    ? Quaternion.Inverse(_bones[p].Transform.rotation) * _bones[i].Transform.rotation
+                    : Quaternion.identity;
+                rel = rel.normalized;
+                snap.BoneRelRot[i * 4 + 0] = rel.x;
+                snap.BoneRelRot[i * 4 + 1] = rel.y;
+                snap.BoneRelRot[i * 4 + 2] = rel.z;
+                snap.BoneRelRot[i * 4 + 3] = rel.w;
+
+                snap.BoneSmooth[i * 3 + 0] = _bones[i].SmoothedX;
+                snap.BoneSmooth[i * 3 + 1] = _bones[i].SmoothedY;
+                snap.BoneSmooth[i * 3 + 2] = _bones[i].SmoothedZ;
+
+                Vector3 bv = _paused && _hasSavedPauseVel && _pausedLinVel != null && i < _pausedLinVel.Length
+                    ? _pausedLinVel[i]
+                    : (_bones[i].Body != null ? _bones[i].Body.linearVelocity : Vector3.zero);
+                Vector3 bw = _paused && _hasSavedPauseVel && _pausedAngVel != null && i < _pausedAngVel.Length
+                    ? _pausedAngVel[i]
+                    : (_bones[i].Body != null ? _bones[i].Body.angularVelocity : Vector3.zero);
+                snap.BoneLinVel[i * 3 + 0] = bv.x; snap.BoneLinVel[i * 3 + 1] = bv.y; snap.BoneLinVel[i * 3 + 2] = bv.z;
+                snap.BoneAngVel[i * 3 + 0] = bw.x; snap.BoneAngVel[i * 3 + 1] = bw.y; snap.BoneAngVel[i * 3 + 2] = bw.z;
+            }
+
+            snap.HeldByCaregiver = _heldByCaregiver;
+            snap.HeadSupported = _headSupported;
+            snap.Sleeping = _sleeping;
+            snap.HeldBySeat = heldBySeat;
+            snap.CareSupportWeight = _careSupportWeight;
+            for (int i = 0; i < _bones.Length; i++)
+            {
+                if (_bones[i].Body == null || !_bones[i].Body.TryGetComponent<GraspPoint>(out var hand) ||
+                    hand.GrabbedBody == null || !hand.GrabbedBody.TryGetComponent<HouseholdPropContact>(out var prop)) continue;
+                snap.GraspedObjectId = prop.Id.ToString();
+                snap.GraspHand = i;
+                break;
+            }
+            snap.Valid = true;
+            return snap;
+        }
+
+        internal void RestoreGrasp(int handIndex, Rigidbody prop)
+        {
+            if (_bones == null || (uint)handIndex >= (uint)_bones.Length || prop == null ||
+                !_bones[handIndex].Transform.TryGetComponent<GraspPoint>(out var hand)) return;
+            hand.Reaching = true;
+            hand.Attach(prop);
+        }
+
+        public bool RestorePhysicalSnapshotAtomic(InfantPhysicalSnapshot snap, float fallbackScale)
+        {
+            if (snap == null || !snap.Valid || snap.BoneCount != BoneNames.Length || snap.BoneRelRot == null
+                || snap.BoneRelRot.Length < BoneNames.Length * 4)
+                return false;
+
+            // The loaded age owns the dimensions and mass. Legacy snapshots may carry stale scale metadata.
+            float scale = fallbackScale > 0.05f ? fallbackScale : _scale;
+            _scale = scale;
+            _sleeping = snap.Sleeping;
+            _heldByCaregiver = snap.HeldByCaregiver;
+            _headSupported = snap.HeadSupported;
+            _careSupportWeight = snap.HeldByCaregiver ? Mathf.Clamp01(snap.CareSupportWeight) : 0f;
+
+            Vector3 rootPos = new Vector3(snap.RootPosX, snap.RootPosY, snap.RootPosZ);
+            if (!float.IsFinite(rootPos.x) || !float.IsFinite(rootPos.y) || !float.IsFinite(rootPos.z)) return false;
+            Quaternion rootRot = new Quaternion(snap.RootRotX, snap.RootRotY, snap.RootRotZ, snap.RootRotW);
+            if (!IsFiniteQuat(rootRot)) rootRot = DesiredRootRotation(_sleeping, _goalYawDeg);
+            else rootRot = rootRot.normalized;
+
+            var relRots = new Quaternion[BoneNames.Length];
+            var smoothDegs = new Vector3[BoneNames.Length];
+            var linVels = new Vector3[BoneNames.Length];
+            var angVels = new Vector3[BoneNames.Length];
+            relRots[0] = Quaternion.identity;
+            for (int i = 0; i < BoneNames.Length; i++)
+            {
+                if (i > 0)
+                {
+                    var q = new Quaternion(
+                        snap.BoneRelRot[i * 4 + 0],
+                        snap.BoneRelRot[i * 4 + 1],
+                        snap.BoneRelRot[i * 4 + 2],
+                        snap.BoneRelRot[i * 4 + 3]);
+                    relRots[i] = IsFiniteQuat(q) ? q.normalized : Quaternion.identity;
+                }
+                if (snap.BoneSmooth != null && snap.BoneSmooth.Length >= (i + 1) * 3)
+                    smoothDegs[i] = new Vector3(snap.BoneSmooth[i * 3 + 0], snap.BoneSmooth[i * 3 + 1], snap.BoneSmooth[i * 3 + 2]);
+                if (snap.BoneLinVel != null && snap.BoneLinVel.Length >= (i + 1) * 3)
+                    linVels[i] = Vector3.ClampMagnitude(new Vector3(snap.BoneLinVel[i * 3 + 0], snap.BoneLinVel[i * 3 + 1], snap.BoneLinVel[i * 3 + 2]), 2.5f);
+                if (snap.BoneAngVel != null && snap.BoneAngVel.Length >= (i + 1) * 3)
+                    angVels[i] = Vector3.ClampMagnitude(new Vector3(snap.BoneAngVel[i * 3 + 0], snap.BoneAngVel[i * 3 + 1], snap.BoneAngVel[i * 3 + 2]), 4.5f);
+            }
+
+            ApplyAtomicPose(rootPos, rootRot, scale, relRots, smoothDegs, linVels, angVels);
+            return true;
+        }
+
+        public void PlaceAtBedAtomic(BedSlot bed, float scale)
+        {
+            _scale = scale > 0.05f ? scale : _scale;
+            _sleeping = true;
+            _heldByCaregiver = false;
+            _headSupported = false;
+            _careSupportWeight = 0f;
+            float mattressTop = SampleBedTopY(bed.LieX, bed.LieZ, bed.MattressY);
+            Vector3 rootPos = new Vector3(bed.LieX, mattressTop + 0.055f, bed.LieZ + 0.08f);
+            Quaternion rootRot = Quaternion.Euler(-86f, 0f, bed.OnSide ? 24f : 0f);
+            _goal = rootPos;
+            _goalYawDeg = 0f;
+            _hasGoal = true;
+            BuildDefaultRelRots(lying: true, InfantPostureMode.Supine, out Quaternion[] relRots, out Vector3[] smoothDegs);
+            ApplyAtomicPose(rootPos, rootRot, _scale, relRots, smoothDegs, null, null);
+        }
+
         /// <summary>Preserves exact physical position & orientation when continuing or restoring a saved life.</summary>
         public void PreservePhysicalPlacement(Vector3 worldPos, float yawDeg, float scale, bool lying, InfantPostureMode posture)
         {
@@ -283,36 +480,166 @@ namespace DreamMachine.UnityBridge
             _sleeping = false;
             _heldByCaregiver = false;
             _careSupportWeight = 0f;
-            EnsureBodies();
-            Resize(_scale, force: true);
-            float groundY = MentorEmbodiment.SampleGroundY(worldPos.x, worldPos.z);
-            float y = lying ? Mathf.Max(groundY + 0.045f, worldPos.y) : DesiredSpawnPelvisY(false, groundY);
+            float groundY = SampleSupportTopY(worldPos.x, worldPos.z, false);
+            float y = lying ? Mathf.Max(groundY + 0.055f, worldPos.y) : DesiredSpawnPelvisY(false, groundY);
             Vector3 targetPos = new Vector3(worldPos.x, y, worldPos.z);
             Quaternion desiredRot = DesiredPostureRootRotation(lying, yawDeg, posture, 0f);
-            Vector3 oldRootPos = _root.transform.position;
-            Quaternion rotDelta = desiredRot * Quaternion.Inverse(_root.transform.rotation);
-            _root.transform.SetPositionAndRotation(targetPos, desiredRot);
-            _root.position = targetPos;
-            _root.rotation = desiredRot;
-            _root.linearVelocity = Vector3.zero;
-            _root.angularVelocity = Vector3.zero;
-            for (int i = 1; i < _bones.Length; i++)
+            BuildDefaultRelRots(lying, posture, out Quaternion[] relRots, out Vector3[] smoothDegs);
+            ApplyAtomicPose(targetPos, desiredRot, _scale, relRots, smoothDegs, null, null);
+        }
+
+        void BuildDefaultRelRots(bool lying, InfantPostureMode posture, out Quaternion[] relRots, out Vector3[] smoothDegs)
+        {
+            relRots = new Quaternion[BoneNames.Length];
+            smoothDegs = new Vector3[BoneNames.Length];
+            for (int i = 0; i < BoneNames.Length; i++)
+                relRots[i] = Quaternion.identity;
+            // Neutral safe limb clearance angles so FK pose begins with zero joint strain and zero self-overlap.
+            if (lying)
+            {
+                smoothDegs[3] = new Vector3(-14f, 0f, -20f);
+                smoothDegs[6] = new Vector3(-14f, 0f, 20f);
+                smoothDegs[4] = new Vector3(-24f, 0f, 0f);
+                smoothDegs[7] = new Vector3(-24f, 0f, 0f);
+                smoothDegs[9] = new Vector3(-16f, 0f, -12f);
+                smoothDegs[12] = new Vector3(-16f, 0f, 12f);
+                for (int i = 1; i < BoneNames.Length; i++)
+                    relRots[i] = Quaternion.Euler(smoothDegs[i]);
+            }
+            else if (posture == InfantPostureMode.QuadrupedCrawl || _target.Stage == MotorStage.Crawl)
+            {
+                smoothDegs[3] = new Vector3(-55f, 0f, -12f);
+                smoothDegs[6] = new Vector3(-55f, 0f, 12f);
+                smoothDegs[4] = new Vector3(-18f, 0f, 0f);
+                smoothDegs[7] = new Vector3(-18f, 0f, 0f);
+                smoothDegs[9] = new Vector3(-58f, 0f, -10f);
+                smoothDegs[12] = new Vector3(-58f, 0f, 10f);
+                smoothDegs[10] = new Vector3(72f, 0f, 0f);
+                smoothDegs[13] = new Vector3(72f, 0f, 0f);
+                for (int i = 1; i < BoneNames.Length; i++)
+                    relRots[i] = Quaternion.Euler(smoothDegs[i]);
+            }
+        }
+
+        void ApplyAtomicPose(Vector3 rootPos, Quaternion rootRot, float scale,
+            Quaternion[] relRots, Vector3[] smoothDegs, Vector3[] linVels, Vector3[] angVels)
+        {
+            EnsureBodies();
+            if (_root == null || _bones == null) return;
+            foreach (var hand in GetComponentsInChildren<GraspPoint>()) hand.Release();
+
+            for (int i = 0; i < _bones.Length; i++)
             {
                 if (_bones[i].Body == null) continue;
-                Vector3 rel = _bones[i].Transform.position - oldRootPos;
-                Vector3 nextPos = targetPos + rotDelta * rel;
-                Quaternion nextRot = rotDelta * _bones[i].Transform.rotation;
-                _bones[i].Transform.SetPositionAndRotation(nextPos, nextRot);
-                _bones[i].Body.position = nextPos;
-                _bones[i].Body.rotation = nextRot;
-                _bones[i].Body.linearVelocity = Vector3.zero;
-                _bones[i].Body.angularVelocity = Vector3.zero;
-                _bones[i].Body.WakeUp();
+                if (!_bones[i].Body.isKinematic)
+                {
+                    _bones[i].Body.linearVelocity = Vector3.zero;
+                    _bones[i].Body.angularVelocity = Vector3.zero;
+                }
+                _bones[i].Body.isKinematic = true;
             }
+
+            Resize(scale, force: true);
+
+            Quaternion safeRootRot = IsFiniteQuat(rootRot) ? rootRot.normalized : Quaternion.identity;
+            _bones[0].Transform.SetPositionAndRotation(rootPos, safeRootRot);
+            _bones[0].SmoothedX = 0f;
+            _bones[0].SmoothedY = 0f;
+            _bones[0].SmoothedZ = 0f;
+
+            for (int i = 1; i < _bones.Length; i++)
+            {
+                if (_bones[i].Transform == null) continue;
+                int p = _bones[i].ParentId;
+                Transform parentTf = p >= 0 && _bones[p].Transform != null ? _bones[p].Transform : _bones[0].Transform;
+                Quaternion rel = (relRots != null && i < relRots.Length && IsFiniteQuat(relRots[i]))
+                    ? relRots[i].normalized
+                    : Quaternion.identity;
+                Quaternion childRot = (parentTf.rotation * rel).normalized;
+                Vector3 anchorWorld = _bones[i].Joint != null
+                    ? parentTf.TransformPoint(_bones[i].Joint.connectedAnchor)
+                    : parentTf.position;
+                Vector3 childAnchorOffset = _bones[i].Joint != null
+                    ? childRot * Vector3.Scale(_bones[i].Joint.anchor, _bones[i].Transform.lossyScale)
+                    : Vector3.zero;
+                Vector3 childPos = anchorWorld - childAnchorOffset;
+                _bones[i].Transform.SetPositionAndRotation(childPos, childRot);
+
+                Vector3 sm = smoothDegs != null && i < smoothDegs.Length ? smoothDegs[i] : Vector3.zero;
+                _bones[i].SmoothedX = sm.x;
+                _bones[i].SmoothedY = sm.y;
+                _bones[i].SmoothedZ = sm.z;
+                if (_bones[i].Joint != null)
+                    _bones[i].Joint.targetRotation = Quaternion.Inverse(Quaternion.Euler(sm.x, sm.y, sm.z));
+                _bones[i].PrevRelRotation = RelativeToParent(i);
+            }
+
             Physics.SyncTransforms();
-            _prevRootPos = targetPos;
+
+            if (_paused)
+            {
+                if (_pausedLinVel == null || _pausedLinVel.Length != _bones.Length)
+                    _pausedLinVel = new Vector3[_bones.Length];
+                if (_pausedAngVel == null || _pausedAngVel.Length != _bones.Length)
+                    _pausedAngVel = new Vector3[_bones.Length];
+                for (int i = 0; i < _bones.Length; i++)
+                {
+                    _pausedLinVel[i] = linVels != null && i < linVels.Length ? linVels[i] : Vector3.zero;
+                    _pausedAngVel[i] = angVels != null && i < angVels.Length ? angVels[i] : Vector3.zero;
+                }
+                _hasSavedPauseVel = true;
+            }
+            else
+            {
+                for (int i = 0; i < _bones.Length; i++)
+                {
+                    if (_bones[i].Body == null) continue;
+                    _bones[i].Body.isKinematic = false;
+                    _bones[i].Body.position = _bones[i].Transform.position;
+                    _bones[i].Body.rotation = _bones[i].Transform.rotation;
+                    _bones[i].Body.linearVelocity = linVels != null && i < linVels.Length ? linVels[i] : Vector3.zero;
+                    _bones[i].Body.angularVelocity = angVels != null && i < angVels.Length ? angVels[i] : Vector3.zero;
+                    _bones[i].Body.WakeUp();
+                }
+                _hasSavedPauseVel = false;
+            }
+
+            _prevRootPos = rootPos;
             _hasPrevRoot = true;
             _spawned = true;
+        }
+
+        static bool IsFiniteQuat(Quaternion q) =>
+            float.IsFinite(q.x) && float.IsFinite(q.y) && float.IsFinite(q.z) && float.IsFinite(q.w)
+            && (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) > 0.0001f;
+
+        static readonly RaycastHit[] SupportRayHits = new RaycastHit[12];
+
+        static float SampleSupportTopY(float x, float z, bool sleeping)
+        {
+            if (sleeping) return SampleBedTopY(x, z, BedRest.MattressHeight);
+            return MentorEmbodiment.SampleGroundY(x, z);
+        }
+
+        static float SampleBedTopY(float x, float z, float fallbackY)
+        {
+            int hits = Physics.RaycastNonAlloc(new Vector3(x, 2.0f, z), Vector3.down, SupportRayHits, 3.0f);
+            float best = fallbackY;
+            bool found = false;
+            for (int i = 0; i < hits; i++)
+            {
+                Collider col = SupportRayHits[i].collider;
+                if (col == null) continue;
+                if (col.name == "Linen" || col.name == "Pillow" || col.name == "Bed frame")
+                {
+                    if (!found || SupportRayHits[i].point.y > best)
+                    {
+                        best = SupportRayHits[i].point.y;
+                        found = true;
+                    }
+                }
+            }
+            return best;
         }
 
         /// <summary>
@@ -379,13 +706,46 @@ namespace DreamMachine.UnityBridge
 
         public void SetPaused(bool paused)
         {
+            if (_paused == paused) return;
             _paused = paused;
-            if (!paused || _bones == null) return;
-            for (int i = 0; i < _bones.Length; i++)
+            if (_bones == null) return;
+            if (_pausedLinVel == null || _pausedLinVel.Length != _bones.Length)
+                _pausedLinVel = new Vector3[_bones.Length];
+            if (_pausedAngVel == null || _pausedAngVel.Length != _bones.Length)
+                _pausedAngVel = new Vector3[_bones.Length];
+
+            if (paused)
             {
-                if (_bones[i].Body == null) continue;
-                _bones[i].Body.linearVelocity = Vector3.zero;
-                _bones[i].Body.angularVelocity = Vector3.zero;
+                for (int i = 0; i < _bones.Length; i++)
+                {
+                    Rigidbody b = _bones[i].Body;
+                    if (b == null) continue;
+                    if (!b.isKinematic)
+                    {
+                        _pausedLinVel[i] = b.linearVelocity;
+                        _pausedAngVel[i] = b.angularVelocity;
+                        b.linearVelocity = Vector3.zero;
+                        b.angularVelocity = Vector3.zero;
+                    }
+                    b.isKinematic = true;
+                }
+                _hasSavedPauseVel = true;
+            }
+            else
+            {
+                for (int i = 0; i < _bones.Length; i++)
+                {
+                    Rigidbody b = _bones[i].Body;
+                    if (b == null) continue;
+                    b.isKinematic = false;
+                    if (_hasSavedPauseVel)
+                    {
+                        b.linearVelocity = _pausedLinVel[i];
+                        b.angularVelocity = _pausedAngVel[i];
+                    }
+                    b.WakeUp();
+                }
+                _hasSavedPauseVel = false;
             }
         }
 
@@ -463,55 +823,22 @@ namespace DreamMachine.UnityBridge
 
         void PlaceAtStart(Vector3 goal, float yawDeg, bool lying)
         {
+            EnsureBodies();
             if (_root == null) return;
-            Resize(_scale, force: true);
-            float groundY = MentorEmbodiment.SampleGroundY(goal.x, goal.z);
+            float groundY = SampleSupportTopY(goal.x, goal.z, _sleeping);
             float pelvisY = DesiredSpawnPelvisY(lying, groundY);
             Vector3 startPos = new Vector3(goal.x, pelvisY, goal.z);
             Quaternion desiredRot = DesiredRootRotation(lying, yawDeg);
-            Vector3 oldRootPos = _root.transform.position;
-            Quaternion rotDelta = desiredRot * Quaternion.Inverse(_root.transform.rotation);
-            _root.transform.SetPositionAndRotation(startPos, desiredRot);
-            _root.position = startPos;
-            _root.rotation = desiredRot;
-            _root.linearVelocity = Vector3.zero;
-            _root.angularVelocity = Vector3.zero;
-            for (int i = 1; i < _bones.Length; i++)
-            {
-                if (_bones[i].Body == null) continue;
-                Vector3 rel = _bones[i].Transform.position - oldRootPos;
-                Vector3 nextPos = startPos + rotDelta * rel;
-                Quaternion nextRot = rotDelta * _bones[i].Transform.rotation;
-                _bones[i].Transform.SetPositionAndRotation(nextPos, nextRot);
-                _bones[i].Body.position = nextPos;
-                _bones[i].Body.rotation = nextRot;
-                _bones[i].Body.linearVelocity = Vector3.zero;
-                _bones[i].Body.angularVelocity = Vector3.zero;
-                _bones[i].SmoothedX = 0f;
-                _bones[i].SmoothedY = 0f;
-                _bones[i].SmoothedZ = 0f;
-            }
-            Physics.SyncTransforms();
-            _prevRootPos = startPos;
-            _hasPrevRoot = true;
-            _spawned = true;
+            BuildDefaultRelRots(lying, lying ? InfantPostureMode.Supine : InfantPostureMode.QuadrupedCrawl,
+                out Quaternion[] relRots, out Vector3[] smoothDegs);
+            ApplyAtomicPose(startPos, desiredRot, _scale, relRots, smoothDegs, null, null);
         }
 
         void FixedUpdate()
         {
-            if (_root == null || _bones == null) return;
-            if (_paused)
-            {
-                for (int i = 0; i < _bones.Length; i++)
-                {
-                    if (_bones[i].Body == null) continue;
-                    _bones[i].Body.linearVelocity = Vector3.zero;
-                    _bones[i].Body.angularVelocity = Vector3.zero;
-                }
-                return;
-            }
+            if (_root == null || _bones == null || _paused) return;
 
-            if (Mathf.Abs(_scale - _appliedScale) > 0.015f) Resize(_scale, force: false);
+            Resize(_scale, force: false);
 
             // Prevent PhysX Rigidbody sleep from permanently freezing developing limbs after night sleep!
             if (!_sleeping) WakeUpAllBodies();
@@ -1136,6 +1463,18 @@ namespace DreamMachine.UnityBridge
         void EnsureBodies()
         {
             if (_bones != null) return;
+            var drivers = GetComponents<EmbodimentDriver>();
+            if (drivers.Length > 1)
+            {
+                for (int d = 0; d < drivers.Length; d++)
+                {
+                    if (drivers[d] != this)
+                    {
+                        Debug.LogWarning($"Removing duplicate EmbodimentDriver on {name}", this);
+                        Destroy(drivers[d]);
+                    }
+                }
+            }
             _segmented = GetComponent<SegmentedBody>();
             _bones = new Bone[BoneNames.Length];
             _rollSideSign = (name != null && name.IndexOf("Alice", System.StringComparison.OrdinalIgnoreCase) >= 0) ? -1f : 1f;
@@ -1190,6 +1529,7 @@ namespace DreamMachine.UnityBridge
                 var body = bone.GetComponent<Rigidbody>();
                 if (body == null) body = bone.gameObject.AddComponent<Rigidbody>();
                 ConfigureBody(body, MassWeights[i]);
+                if (_paused) body.isKinematic = true;
 
                 var capsule = bone.GetComponent<CapsuleCollider>();
                 if (capsule == null) capsule = bone.gameObject.AddComponent<CapsuleCollider>();
@@ -1248,7 +1588,7 @@ namespace DreamMachine.UnityBridge
                 _bones[i].BaseConnectedAnchor = joint.connectedAnchor;
                 joint.autoConfigureConnectedAnchor = false;
             }
-            _baseDimsHeight = (_segmented != null && _segmented.Dimensions.Height > 0.2f) ? _segmented.Dimensions.Height : 0.50f;
+
 
             // Selective self-collision filtering: ignore ONLY anatomically adjacent / same-parent joint pairs
             // while keeping real PhysX collision active between non-adjacent limbs and torso/other limbs!
@@ -1321,8 +1661,10 @@ namespace DreamMachine.UnityBridge
         void Resize(float scale, bool force)
         {
             float s = Mathf.Clamp(scale, 0.25f, 1.2f);
-            if (!force && Mathf.Abs(s - _appliedScale) <= 0.015f) return;
+            float anatomyAge = _segmented != null ? _segmented.SampledDevelopmentDays : -1f;
+            if (!force && Mathf.Abs(s - _appliedScale) <= 0.015f && anatomyAge == _appliedAnatomyAge) return;
             _appliedScale = s;
+            _appliedAnatomyAge = anatomyAge;
             float massScale = Mathf.Max(0.15f, BodyGrowth.MassScale(s));
             HumanoidDimensions d = _segmented != null ? _segmented.Dimensions : default;
             bool hasDims = d.Height > 0.2f;
@@ -1354,8 +1696,13 @@ namespace DreamMachine.UnityBridge
                 _bones[i].Capsule.center = worldCenter / ls;
                 if (_bones[i].Joint != null && _bones[i].Joint.connectedBody != null)
                 {
-                    float anchorScale = hasDims ? Mathf.Max(0.4f, d.Height / Mathf.Max(0.2f, _baseDimsHeight)) : (s / 0.30f);
-                    _bones[i].Joint.connectedAnchor = _bones[i].BaseConnectedAnchor * anchorScale;
+                    Vector3 offset = hasDims ? _segmented.AnatomicalJointOffset(_bones[i].Name) : Vector3.zero;
+                    Transform parent = _bones[_bones[i].ParentId].Transform;
+                    Vector3 parentScale = parent != null ? parent.lossyScale : Vector3.one;
+                    _bones[i].Joint.anchor = Vector3.zero;
+                    _bones[i].Joint.connectedAnchor = offset == Vector3.zero
+                        ? _bones[i].BaseConnectedAnchor * (s / .30f)
+                        : new Vector3(offset.x / parentScale.x, offset.y / parentScale.y, offset.z / parentScale.z);
                 }
                 if (_bones[i].Body != null)
                 {
@@ -1431,7 +1778,7 @@ namespace DreamMachine.UnityBridge
 
         float DesiredSpawnPelvisY(bool lying, float groundY)
         {
-            if (_sleeping) return Mathf.Max(groundY + 0.24f, _goal.y + 0.04f);
+            if (_sleeping) return Mathf.Max(groundY + 0.055f, _goal.y + 0.055f);
             if (lying) return groundY + Mathf.Max(0.055f, 0.07f * _scale);
             float standH = _segmented != null && _segmented.Dimensions.PelvisHeight > 0.05f
                 ? _segmented.Dimensions.PelvisHeight
@@ -1442,7 +1789,7 @@ namespace DreamMachine.UnityBridge
 
         Quaternion DesiredRootRotation(bool lying, float yawDeg)
         {
-            if (_sleeping) return Quaternion.Euler(-86f, yawDeg, 0f);
+            if (_sleeping) return Quaternion.Euler(-86f, 0f, 0f);
             if (lying) return Quaternion.Euler(88f, yawDeg, 0f) * Quaternion.Euler(0f, 180f, 0f);
             if (_target.Stage == MotorStage.Crawl) return Quaternion.Euler(64f, yawDeg, 0f);
             return Quaternion.Euler(0f, yawDeg, 0f);
@@ -1450,7 +1797,7 @@ namespace DreamMachine.UnityBridge
 
         Quaternion DesiredPostureRootRotation(bool lyingOrProne, float yawDeg, InfantPostureMode posture, float targetRollDeg)
         {
-            if (_sleeping) return Quaternion.Euler(-86f, yawDeg, 0f);
+            if (_sleeping) return Quaternion.Euler(-86f, 0f, 0f);
             switch (posture)
             {
                 case InfantPostureMode.SideLeft:
@@ -1595,6 +1942,25 @@ namespace DreamMachine.UnityBridge
     public sealed class GraspPoint : MonoBehaviour
     {
         public bool Reaching;
+        FixedJoint _grasp;
+
+        internal Rigidbody GrabbedBody => _grasp != null ? _grasp.connectedBody : null;
+
+        internal void Release()
+        {
+            if (_grasp == null) return;
+            // Zero the constraint's force while the old joint awaits Unity's deferred destruction.
+            _grasp.breakForce = 0f;
+            _grasp.breakTorque = 0f;
+            Destroy(_grasp);
+            _grasp = null;
+        }
+
+        void FixedUpdate()
+        {
+            if (!Reaching) Release();
+        }
+
         public bool HasContact { get; private set; }
         public string LastContactName { get; private set; }
 
@@ -1606,10 +1972,16 @@ namespace DreamMachine.UnityBridge
                 LastContactName = collision.collider.name;
             }
             if (!Reaching || collision == null || collision.rigidbody == null || collision.rigidbody.isKinematic) return;
-            if (GetComponent<FixedJoint>() != null) return;
-            var joint = gameObject.AddComponent<FixedJoint>();
-            joint.connectedBody = collision.rigidbody;
-            joint.breakForce = 40f;
+            if (!collision.rigidbody.TryGetComponent<HouseholdPropContact>(out _)) return;
+            Attach(collision.rigidbody);
+        }
+
+        internal void Attach(Rigidbody body)
+        {
+            if (_grasp != null) return;
+            _grasp = gameObject.AddComponent<FixedJoint>();
+            _grasp.connectedBody = body;
+            _grasp.breakForce = 40f;
         }
 
         void OnCollisionExit(Collision collision)

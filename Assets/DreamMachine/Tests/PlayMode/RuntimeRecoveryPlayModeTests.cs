@@ -9,6 +9,8 @@ using DreamMachine.UnityBridge;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using UnityEngine.TestTools;
 
 namespace DreamMachine.PlayModeTests
@@ -771,16 +773,628 @@ namespace DreamMachine.PlayModeTests
             Debug.Log($"[7DayPlayMode] PASSED! Arthur(milestones={arthurState.Milestones.EarnedCount}, stage={sim.Skeleton.Walkers[FamilySeats.Son].Stage}, quad={arthurState.Milestones.QuadrupedSupport}, crawlEarned={arthurState.Milestones.Crawling}, crawlDist={arthurState.Milestones.TotalCrawlDistanceM:F2}m, goal={arthurState.Milestones.ForwardGoalProgressM:F2}m, alt={arthurState.Milestones.AlternatingLimbCycles}, motion={arthurDriver.ActualLimbMotionRad:F1}rad, roll={arthurState.Milestones.MaxMeasuredRollDeg:F1}deg, sens={arthurState.Milestones.SensoryObservations}), Alice(milestones={aliceState.Milestones.EarnedCount}, stage={sim.Skeleton.Walkers[FamilySeats.Daughter].Stage}, quad={aliceState.Milestones.QuadrupedSupport}, crawlEarned={aliceState.Milestones.Crawling}, crawlDist={aliceState.Milestones.TotalCrawlDistanceM:F2}m, goal={aliceState.Milestones.ForwardGoalProgressM:F2}m, alt={aliceState.Milestones.AlternatingLimbCycles}, motion={aliceDriver.ActualLimbMotionRad:F1}rad, roll={aliceState.Milestones.MaxMeasuredRollDeg:F1}deg, sens={aliceState.Milestones.SensoryObservations}), clear=(M:{merlinFinalClear:F3}m, Ma:{marieFinalClear:F3}m), safeRejects=({merlin.UnsafeStepRejections},{marie.UnsafeStepRejections}), frames={seqFrame}.");
         }
 
-        static void CaptureCameraPng(Camera cam, string path, int width, int height)
+        [UnityTest]
+        public IEnumerator PhysicalContinuityFurnitureSittingAndSleepingPlayMode()
+        {
+            string checkpointPath = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            string prevCheckpointPath = checkpointPath + ".previous";
+            byte[] backupCheckpoint = File.Exists(checkpointPath) ? File.ReadAllBytes(checkpointPath) : null;
+            byte[] backupPrev = File.Exists(prevCheckpointPath) ? File.ReadAllBytes(prevCheckpointPath) : null;
+
+            try
+            {
+                _appGo = new GameObject("DreamMachineP0AContinuityPlayTest");
+                var app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+                app.StartNewLife();
+                yield return null;
+
+                bool canRender = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+                string footageDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "footage"));
+                if (canRender) Directory.CreateDirectory(footageDir);
+                var csv = new StringBuilder();
+                csv.AppendLine("phase,subject,joint_sep_m,overlaps,min_y_m,hips_y_m,head_y_m,foot_y_m,torso_up_y,torso_up_z,bed_phase,seated,ok");
+
+                void Snap(string label)
+                {
+                    if (!canRender || Camera.main == null) return;
+                    CaptureCameraPng(Camera.main, Path.Combine(footageDir, label + ".png"), 960, 540);
+                }
+
+                // 1. Verify ALL structural furniture is grounded on floor (minY ~= 0) and has non-trigger colliders.
+                string[] groundedNames =
+                {
+                    "Sofa", "Left seat", "Right seat",
+                    "Merlin's bed", "Marie's bed", "Arthur's bed", "Alice's bed",
+                    "Supply shelf", "Supply table",
+                    "North wall", "South wall left", "South wall right", "West wall", "East wall"
+                };
+                for (int i = 0; i < groundedNames.Length; i++)
+                {
+                    GameObject go = GameObject.Find(groundedNames[i]);
+                    Assert.IsNotNull(go, "Missing furniture/wall: " + groundedNames[i]);
+                    var cols = go.GetComponentsInChildren<Collider>();
+                    Assert.Greater(cols.Length, 0, groundedNames[i] + " missing colliders.");
+                    float minColY = float.MaxValue;
+                    for (int c = 0; c < cols.Length; c++)
+                    {
+                        Assert.IsFalse(cols[c].isTrigger, groundedNames[i] + " collider should be solid, not trigger.");
+                        if (cols[c].bounds.min.y < minColY) minColY = cols[c].bounds.min.y;
+                    }
+                    Assert.LessOrEqual(Mathf.Abs(minColY), 0.02f, $"{groundedNames[i]} floats above floor: minY={minColY:F3}m");
+                    csv.AppendLine($"furniture,{groundedNames[i]},0.000,0,{minColY:F3},0,0,0,0,0,0,False,True");
+                }
+
+                var drivers = Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None);
+                var mentors = Object.FindObjectsByType<MentorEmbodiment>(FindObjectsSortMode.None);
+                Assert.AreEqual(2, drivers.Length);
+                Assert.AreEqual(2, mentors.Length);
+                EmbodimentDriver arthurD = drivers[0].name.Contains("Arthur") ? drivers[0] : drivers[1];
+                EmbodimentDriver aliceD = drivers[0].name.Contains("Alice") ? drivers[0] : drivers[1];
+                MentorEmbodiment merlin = mentors[0].name.Contains("Merlin") ? mentors[0] : mentors[1];
+                MentorEmbodiment marie = mentors[0].name.Contains("Marie") ? mentors[0] : mentors[1];
+
+                // Settle infants briefly on mat so spontaneous motion is active.
+                for (int s = 0; s < 40; s++)
+                {
+                    if ((s % 2) == 0) app.Simulation.RunTicks(1);
+                    yield return new WaitForFixedUpdate();
+                }
+
+                // 2. Pause / Resume 3x loop: zero bone drift, zero limb separation, motion continues on Resume.
+                for (int cycle = 0; cycle < 3; cycle++)
+                {
+                    app.PauseSimulation();
+                    yield return new WaitForFixedUpdate();
+                    Vector3 arthurPausedPos = arthurD.WorldPosition;
+                    Vector3 alicePausedPos = aliceD.WorldPosition;
+                    for (int f = 0; f < 15; f++) yield return new WaitForFixedUpdate();
+                    Assert.Less(Vector3.Distance(arthurD.WorldPosition, arthurPausedPos), 0.003f, $"Arthur drifted while paused cycle {cycle}.");
+                    Assert.Less(Vector3.Distance(aliceD.WorldPosition, alicePausedPos), 0.003f, $"Alice drifted while paused cycle {cycle}.");
+                    Assert.Less(arthurD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                    Assert.Less(aliceD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                    app.ResumeSimulation();
+                    for (int f = 0; f < 20; f++)
+                    {
+                        if ((f % 2) == 0) app.Simulation.RunTicks(1);
+                        yield return new WaitForFixedUpdate();
+                    }
+                    Assert.AreEqual(0, arthurD.LastOverlaps);
+                    Assert.AreEqual(0, aliceD.LastOverlaps);
+                    Assert.IsTrue(arthurD.VerifyNoDuplicatePhysicsComponents(out string detA), detA);
+                    Assert.IsTrue(aliceD.VerifyNoDuplicatePhysicsComponents(out string detB), detB);
+                }
+
+                // Save and load through the visible simulation controls during active gameplay.
+                ClickRuntimeButton("Reset layout");
+                Vector3 preSaveArthur = arthurD.WorldPosition;
+                Vector3 preSaveAlice = aliceD.WorldPosition;
+                Snap("p0a_01_before_continue");
+                ClickRuntimeButton("Save");
+                for (int rep = 0; rep < 3; rep++)
+                {
+                    var before = app.Simulation;
+                    ClickRuntimeButton("Load Save");
+                    Assert.AreNotSame(before, app.Simulation);
+                    yield return new WaitForFixedUpdate();
+                    Assert.Less(arthurD.MeasureMaxJointAnchorSeparationM(), 0.025f, $"Arthur limbs separated immediately after Continue {rep}: {arthurD.MeasureMaxJointAnchorSeparationM():F4}m");
+                    Assert.Less(aliceD.MeasureMaxJointAnchorSeparationM(), 0.025f, $"Alice limbs separated immediately after Continue {rep}: {aliceD.MeasureMaxJointAnchorSeparationM():F4}m");
+                    for (int f = 0; f < 25; f++)
+                    {
+                        if ((f % 2) == 0) app.Simulation.RunTicks(1);
+                        yield return new WaitForFixedUpdate();
+                    }
+                    Assert.Less(arthurD.MeasureMaxJointAnchorSeparationM(), 0.025f, $"Arthur limbs separated post-Continue {rep}.");
+                    Assert.Less(aliceD.MeasureMaxJointAnchorSeparationM(), 0.025f, $"Alice limbs separated post-Continue {rep}.");
+                    Assert.AreEqual(0, arthurD.LastOverlaps);
+                    Assert.AreEqual(0, aliceD.LastOverlaps);
+                    Assert.IsTrue(arthurD.VerifyNoDuplicatePhysicsComponents(out string dA), dA);
+                    Assert.IsTrue(aliceD.VerifyNoDuplicatePhysicsComponents(out string dB), dB);
+                }
+                Assert.Less(Vector3.Distance(new Vector3(arthurD.WorldPosition.x, 0f, arthurD.WorldPosition.z),
+                    new Vector3(preSaveArthur.x, 0f, preSaveArthur.z)), 0.18f, "Arthur XZ position shifted excessively on Continue.");
+                Assert.Less(Vector3.Distance(new Vector3(aliceD.WorldPosition.x, 0f, aliceD.WorldPosition.z),
+                    new Vector3(preSaveAlice.x, 0f, preSaveAlice.z)), 0.18f, "Alice XZ position shifted excessively on Continue.");
+                Snap("p0a_02_after_continue");
+                csv.AppendLine($"continue,Arthur,{arthurD.MeasureMaxJointAnchorSeparationM():F4},{arthurD.LastOverlaps},0,{arthurD.WorldPosition.y:F3},0,0,0,0,0,False,True");
+                csv.AppendLine($"continue,Alice,{aliceD.MeasureMaxJointAnchorSeparationM():F4},{aliceD.LastOverlaps},0,{aliceD.WorldPosition.y:F3},0,0,0,0,0,False,True");
+
+                // Verify RestoreWorld pauses cleanly with zero limb spread, then resume.
+                app.RestoreWorld();
+                yield return new WaitForFixedUpdate();
+                Assert.IsTrue(app.Paused, "RestoreWorld should leave simulation paused.");
+                Assert.Less(arthurD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                Assert.Less(aliceD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                app.ResumeSimulation();
+
+                // Record the entire chair and bedside transitions from an overview camera.
+                int motionFrame = 0;
+                void CaptureMotion(int fixedFrame)
+                {
+                    if (!canRender || fixedFrame % 3 != 0 || Camera.main == null) return;
+                    CaptureCameraPng(Camera.main, Path.Combine(footageDir, $"p0a_motion_{motionFrame++:0000}.png"), 640, 360);
+                }
+                app.SetDemoCamera(new Vector3(0f, .60f, 1.6f), 160f, 35f, 6.6f);
+                app.TrySeatMentor("father", 6);
+                app.TrySeatMentor("mother", -2);
+                for (int f = 0; f < 600; f++)
+                {
+                    if ((f % 4) == 0) app.Simulation.RunTicks(1);
+                    yield return new WaitForFixedUpdate();
+                    yield return null;
+                    CaptureMotion(f);
+                    if (merlin.IsSeatedNow && marie.IsSeatedNow && merlin.SeatedWeight >= 0.90f && marie.SeatedWeight >= 0.90f)
+                        break;
+                }
+                Assert.IsTrue(merlin.IsSeatedNow, $"Merlin did not sit on Left chair (pos={merlin.WorldPosition}, sw={merlin.SeatedWeight:F2}, hold={merlin.IsHoldingInfant}, kneel={merlin.IsKneelingForInfant}).");
+                Assert.IsTrue(marie.IsSeatedNow, $"Marie did not sit on Sofa (pos={marie.WorldPosition}, sw={marie.SeatedWeight:F2}, hold={marie.IsHoldingInfant}, kneel={marie.IsKneelingForInfant}).");
+                if (app.TryGetAvatarPostureMetrics("father", out Vector3 fHips, out Vector3 fHead, out Vector3 fLFoot, out Vector3 fRFoot, out Vector3 fUp))
+                {
+                    Assert.LessOrEqual(fHips.y, 0.62f, $"Merlin seated VRoid hips too high (hovering): {fHips.y:F3}m");
+                    Assert.GreaterOrEqual(fHips.y, 0.36f, $"Merlin seated VRoid hips too low: {fHips.y:F3}m");
+                    Assert.LessOrEqual(Mathf.Min(fLFoot.y, fRFoot.y), 0.18f, $"Merlin seated feet floating: L={fLFoot.y:F3}, R={fRFoot.y:F3}");
+                    csv.AppendLine($"seated,Merlin,0,0,0,{fHips.y:F3},{fHead.y:F3},{Mathf.Min(fLFoot.y, fRFoot.y):F3},{fUp.y:F3},{fUp.z:F3},0,True,True");
+                }
+                if (app.TryGetAvatarPostureMetrics("mother", out Vector3 mHips, out Vector3 mHead, out Vector3 mLFoot, out Vector3 mRFoot, out Vector3 mUp))
+                {
+                    Assert.LessOrEqual(mHips.y, 0.64f, $"Marie seated sofa VRoid hips too high: {mHips.y:F3}m");
+                    Assert.GreaterOrEqual(mHips.y, 0.38f, $"Marie seated sofa VRoid hips too low: {mHips.y:F3}m");
+                    Assert.LessOrEqual(Mathf.Min(mLFoot.y, mRFoot.y), 0.18f, $"Marie seated sofa feet floating: L={mLFoot.y:F3}, R={mRFoot.y:F3}");
+                    csv.AppendLine($"seated,Marie,0,0,0,{mHips.y:F3},{mHead.y:F3},{Mathf.Min(mLFoot.y, mRFoot.y):F3},{mUp.y:F3},{mUp.z:F3},0,True,True");
+                }
+                app.SetDemoCamera(new Vector3(-1.7f, 0.55f, 2.8f), 155f, 22f, 2.4f);
+                yield return null;
+                Snap("p0a_03_mentor_seated");
+                app.ClearDemoCamera();
+                app.TrySeatMentor("father", -1);
+                app.TrySeatMentor("mother", -1);
+
+                // 5. Night transition & proper bed sleeping (NO mentors standing upright on beds!).
+                int guardTicks = 0;
+                while (!app.Simulation.IsNight && guardTicks < 900)
+                {
+                    app.Simulation.RunTicks(12);
+                    guardTicks += 12;
+                }
+                Assert.IsTrue(app.Simulation.IsNight, "Simulation failed to reach night.");
+                app.SetDemoCamera(new Vector3(0f, .52f, .6f), 186f, 35f, 6.8f);
+                for (int f = 0; f < 600; f++)
+                {
+                    if ((f % 3) == 0 && (app.Simulation.SimSeconds % WorldSimulation.DayLength) < WorldSimulation.DayLength - 1.5f)
+                        app.Simulation.RunTicks(1);
+                    yield return new WaitForFixedUpdate();
+                    yield return null;
+                    CaptureMotion(f);
+                    if (merlin.BedPhase == MentorBedPhase.Sleeping && marie.BedPhase == MentorBedPhase.Sleeping)
+                        break;
+                }
+                Assert.AreEqual(MentorBedPhase.Sleeping, merlin.BedPhase, $"Merlin stuck in BedPhase {merlin.BedPhase}");
+                Assert.AreEqual(MentorBedPhase.Sleeping, marie.BedPhase, $"Marie stuck in BedPhase {marie.BedPhase}");
+                Assert.GreaterOrEqual(merlin.SleepReclineWeight, 0.95f);
+                Assert.GreaterOrEqual(marie.SleepReclineWeight, 0.95f);
+
+                if (app.TryGetAvatarPostureMetrics("father", out fHips, out fHead, out fLFoot, out fRFoot, out fUp))
+                {
+                    Assert.Less(Mathf.Abs(fUp.y), 0.35f, $"Merlin sleeping VRoid torso is standing upright (up.y={fUp.y:F2})!");
+                    Assert.Less(fUp.z, -0.60f, $"Merlin head not oriented toward pillow (-Z): up.z={fUp.z:F2}");
+                    Assert.Less(fHips.y, 0.58f, $"Merlin sleeping hips floating: {fHips.y:F3}m");
+                    Assert.Less(fHead.y, 0.65f, $"Merlin sleeping head floating: {fHead.y:F3}m");
+                    Assert.GreaterOrEqual(Mathf.Min(fLFoot.y, fRFoot.y), BedRest.MattressHeight,
+                        "Merlin's sleeping feet entered the mattress.");
+                    var fBoard = GameObject.Find("Merlin's bed").transform.Find("Headboard").GetComponent<Collider>();
+                    Assert.Greater(fHead.z - fBoard.bounds.max.z, .07f, "Merlin's head entered the headboard.");
+                    csv.AppendLine($"sleep,Merlin,0,0,0,{fHips.y:F3},{fHead.y:F3},{Mathf.Min(fLFoot.y, fRFoot.y):F3},{fUp.y:F3},{fUp.z:F3},{(int)merlin.BedPhase},False,True");
+                }
+                if (app.TryGetAvatarPostureMetrics("mother", out mHips, out mHead, out mLFoot, out mRFoot, out mUp))
+                {
+                    Assert.Less(Mathf.Abs(mUp.y), 0.35f, $"Marie sleeping VRoid torso is standing upright (up.y={mUp.y:F2})!");
+                    Assert.Less(mUp.z, -0.60f, $"Marie head not oriented toward pillow (-Z): up.z={mUp.z:F2}");
+                    Assert.Less(mHips.y, 0.58f, $"Marie sleeping hips floating: {mHips.y:F3}m");
+                    Assert.Less(mHead.y, 0.65f, $"Marie sleeping head floating: {mHead.y:F3}m");
+                    Assert.GreaterOrEqual(Mathf.Min(mLFoot.y, mRFoot.y), BedRest.MattressHeight,
+                        "Marie's sleeping feet entered the mattress.");
+                    var mBoard = GameObject.Find("Marie's bed").transform.Find("Headboard").GetComponent<Collider>();
+                    Assert.Greater(mHead.z - mBoard.bounds.max.z, .07f, "Marie's head entered the headboard.");
+                    csv.AppendLine($"sleep,Marie,0,0,0,{mHips.y:F3},{mHead.y:F3},{Mathf.Min(mLFoot.y, mRFoot.y):F3},{mUp.y:F3},{mUp.z:F3},{(int)marie.BedPhase},False,True");
+                }
+                Assert.Less(arthurD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                Assert.Less(aliceD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                Assert.AreEqual(0, arthurD.LastOverlaps);
+                Assert.AreEqual(0, aliceD.LastOverlaps);
+                Assert.Greater(arthurD.WorldPosition.y, 0.25f, "Arthur should rest on his bed mattress at night.");
+                Assert.Greater(aliceD.WorldPosition.y, 0.25f, "Alice should rest on her bed mattress at night.");
+
+                Snap("p0a_04_night_sleeping_room");
+                app.SetDemoCamera(new Vector3(2.08f, 0.42f, -0.80f), 140f, 26f, 2.2f);
+                yield return null;
+                Snap("p0a_05_mentor_bed_closeup");
+                app.ClearDemoCamera();
+
+                // Save and ContinueSavedLife WHILE SLEEPING.
+                app.SaveAll();
+                Assert.IsTrue(app.ContinueSavedLife());
+                yield return new WaitForFixedUpdate();
+                yield return null;
+                Assert.Less(arthurD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                Assert.Less(aliceD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                Assert.AreEqual(MentorBedPhase.Sleeping, merlin.BedPhase);
+                Assert.AreEqual(MentorBedPhase.Sleeping, marie.BedPhase);
+
+                // Morning wake-up: mentors get out of bed cleanly onto the floor; infants return to the mat cleanly.
+                guardTicks = 0;
+                while (app.Simulation.IsNight && guardTicks < 450)
+                {
+                    app.Simulation.RunTicks(8);
+                    guardTicks += 8;
+                }
+                Assert.IsFalse(app.Simulation.IsNight, "Simulation failed to reach morning.");
+                yield return null;
+                for (int f = 0; f < 450; f++)
+                {
+                    if ((f % 2) == 0) app.Simulation.RunTicks(1);
+                    yield return new WaitForFixedUpdate();
+                    yield return null;
+                    if (merlin.BedPhase == MentorBedPhase.Awake && marie.BedPhase == MentorBedPhase.Awake)
+                        break;
+                }
+                Assert.AreEqual(MentorBedPhase.Awake, merlin.BedPhase);
+                Assert.AreEqual(MentorBedPhase.Awake, marie.BedPhase);
+                if (app.TryGetAvatarPostureMetrics("mother", out mHips, out mHead, out mLFoot, out mRFoot, out mUp))
+                {
+                    Assert.Greater(mUp.y, 0.80f, $"Marie should be upright again in morning: up.y={mUp.y:F2}");
+                }
+                Assert.Less(arthurD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                Assert.Less(aliceD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                Snap("p0a_06_morning_awake");
+
+                string csvPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p0a-continuity-furniture-sleep-metrics.csv"));
+                Directory.CreateDirectory(Path.GetDirectoryName(csvPath));
+                File.WriteAllText(csvPath, csv.ToString());
+                Debug.Log("[P0-A] PlayMode verification PASSED: Pause/Resume, Continue/Restore, Grounded Furniture/Colliders, Real Sitting, Proper Bed Lifecycle & Sleep Continuity.");
+            }
+            finally
+            {
+                if (backupCheckpoint != null) File.WriteAllBytes(checkpointPath, backupCheckpoint);
+                else if (File.Exists(checkpointPath)) File.Delete(checkpointPath);
+                if (backupPrev != null) File.WriteAllBytes(prevCheckpointPath, backupPrev);
+                else if (File.Exists(prevCheckpointPath)) File.Delete(prevCheckpointPath);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator LoadSaveButtonRestoresDevelopmentAndNativeHouseholdBodies()
+        {
+            string path = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(path, path + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+            _appGo = new GameObject("DreamMachineHouseholdPhysicsTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+
+            var ball = GameObject.Find("Ball").GetComponent<Rigidbody>();
+            var sphere = ball.GetComponent<SphereCollider>();
+            var seam = ball.transform.Find("Ball seam");
+            var shell = ball.transform.Find("Ball shell");
+            var block = GameObject.Find("Block A").GetComponent<Rigidbody>();
+            var ground = GameObject.Find("Ground").GetComponent<BoxCollider>();
+            var floor = GameObject.Find("Floor");
+            Assert.AreEqual(1, ball.GetComponentsInChildren<Collider>().Length);
+            Assert.AreEqual(1, ball.GetComponentsInChildren<Rigidbody>().Length);
+            Assert.AreEqual(HouseholdLife.BallRadius, sphere.radius);
+            Assert.AreEqual(Vector3.zero, sphere.center);
+            Assert.IsTrue(ball.useGravity);
+            Assert.AreEqual(CollisionDetectionMode.ContinuousSpeculative, ball.collisionDetectionMode);
+            Assert.AreEqual(0, floor.GetComponentsInChildren<Collider>().Length);
+            Assert.That(ground.bounds.max.y, Is.EqualTo(floor.GetComponent<Renderer>().bounds.max.y).Within(.0001f));
+            Assert.AreEqual(ball.transform, seam.parent);
+            Assert.AreEqual(Vector3.zero, seam.localPosition);
+            Assert.AreEqual(Vector3.zero, shell.localPosition);
+            var props = Object.FindObjectsByType<HouseholdPropContact>(FindObjectsSortMode.None);
+            Assert.AreEqual((int)HouseholdBody.Count, props.Length);
+            foreach (var prop in props)
+            {
+                var body = prop.GetComponent<Rigidbody>();
+                var colliders = prop.GetComponentsInChildren<Collider>();
+                Assert.IsNotNull(body);
+                Assert.IsTrue(body.useGravity && !body.isKinematic);
+                Assert.Greater(colliders.Length, 0);
+                Assert.Greater(prop.GetComponentsInChildren<Renderer>().Length, 0);
+                foreach (var collider in colliders)
+                    Assert.IsTrue(collider.enabled && !collider.isTrigger && collider.attachedRigidbody == body);
+            }
+
+            var drivers = Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None);
+            Assert.AreEqual(2, drivers.Length);
+            var arthur = drivers[0].name.Contains("Arthur") ? drivers[0] : drivers[1];
+            bool render = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+            string footage = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p0a-runtime-frames"));
+            if (render) Directory.CreateDirectory(footage);
+            int frame = 0;
+            void Render(bool showControls = false)
+            {
+                if (render) CaptureCameraPng(Camera.main, Path.Combine(footage, $"frame-{frame++:0000}.png"), 640, 360, showControls);
+            }
+            var metrics = new StringBuilder("phase,age_days,forearm_m,expected_forearm_m,max_anchor_gap_m,ball_y_m\n");
+            Vector3 ballStart = new Vector3(3.48f, .75f, 1.92f);
+            ball.position = ballStart;
+            ball.AddForce(new Vector3(.04f, 0f, 0f), ForceMode.Impulse);
+            ball.AddTorque(new Vector3(0f, 0f, .0012f), ForceMode.Impulse);
+            Physics.SyncTransforms();
+            block.position = new Vector3(2.4f, .78f, 2.9f);
+            block.AddForce(new Vector3(.22f, 0f, .08f), ForceMode.Impulse);
+            app.SetDemoCamera(new Vector3(2.9f, .28f, 2.2f), 115f, 32f, 3.2f);
+            bool bounced = false, hitTable = false;
+            float maximumPenetration = 0f;
+            Vector3 seamPoint = seam.GetComponent<MeshFilter>().sharedMesh.vertices[0];
+            Vector3 seamStart = seam.TransformPoint(seamPoint) - ball.position;
+            for (int n = 0; n < 135; n++)
+            {
+                yield return new WaitForFixedUpdate();
+                if (ball.position.y < .26f && ball.linearVelocity.y > .5f) bounced = true;
+                if (block.position.y > .55f && Mathf.Abs(block.linearVelocity.y) < .20f && n > 6) hitTable = true;
+                if (Physics.ComputePenetration(sphere, ball.position, ball.rotation, ground,
+                    ground.transform.position, ground.transform.rotation, out _, out float depth))
+                    maximumPenetration = Mathf.Max(maximumPenetration, depth);
+                Assert.GreaterOrEqual(ball.position.y, sphere.radius - .03f,
+                    $"Ball crossed the floor at step {n}: pos={ball.position:F4}, vel={ball.linearVelocity:F3}, " +
+                    $"penetration={maximumPenetration:F4}, floor enabled={ground.enabled}, mode={ball.collisionDetectionMode}.");
+                Assert.That(Vector3.Distance(seam.position, ball.position), Is.LessThan(.0001f));
+                Assert.That(Quaternion.Angle(seam.rotation, ball.rotation), Is.LessThan(.02f));
+                if (n % 3 == 0) Render();
+            }
+            Assert.IsTrue(bounced, "The ball did not bounce on floor contact.");
+            Assert.IsTrue(hitTable, "The block did not contact the table before falling.");
+            Assert.That(Vector3.Distance(seamStart, seam.TransformPoint(seamPoint) - ball.position), Is.GreaterThan(.02f));
+            Assert.That(maximumPenetration, Is.LessThan(.03f));
+
+            // Isolate wall and furniture impacts from the vertical bounce.
+            IEnumerator CheckBarrier(Vector3 start, Vector3 drive, float boundary, string label)
+            {
+                ball.position = start;
+                ball.linearVelocity = drive;
+                ball.angularVelocity = Vector3.zero;
+                bool hitBarrier = false;
+                for (int n = 0; n < 24; n++)
+                {
+                    yield return new WaitForFixedUpdate();
+                    float direction = Mathf.Sign(drive.x);
+                    Assert.LessOrEqual(direction * (ball.position.x - boundary), .025f, $"{label} was crossed.");
+                    if (Mathf.Abs(ball.position.x - boundary) < .12f && ball.linearVelocity.x * direction < .25f)
+                        hitBarrier = true;
+                    if (n % 2 == 0) Render();
+                }
+                Assert.IsTrue(hitBarrier, $"No measurable {label} impact.");
+            }
+
+            yield return CheckBarrier(new Vector3(3.40f, .24f, 1.93f), new Vector3(3.6f, 0f, 0f), 3.975f, "east wall");
+            app.SetDemoCamera(new Vector3(-1.9f, .40f, 1.5f), 170f, 32f, 3.0f);
+            yield return CheckBarrier(new Vector3(-1.40f, .24f, 1.38f), new Vector3(-3.6f, 0f, 0f), -2.055f, "supply shelf");
+
+            // A character's physical collider must redirect a moving ball.
+            var ballContact = ball.GetComponent<HouseholdPropContact>();
+            int contactsBefore = ballContact.CharacterContactCount;
+            Vector3 baby = arthur.WorldPosition;
+            ball.position = new Vector3(baby.x, .14f, baby.z + .46f);
+            ball.linearVelocity = new Vector3(0f, 0f, -2.2f);
+            for (int n = 0; n < 23; n++)
+            {
+                yield return new WaitForFixedUpdate();
+                if (n % 2 == 0) Render();
+            }
+            Assert.Greater(ballContact.CharacterContactCount, contactsBefore, "No native character-to-ball contact occurred.");
+
+            float[] ages = { 0f, 3.2f, 50f, 310f };
+            foreach (float age in ages)
+            {
+                var original = app.Simulation;
+                foreach (var learner in original.Children) learner.Body.AgeDays = age;
+                if (age == 3.2f)
+                    original.GetInfantState("son").PostureMode = InfantPostureMode.QuadrupedCrawl;
+                yield return null;
+                ball.position = new Vector3(2.9f, .37f, 1.08f);
+                ball.rotation = Quaternion.Euler(37f, 19f, -12f);
+                ball.linearVelocity = new Vector3(.24f, -.05f, .16f);
+                ball.angularVelocity = new Vector3(.9f, -.4f, .2f);
+                ClickRuntimeButton("Save");
+                var blockPosition = block.position;
+                for (int repeat = 0; repeat < 2; repeat++)
+                {
+                    WorldSimulation beforeLoad = app.Simulation;
+                    ball.position += Vector3.back * .4f;
+                    block.position += Vector3.up * .25f;
+                    for (int n = 0; n < 6; n++) { yield return new WaitForFixedUpdate(); Render(showControls: true); }
+                    ClickRuntimeButton("Load Save");
+                    Assert.AreNotSame(beforeLoad, app.Simulation, "The Load Save button did not replace the world.");
+                    Assert.That(Vector3.Distance(ball.position, new Vector3(2.9f, .37f, 1.08f)), Is.LessThan(.0001f));
+                    Assert.That(Vector3.Distance(ball.linearVelocity, new Vector3(.24f, -.05f, .16f)), Is.LessThan(.0001f));
+                    Assert.That(Vector3.Distance(ball.angularVelocity, new Vector3(.9f, -.4f, .2f)), Is.LessThan(.0001f));
+                    Assert.That(Quaternion.Angle(ball.rotation, Quaternion.Euler(37f, 19f, -12f)), Is.LessThan(.02f));
+                    Assert.That(Vector3.Distance(block.position, blockPosition), Is.LessThan(.0001f));
+                    foreach (var driver in drivers)
+                    {
+                        var rig = driver.GetComponent<SegmentedBody>();
+                        float expected = new HumanoidAnatomy(rig.AnatomySeed).AtAge(rig.SampledDevelopmentDays).Forearm;
+                        float spacing = Vector3.Distance(rig.RigPivot("leftElbow").position, rig.RigPivot("leftHand").position);
+                        float anchorGap = driver.MeasureMaxJointAnchorSeparationM();
+                        Assert.That(spacing, Is.EqualTo(expected).Within(.001f));
+                        Assert.Less(anchorGap, .025f);
+                        Assert.IsTrue(driver.VerifyNoDuplicatePhysicsComponents(out string detail), detail);
+                        metrics.AppendLine(System.FormattableString.Invariant($"load,{age:F2},{spacing:F4},{expected:F4},{anchorGap:F5},{ball.position.y:F3}"));
+                    }
+                    for (int n = 0; n < 8; n++)
+                    {
+                        yield return new WaitForFixedUpdate();
+                        Render(showControls: true);
+                    }
+                }
+                app.SetDemoCamera(new Vector3(0f, .4f, 1.2f), 145f + age, 24f + age % 29f, age < 10f ? 3.2f : 5.1f);
+            }
+            int initialDay = app.Simulation.DayIndex;
+            for (int day = 0; day < 3; day++)
+            {
+                app.Simulation.RunTicks(Mathf.CeilToInt(WorldSimulation.DayLength / WorldSimulation.Dt));
+                for (int n = 0; n < 30; n++)
+                {
+                    yield return new WaitForFixedUpdate();
+                    if (n % 3 == 0) Render();
+                }
+                for (int i = 0; i < (int)HouseholdBody.Count; i++)
+                {
+                    Assert.IsTrue(app.Simulation.Home.ReadPhysicalBody((HouseholdBody)i, out var body));
+                    Assert.IsFalse(body.Escaped, $"{(HouseholdBody)i} left the world on day {app.Simulation.DayIndex}.");
+                    Assert.Greater(body.Position.Y, -.07f, $"{(HouseholdBody)i} crossed the floor.");
+                }
+            }
+            Assert.GreaterOrEqual(app.Simulation.DayIndex, initialDay + 3);
+
+            // A v9 household has no Unity body snapshots. It must still load with its saved developmental anatomy.
+            var legacy = WorldSimulation.Create(app.Simulation.Population, app.Simulation.Preset, 7);
+            Assert.IsTrue(legacy.EnableHouseholdLife());
+            foreach (var learner in legacy.Children) learner.Body.AgeDays = 50f;
+            legacy.SaveCheckpoint(path);
+            ClickRuntimeButton("Load Save");
+            Assert.That(app.Simulation.Find("son").Body.AgeDays, Is.EqualTo(50f));
+            foreach (var driver in drivers)
+            {
+                var rig = driver.GetComponent<SegmentedBody>();
+                float span = Vector3.Distance(rig.RigPivot("leftElbow").position, rig.RigPivot("leftHand").position);
+                Assert.That(span, Is.EqualTo(rig.Dimensions.Forearm).Within(.001f));
+                Assert.Less(driver.MeasureMaxJointAnchorSeparationM(), .025f);
+            }
+            Render(showControls: true);
+            File.WriteAllText(Path.Combine(Application.dataPath, "..", "Logs", "p0a-runtime-metrics.csv"), metrics.ToString());
+        }
+
+        [UnityTest]
+        public IEnumerator MentorMotionIsBoundedAtTwoControllerSampleRates()
+        {
+            _appGo = new GameObject("DreamMachineMentorMotionTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            app.PauseSimulation();
+            yield return null;
+
+            var results = new StringBuilder("person,step_s,walk_m,peak_acceleration_m_s2,peak_yaw_acceleration_deg_s2,peak_elbow_step_deg\n");
+            foreach (var mentor in Object.FindObjectsByType<MentorEmbodiment>(FindObjectsSortMode.None))
+            {
+                Vector3 start = new Vector3(0f, 0f, -.75f);
+                var elbow = mentor.GetComponent<SegmentedBody>().RigPivot("rightElbow");
+                float referenceTravel = -1f;
+                foreach (float dt in new[] { .02f, .04f })
+                {
+                    mentor.ResetState(start, 0f);
+                    Vector3 before = start, previousVelocity = Vector3.zero;
+                    float previousYawVelocity = 0f, previousYaw = 0f;
+                    Quaternion beforeElbow = elbow.localRotation;
+                    float peakAcceleration = 0f, peakYawAcceleration = 0f, peakElbowStep = 0f;
+                    for (int n = 0; n < Mathf.RoundToInt(5f / dt); n++)
+                    {
+                        float time = n * dt;
+                        var goal = start + Vector3.forward * 1.4f;
+                        Vector3? attention = time < 1.6f ? null : goal + Vector3.left * 2f + Vector3.up;
+                        Vector3? reach = time > 2.4f && time < 3.6f ? goal + Vector3.up * .62f : null;
+                        mentor.StepMentor(goal, attention, reach, reach.HasValue, false, false, BedRest.Select(0), time, dt);
+                        Vector3 velocity = (mentor.WorldPosition - before) / dt;
+                        float yawVelocity = Mathf.DeltaAngle(previousYaw, mentor.YawDegrees) / dt;
+                        peakAcceleration = Mathf.Max(peakAcceleration, Vector3.Distance(velocity, previousVelocity) / dt);
+                        peakYawAcceleration = Mathf.Max(peakYawAcceleration, Mathf.Abs(yawVelocity - previousYawVelocity) / dt);
+                        if (n > 0) peakElbowStep = Mathf.Max(peakElbowStep, Quaternion.Angle(beforeElbow, elbow.localRotation));
+                        previousVelocity = velocity;
+                        previousYawVelocity = yawVelocity;
+                        before = mentor.WorldPosition;
+                        previousYaw = mentor.YawDegrees;
+                        beforeElbow = elbow.localRotation;
+                    }
+                    float travel = Vector3.Distance(start, mentor.WorldPosition);
+                    Assert.That(travel, Is.EqualTo(1.4f).Within(.03f));
+                    Assert.Less(peakAcceleration, 4f);
+                    Assert.Less(peakYawAcceleration, 725f);
+                    Assert.Less(peakElbowStep, 425f * dt);
+                    if (referenceTravel >= 0f) Assert.That(travel, Is.EqualTo(referenceTravel).Within(.015f));
+                    referenceTravel = travel;
+                    results.AppendLine(System.FormattableString.Invariant(
+                        $"{mentor.name},{dt:F3},{travel:F4},{peakAcceleration:F3},{peakYawAcceleration:F1},{peakElbowStep:F2}"));
+                }
+            }
+            File.WriteAllText(Path.Combine(Application.dataPath, "..", "Logs", "p0a-motion-metrics.csv"), results.ToString());
+        }
+
+        static void ClickRuntimeButton(string name)
+        {
+            foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))
+            {
+                if (button.name != name || !button.IsInteractable()) continue;
+                var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+                ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerDownHandler);
+                ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerUpHandler);
+                Assert.IsTrue(ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerClickHandler));
+                return;
+            }
+            Assert.Fail("Missing runtime button " + name);
+        }
+
+        sealed class SaveFileBackup : System.IDisposable
+        {
+            readonly string[] _paths;
+            readonly byte[][] _contents;
+
+            public SaveFileBackup(params string[] paths)
+            {
+                _paths = paths;
+                _contents = new byte[paths.Length][];
+                for (int i = 0; i < paths.Length; i++)
+                    if (File.Exists(paths[i])) _contents[i] = File.ReadAllBytes(paths[i]);
+            }
+
+            public void Dispose()
+            {
+                for (int i = 0; i < _paths.Length; i++)
+                {
+                    if (_contents[i] == null) File.Delete(_paths[i]);
+                    else File.WriteAllBytes(_paths[i], _contents[i]);
+                }
+            }
+        }
+
+        static void CaptureCameraPng(Camera cam, string path, int width, int height, bool showControls = false)
         {
             var rt = new RenderTexture(width, height, 24);
             var prev = cam.targetTexture;
+            var overlays = new System.Collections.Generic.List<(Canvas Canvas, float PlaneDistance)>();
             cam.targetTexture = rt;
-            cam.Render();
-            SaveRenderTextureAndMeasureVariance(rt, path);
-            cam.targetTexture = prev;
-            rt.Release();
-            Object.Destroy(rt);
+            try
+            {
+                if (showControls)
+                {
+                    foreach (var canvas in Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+                    {
+                        if (!canvas.isRootCanvas || canvas.renderMode != RenderMode.ScreenSpaceOverlay) continue;
+                        overlays.Add((canvas, canvas.planeDistance));
+                        canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                        canvas.worldCamera = cam;
+                        canvas.planeDistance = cam.nearClipPlane + .25f;
+                    }
+                    Canvas.ForceUpdateCanvases();
+                }
+                cam.Render();
+                SaveRenderTextureAndMeasureVariance(rt, path);
+            }
+            finally
+            {
+                foreach (var (canvas, distance) in overlays)
+                {
+                    canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                    canvas.worldCamera = null;
+                    canvas.planeDistance = distance;
+                }
+                cam.targetTexture = prev;
+                rt.Release();
+                Object.Destroy(rt);
+            }
         }
 
         static float SaveRenderTextureAndMeasureVariance(RenderTexture rt, string path)

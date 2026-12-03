@@ -84,7 +84,8 @@ namespace DreamMachine.Sim
         public (float X, float Z, int Value, int Revision) ReadItem(int index)
         {
             var i = _items[index];
-            return (i.X, i.Z, i.Value, i.Revision);
+            var (x, z) = ItemPosition(index);
+            return (x, z, i.Value, i.Revision);
         }
 
         internal HouseholdLife(WorldSimulation world)
@@ -125,7 +126,7 @@ namespace DreamMachine.Sim
             int tick = _world.TickCount;
             AdvanceSearchFixture(tick);
             var ball = _items[BallItem];
-            if (Math.Abs(ball.V) > .001f)
+            if (!HasPhysicalBodies && Math.Abs(ball.V) > .001f)
             {
                 float next = ball.X + ball.V * WorldSimulation.Dt;
                 ball.X = Math.Max(-1.20f, Math.Min(1.23f, next));
@@ -227,13 +228,14 @@ namespace DreamMachine.Sim
                 int item = candidate.Item;
                 if ((item == BallItem && BallManaged) || !Available(index, item) || (item == ToyBin && _items[2].Value == 0)) continue;
                 Item target = _items[item];
+                var (x, z) = ItemPosition(item);
                 int preference = (p.Spec.BirthSeed + 3 * item) & 7;
                 float novelty = p.Practice[item] == 0 ? .30f : 0f;
                 float retained = p.Replay >= 0 && _memory[p.Replay].Target == item ? .16f : 0f;
                 float curiosity = p.Child == null ? .45f : p.Child.State.Emotions.Curiosity;
                 float evidenceInterest = Math.Min(.24f, .05f * p.SoloSuccesses[item]) - Math.Min(.35f, .08f * p.Failed[item]);
                 float score = preference * .07f + curiosity * novelty + retained -
-                    Math.Min(2f, Distance2(p.X, p.Z, target.X, target.Z) * .13f) -
+                    Math.Min(2f, Distance2(p.X, p.Z, x, z) * .13f) -
                     (p.LastItem == item ? 1.4f : 0f) - Math.Min(.55f, p.Practice[item] * .025f) + evidenceInterest;
                 if (score > best) { best = score; chosen = item; activity = candidate.Activity; }
             }
@@ -276,8 +278,7 @@ namespace DreamMachine.Sim
         void Approach(int index, int tick)
         {
             Person p = _people[index];
-            Item target = _items[p.Item];
-            float goalX = target.X, goalZ = target.Z;
+            var (goalX, goalZ) = ItemPosition(p.Item);
             if (p.Activity == HomeActivity.Sleep)
             {
                 BedSlot slot = BedRest.Select(index);
@@ -315,7 +316,7 @@ namespace DreamMachine.Sim
             {
                 float edge = p.X < 0f ? -1.52f : 1.52f;
                 if (Math.Abs(p.X) < 1.45f) { dx = edge - p.X; dz = 0f; }
-                else { dx = edge - p.X; dz = Math.Max(.25f, target.Z) - p.Z; }
+                else { dx = edge - p.X; dz = Math.Max(.25f, goalZ) - p.Z; }
                 distance = (float)Math.Sqrt(dx * dx + dz * dz);
             }
             if (distance <= .001f) return;
@@ -359,9 +360,21 @@ namespace DreamMachine.Sim
             bool changed = false;
             int appliedSource = p.Source;
             int details = 0;
-            bool reached = Distance2(p.X, p.Z, target.X, target.Z) <= (p.Child == null ? .34f : .15f);
+            var (x, z) = ItemPosition(p.Item);
+            bool reached = Distance2(p.X, p.Z, x, z) <= (p.Child == null ? .34f : .15f);
             bool success = reached;
-            if (reached)
+            if (HasPhysicalBodies && IsNativeManipulation(p.Activity))
+            {
+                success = changed = MeasureManipulation(index, p, target, tick);
+                if (_physicalContactTicks != null)
+                    Array.Clear(_physicalContactTicks, index * (int)HouseholdBody.Count, (int)HouseholdBody.Count);
+                if (p.Activity == HomeActivity.Sort && p.ActiveScan >= 0)
+                {
+                    details = _memory[p.ActiveScan].Details;
+                    if (p.Source < 0) appliedSource = p.ActiveScan;
+                }
+            }
+            else if (reached)
             {
                 switch (p.Activity)
                 {

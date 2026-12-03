@@ -122,6 +122,9 @@ namespace DreamMachine.UnityBridge
 
         void RebindSceneToCurrentSimulation(bool resetBodiesToNewborn)
         {
+            for (int k = 0; k < _learnerWasSleeping.Length; k++)
+                _learnerWasSleeping[k] = !resetBodiesToNewborn && _sim.IsNight;
+
             foreach (Actor actor in _actors.Values)
             {
                 PersonSpec spec = _pop.Find(actor.Spec.Id);
@@ -133,9 +136,16 @@ namespace DreamMachine.UnityBridge
                     actor.Pos = new Vector3(child.X, 0f, child.Z);
                     actor.Yaw = child.Yaw;
                     actor.GaitDistance = 0f;
-                    float devAge = resetBodiesToNewborn ? 0f : WorldSimulation.AnatomyAge(child.Body.AgeDays);
+                    float devAge = BodyGrowth.DevelopmentDays(child.Body.AgeDays);
                     actor.Body.ApplyDevelopmentAge(devAge);
                 }
+
+                // Prevent duplicate embodiment controllers on actor root.
+                var allMentors = actor.Body.GetComponents<MentorEmbodiment>();
+                for (int m = 1; m < allMentors.Length; m++) Destroy(allMentors[m]);
+                var allDrivers = actor.Body.GetComponents<EmbodimentDriver>();
+                for (int d = 1; d < allDrivers.Length; d++) Destroy(allDrivers[d]);
+
                 var mentor = actor.Body.GetComponent<MentorEmbodiment>();
                 var driver = actor.Body.GetComponent<EmbodimentDriver>();
                 int seat = actor.Spec.Id == "father" ? 0 : actor.Spec.Id == "mother" ? 1 : actor.Spec.Id == "son" ? 2 : 3;
@@ -147,7 +157,12 @@ namespace DreamMachine.UnityBridge
                 }
                 if (mentor != null)
                 {
-                    mentor.ResetState(goal, actor.Yaw);
+                    if (!resetBodiesToNewborn && seat < 2 && _sim.MentorSnapshots[seat].Valid)
+                        mentor.RestoreSnapshot(_sim.MentorSnapshots[seat]);
+                    else
+                        mentor.ResetState(goal, actor.Yaw);
+                    actor.Pos = mentor.WorldPosition;
+                    actor.Yaw = mentor.YawDegrees;
                 }
                 else if (driver != null)
                 {
@@ -158,11 +173,35 @@ namespace DreamMachine.UnityBridge
                         ? infant.PostureMode <= InfantPostureMode.ProneTummyTime
                         : (_sim.Skeleton == null || _sim.Skeleton.Walkers[seat].Stage <= MotorStage.Roll)));
                     driver.SetPaused(false);
-                    if (!resetBodiesToNewborn && infant != null && infant.HasSavedPhysicalPose && !_sim.IsNight)
+                    bool restoredSnapshot = !resetBodiesToNewborn && infant != null
+                        && infant.PhysicalSnapshot != null && infant.PhysicalSnapshot.Valid
+                        && driver.RestorePhysicalSnapshotAtomic(infant.PhysicalSnapshot, scale);
+                    if (restoredSnapshot)
+                    {
+                        if (infant.PhysicalSnapshot.HeldByCaregiver && infant.PhysicalSnapshot.HeldBySeat >= 0
+                            && infant.PhysicalSnapshot.HeldBySeat < 2)
+                        {
+                            RestoreHeldCareAssignment(infant.PhysicalSnapshot.HeldBySeat, seat, infant);
+                        }
+                        else if (infant != null)
+                        {
+                            infant.BeingHeld = false;
+                            infant.HeldBySeat = -1;
+                            infant.HeadSupported = false;
+                            infant.CarePhase = CaregivingPhase.Idle;
+                            driver.SetCaregiverHold(false, 0f, driver.WorldPosition, driver.WorldPosition,
+                                driver.WorldPosition, driver.transform.rotation, false);
+                        }
+                    }
+                    else if (!resetBodiesToNewborn && infant != null && infant.HasSavedPhysicalPose && !_sim.IsNight)
                     {
                         driver.PreservePhysicalPlacement(
                             new Vector3(infant.LastPhysicalPosX, 0f, infant.LastPhysicalPosZ),
                             infant.LastPhysicalYawDeg, scale, lying, infant.PostureMode);
+                    }
+                    else if (!resetBodiesToNewborn && _sim.IsNight)
+                    {
+                        driver.PlaceAtBedAtomic(BedRest.Select(seat), scale);
                     }
                     else
                     {
@@ -170,11 +209,53 @@ namespace DreamMachine.UnityBridge
                             goal = InfantMatHomePosition(seat);
                         driver.ResetToPose(goal, actor.Yaw, scale, lying);
                     }
+                    actor.Pos = driver.HasRoot ? driver.WorldPosition : actor.Body.transform.position;
+                    actor.Yaw = driver.WorldYawDeg;
                 }
             }
             foreach (GameObject dream in _dreams) Destroy(dream);
             _dreams.Clear();
-            if (_sim.Home != null) DrawLiving(WorldSimulation.Dt);
+            if (_sim.Home != null)
+            {
+                RestoreHouseholdBodies();
+                DrawLiving(WorldSimulation.Dt);
+                UpdateMentorContacts(snap: true);
+                if (!resetBodiesToNewborn) RestoreHouseholdGrasps();
+            }
+        }
+
+        void RestoreHouseholdGrasps()
+        {
+            for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
+            {
+                var snapshot = _sim.GetInfantStateBySeat(seat)?.PhysicalSnapshot;
+                if (snapshot == null || !snapshot.Valid || snapshot.GraspHand < 0 ||
+                    !Enum.TryParse(snapshot.GraspedObjectId, out HouseholdBody id) ||
+                    (uint)id >= (uint)HouseholdBody.Count || _householdEscaped[(int)id]) continue;
+                var driver = _livingActors[seat].Body.GetComponent<EmbodimentDriver>();
+                driver.RestoreGrasp(snapshot.GraspHand, _householdBodies[(int)id]);
+            }
+        }
+
+        void RestoreHeldCareAssignment(int parentSeat, int infantSeat, InfantState infant)
+        {
+            if (parentSeat < 0 || parentSeat >= 2 || infant == null) return;
+            _careAssignments[parentSeat] = new CareAssignment
+            {
+                InfantSeat = infantSeat,
+                Phase = CaregivingPhase.HoldingCradling,
+                TeachingMode = CareTeachingMode.ComfortOnly,
+                PhaseElapsed = 0.5f,
+                ActiveNeed = infant.PrimaryNeed,
+                DiscomfortAtStart = infant.Discomfort,
+                HeardVoice = true,
+                ReturnSpot = InfantMatHomePosition(infantSeat),
+                StageSpot = InfantMatHomePosition(infantSeat)
+            };
+            infant.BeingHeld = true;
+            infant.HeldBySeat = parentSeat;
+            infant.HeadSupported = true;
+            infant.CarePhase = CaregivingPhase.HoldingCradling;
         }
 
         void PreserveExistingSaveBeforeOverwrite()
@@ -184,7 +265,7 @@ namespace DreamMachine.UnityBridge
             if (!File.Exists(primary)) return;
             string backupDir = Path.Combine(Application.persistentDataPath, "saves");
             Directory.CreateDirectory(backupDir);
-            string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+            string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff");
             string backup = Path.Combine(backupDir, $"preserved-life-{stamp}.checkpoint");
             File.Copy(primary, backup, overwrite: false);
             _preservedPreviousSave = true;
