@@ -472,6 +472,9 @@ namespace DreamMachine.PlayModeTests
             Assert.Greater(Mathf.Max(aliceState.CaregiverTrust[0], aliceState.CaregiverTrust[1]), 0.12f, "Alice must earn caregiver trust from lived care.");
 
             // PHASE 4: Post-care comfortable independent exploration on the play mat (~1.4s)
+            // Keep Phase 4 strictly within daytime before the explicit night consolidation check below.
+            if (sim.SimSeconds > WorldSimulation.AwakeLength - 4.5f)
+                sim.SimSeconds = WorldSimulation.AwakeLength - 4.5f;
             float arthurMotionBefore = arthurDriver.CumulativeJointMotionRad;
             float aliceMotionBefore = aliceDriver.CumulativeJointMotionRad;
             for (int f = 0; f < 70; f++)
@@ -585,10 +588,12 @@ namespace DreamMachine.PlayModeTests
             }
 
             var csv = new StringBuilder();
-            csv.AppendLine("day,squire,age_days,posture,motor_stage,earned_milestones,highest_stage,curiosity,energy,hunger,care_episodes,actual_limb_motion_rad,day_limb_delta_rad,held_joint_motion_rad,max_held_bend_deg,max_roll_deg,max_chest_lift_m,total_crawl_m,sensory_obs,max_inactivity_s,min_merlin_foot_clear_m,min_marie_foot_clear_m,unsafe_step_rejections,lib3_count,lib3_appendices");
+            csv.AppendLine("day,squire,age_days,posture,motor_stage,earned_milestones,highest_stage,quadruped_support,crawling_earned,curiosity,energy,hunger,care_episodes,actual_limb_motion_rad,day_limb_delta_rad,held_joint_motion_rad,max_held_bend_deg,max_roll_deg,max_chest_lift_m,total_crawl_m,goal_progress_m,alt_limb_cycles,crawl_traction_n,weight_transfer,peak_crawl_mps,sensory_obs,max_inactivity_s,min_merlin_foot_clear_m,min_marie_foot_clear_m,unsafe_step_rejections,lib3_count,lib3_appendices");
 
             bool capturedHeldFrame = false;
             bool capturedCrawlOrProneFrame = false;
+            int crawlSeqCount = 0;
+            int nextCrawlSeqFrame = 0;
 
             for (int day = 1; day <= 7; day++)
             {
@@ -603,14 +608,14 @@ namespace DreamMachine.PlayModeTests
                 // End-of-day measurements captured while still awake right before sleep.
                 InfantPostureMode awakePostureA = arthurState.PostureMode;
                 InfantPostureMode awakePostureB = aliceState.PostureMode;
-                while (!sim.IsNight && sim.DayIndex == day - 1 && dayFrames < 260)
+                while (!sim.IsNight && sim.DayIndex == day - 1 && dayFrames < 420)
                 {
                     if ((sim.SimSeconds % WorldSimulation.DayLength) < WorldSimulation.AwakeLength - 0.6f)
                     {
                         awakePostureA = arthurState.PostureMode;
                         awakePostureB = aliceState.PostureMode;
                     }
-                    sim.RunTicks(4);
+                    sim.RunTicks(2);
                     yield return new WaitForFixedUpdate();
                     yield return null;
                     dayFrames++;
@@ -630,6 +635,14 @@ namespace DreamMachine.PlayModeTests
                     {
                         capturedCrawlOrProneFrame = true;
                         CaptureFrame($"day{day}_prone_or_crawl");
+                    }
+                    if (day >= 3 && crawlSeqCount < 3 && dayFrames >= nextCrawlSeqFrame &&
+                        ((!arthurDriver.IsHeldByCaregiver && arthurDriver.BalancedQuadrupedNow && arthurDriver.MeasuredCrawlDistanceM > 0.25f) ||
+                         (!aliceDriver.IsHeldByCaregiver && aliceDriver.BalancedQuadrupedNow && aliceDriver.MeasuredCrawlDistanceM > 0.25f)))
+                    {
+                        crawlSeqCount++;
+                        nextCrawlSeqFrame = dayFrames + 22;
+                        CaptureFrame($"day{day}_crawl_seq_{crawlSeqCount}");
                     }
                     if (dayFrames > 15)
                     {
@@ -667,8 +680,8 @@ namespace DreamMachine.PlayModeTests
                 float marieMinClear = float.IsInfinity(marie.MinInfantFootClearanceM) ? 0.50f : marie.MinInfantFootClearanceM;
                 int totalRejections = merlin.UnsafeStepRejections + marie.UnsafeStepRejections;
 
-                csv.AppendLine($"{day},Arthur,{arthur.Body.AgeDays:F2},{awakePostureA},{sim.Skeleton.Walkers[FamilySeats.Son].Stage},{arthurState.Milestones.EarnedCount},{arthurState.Milestones.HighestDemonstratedStage()},{arthurState.PersistentCuriosity:F2},{arthur.Body.Energy:F2},{arthur.Body.Hunger:F2},{arthurState.CareEpisodesReceived},{arthurDriver.ActualLimbMotionRad:F2},{deltaMotionA:F2},{arthurDriver.HeldActiveJointMotionRad:F2},{arthurDriver.MaxHeldSpinalBendDeg:F1},{arthurState.Milestones.MaxMeasuredRollDeg:F1},{arthurState.Milestones.MaxMeasuredChestLiftM:F3},{arthurState.Milestones.TotalCrawlDistanceM:F3},{arthurState.Milestones.SensoryObservations},{arthurDriver.MaxAwakeInactivitySeconds:F2},{merlinMinClear:F3},{marieMinClear:F3},{totalRejections},{arthur.State.Library.Count},{arthur.State.Library.AppendixCount}");
-                csv.AppendLine($"{day},Alice,{alice.Body.AgeDays:F2},{awakePostureB},{sim.Skeleton.Walkers[FamilySeats.Daughter].Stage},{aliceState.Milestones.EarnedCount},{aliceState.Milestones.HighestDemonstratedStage()},{aliceState.PersistentCuriosity:F2},{alice.Body.Energy:F2},{alice.Body.Hunger:F2},{aliceState.CareEpisodesReceived},{aliceDriver.ActualLimbMotionRad:F2},{deltaMotionB:F2},{aliceDriver.HeldActiveJointMotionRad:F2},{aliceDriver.MaxHeldSpinalBendDeg:F1},{aliceState.Milestones.MaxMeasuredRollDeg:F1},{aliceState.Milestones.MaxMeasuredChestLiftM:F3},{aliceState.Milestones.TotalCrawlDistanceM:F3},{aliceState.Milestones.SensoryObservations},{aliceDriver.MaxAwakeInactivitySeconds:F2},{merlinMinClear:F3},{marieMinClear:F3},{totalRejections},{alice.State.Library.Count},{alice.State.Library.AppendixCount}");
+                csv.AppendLine($"{day},Arthur,{arthur.Body.AgeDays:F2},{awakePostureA},{sim.Skeleton.Walkers[FamilySeats.Son].Stage},{arthurState.Milestones.EarnedCount},{arthurState.Milestones.HighestDemonstratedStage()},{arthurState.Milestones.QuadrupedSupport},{arthurState.Milestones.Crawling},{arthurState.PersistentCuriosity:F2},{arthur.Body.Energy:F2},{arthur.Body.Hunger:F2},{arthurState.CareEpisodesReceived},{arthurDriver.ActualLimbMotionRad:F2},{deltaMotionA:F2},{arthurDriver.HeldActiveJointMotionRad:F2},{arthurDriver.MaxHeldSpinalBendDeg:F1},{arthurState.Milestones.MaxMeasuredRollDeg:F1},{arthurState.Milestones.MaxMeasuredChestLiftM:F3},{arthurState.Milestones.TotalCrawlDistanceM:F3},{arthurState.Milestones.ForwardGoalProgressM:F3},{arthurState.Milestones.AlternatingLimbCycles},{arthurDriver.MeasuredCrawlTractionN:F2},{arthurDriver.MeasuredWeightTransferRatio:F2},{arthurState.Milestones.PeakCrawlSpeedMps:F3},{arthurState.Milestones.SensoryObservations},{arthurDriver.MaxAwakeInactivitySeconds:F2},{merlinMinClear:F3},{marieMinClear:F3},{totalRejections},{arthur.State.Library.Count},{arthur.State.Library.AppendixCount}");
+                csv.AppendLine($"{day},Alice,{alice.Body.AgeDays:F2},{awakePostureB},{sim.Skeleton.Walkers[FamilySeats.Daughter].Stage},{aliceState.Milestones.EarnedCount},{aliceState.Milestones.HighestDemonstratedStage()},{aliceState.Milestones.QuadrupedSupport},{aliceState.Milestones.Crawling},{aliceState.PersistentCuriosity:F2},{alice.Body.Energy:F2},{alice.Body.Hunger:F2},{aliceState.CareEpisodesReceived},{aliceDriver.ActualLimbMotionRad:F2},{deltaMotionB:F2},{aliceDriver.HeldActiveJointMotionRad:F2},{aliceDriver.MaxHeldSpinalBendDeg:F1},{aliceState.Milestones.MaxMeasuredRollDeg:F1},{aliceState.Milestones.MaxMeasuredChestLiftM:F3},{aliceState.Milestones.TotalCrawlDistanceM:F3},{aliceState.Milestones.ForwardGoalProgressM:F3},{aliceState.Milestones.AlternatingLimbCycles},{aliceDriver.MeasuredCrawlTractionN:F2},{aliceDriver.MeasuredWeightTransferRatio:F2},{aliceState.Milestones.PeakCrawlSpeedMps:F3},{aliceState.Milestones.SensoryObservations},{aliceDriver.MaxAwakeInactivitySeconds:F2},{merlinMinClear:F3},{marieMinClear:F3},{totalRejections},{alice.State.Library.Count},{alice.State.Library.AppendixCount}");
 
                 // Per-day non-negotiable vitality & safety assertions!
                 Assert.Greater(deltaMotionA, 1.5f, $"Arthur lost physical limb vitality on Day {day} (delta={deltaMotionA:F2} rad).");
@@ -701,8 +714,21 @@ namespace DreamMachine.PlayModeTests
             Directory.CreateDirectory(Path.GetDirectoryName(csvOutPath));
             File.WriteAllText(csvOutPath, csv.ToString());
 
-            Assert.GreaterOrEqual(arthurState.Milestones.EarnedCount, 2, $"Arthur demonstrated insufficient functional milestones over 7 days ({arthurState.Milestones.EarnedCount}).");
-            Assert.GreaterOrEqual(aliceState.Milestones.EarnedCount, 2, $"Alice demonstrated insufficient functional milestones over 7 days ({aliceState.Milestones.EarnedCount}).");
+            Assert.GreaterOrEqual(arthurState.Milestones.EarnedCount, 3, $"Arthur demonstrated insufficient functional milestones over 7 days ({arthurState.Milestones.EarnedCount}).");
+            Assert.GreaterOrEqual(aliceState.Milestones.EarnedCount, 3, $"Alice demonstrated insufficient functional milestones over 7 days ({aliceState.Milestones.EarnedCount}).");
+            Assert.IsTrue(arthurState.Milestones.QuadrupedSupport, "Arthur must demonstrate balanced quadruped support.");
+            Assert.IsTrue(aliceState.Milestones.QuadrupedSupport, "Alice must demonstrate balanced quadruped support.");
+            Assert.IsTrue(arthurState.Milestones.Crawling, $"Arthur must earn independent Crawling (dist={arthurState.Milestones.TotalCrawlDistanceM:F3}m, goal={arthurState.Milestones.ForwardGoalProgressM:F3}m, alt={arthurState.Milestones.AlternatingLimbCycles}).");
+            Assert.IsTrue(aliceState.Milestones.Crawling, $"Alice must earn independent Crawling (dist={aliceState.Milestones.TotalCrawlDistanceM:F3}m, goal={aliceState.Milestones.ForwardGoalProgressM:F3}m, alt={aliceState.Milestones.AlternatingLimbCycles}).");
+            Assert.GreaterOrEqual(arthurState.Milestones.TotalCrawlDistanceM, 0.30f, "Arthur must physically crawl >= 0.30 m across Days 1-7.");
+            Assert.GreaterOrEqual(aliceState.Milestones.TotalCrawlDistanceM, 0.30f, "Alice must physically crawl >= 0.30 m across Days 1-7.");
+            Assert.GreaterOrEqual(arthurState.Milestones.ForwardGoalProgressM, 0.20f, "Arthur must demonstrate goal-directed forward crawl progress >= 0.20 m.");
+            Assert.GreaterOrEqual(aliceState.Milestones.ForwardGoalProgressM, 0.20f, "Alice must demonstrate goal-directed forward crawl progress >= 0.20 m.");
+            Assert.GreaterOrEqual(arthurState.Milestones.AlternatingLimbCycles, 3, "Arthur must alternate diagonal crawling limb support >= 3 cycles.");
+            Assert.GreaterOrEqual(aliceState.Milestones.AlternatingLimbCycles, 3, "Alice must alternate diagonal crawling limb support >= 3 cycles.");
+            Assert.Less(arthurDriver.UnsupportedTranslationM, 0.05f, "Arthur crawling must be contact-grounded without unsupported translation.");
+            Assert.Less(aliceDriver.UnsupportedTranslationM, 0.05f, "Alice crawling must be contact-grounded without unsupported translation.");
+            Assert.Less(merlin.UnsafeStepRejections + marie.UnsafeStepRejections, 80, "Proactive mentor pathfinding must avoid repeated unsafe step rejections.");
             Assert.GreaterOrEqual(arthurState.Milestones.SensoryObservations, 6, "Arthur needs ongoing sensory observations across days.");
             Assert.GreaterOrEqual(aliceState.Milestones.SensoryObservations, 6, "Alice needs ongoing sensory observations across days.");
             Assert.GreaterOrEqual(arthurState.CareEpisodesReceived + aliceState.CareEpisodesReceived, 2, "Parents must naturally engage with awake infants across 7 days.");
@@ -718,13 +744,22 @@ namespace DreamMachine.PlayModeTests
             }
             Assert.AreEqual(0, app.CountActiveIntentionSpheres(), "Intention markers must stay hidden.");
 
-            // Verify end-of-week checkpoint save + Unity physical placement preservation round-trip.
+            // Verify end-of-week sleep consolidation + checkpoint save + Unity physical placement preservation round-trip.
+            sim.ConsolidateNightLearning();
+            sim.OnMorningWake();
+            Assert.IsTrue(arthurState.Milestones.Crawling, "Crawling milestone must persist across sleep/wake.");
+            Assert.IsTrue(aliceState.Milestones.Crawling, "Crawling milestone must persist across sleep/wake.");
             Vector3 finalPosA = arthurDriver.WorldPosition;
             InfantPostureMode finalPostureA = arthurState.PostureMode;
             byte[] finalSnap = sim.CaptureCheckpoint();
             WorldSimulation finalRestored = WorldSimulation.RestoreCheckpoint(finalSnap);
-            Assert.AreEqual(arthurState.Milestones.EarnedCount, finalRestored.GetInfantState("son").Milestones.EarnedCount);
-            Assert.AreEqual(finalPostureA, finalRestored.GetInfantState("son").PostureMode);
+            InfantState restoredSon = finalRestored.GetInfantState("son");
+            Assert.AreEqual(arthurState.Milestones.EarnedCount, restoredSon.Milestones.EarnedCount);
+            Assert.AreEqual(arthurState.Milestones.Crawling, restoredSon.Milestones.Crawling);
+            Assert.AreEqual(arthurState.Milestones.TotalCrawlDistanceM, restoredSon.Milestones.TotalCrawlDistanceM, 1e-3f);
+            Assert.AreEqual(arthurState.Milestones.ForwardGoalProgressM, restoredSon.Milestones.ForwardGoalProgressM, 1e-3f);
+            Assert.AreEqual(arthurState.Milestones.AlternatingLimbCycles, restoredSon.Milestones.AlternatingLimbCycles);
+            Assert.AreEqual(finalPostureA, restoredSon.PostureMode);
             arthurDriver.PreservePhysicalPlacement(finalPosA, arthurDriver.WorldYawDeg, BodyGrowth.HeightFraction(arthur.Body.AgeDays),
                 finalPostureA <= InfantPostureMode.ProneTummyTime, finalPostureA);
             yield return new WaitForFixedUpdate();
@@ -733,7 +768,7 @@ namespace DreamMachine.PlayModeTests
 
             float merlinFinalClear = float.IsInfinity(merlin.MinInfantFootClearanceM) ? 0.50f : merlin.MinInfantFootClearanceM;
             float marieFinalClear = float.IsInfinity(marie.MinInfantFootClearanceM) ? 0.50f : marie.MinInfantFootClearanceM;
-            Debug.Log($"[7DayPlayMode] PASSED! Arthur(milestones={arthurState.Milestones.EarnedCount}, stage={sim.Skeleton.Walkers[FamilySeats.Son].Stage}, posture={arthurState.PostureMode}, motion={arthurDriver.ActualLimbMotionRad:F1}rad, roll={arthurState.Milestones.MaxMeasuredRollDeg:F1}deg, crawl={arthurState.Milestones.TotalCrawlDistanceM:F2}m, sens={arthurState.Milestones.SensoryObservations}), Alice(milestones={aliceState.Milestones.EarnedCount}, stage={sim.Skeleton.Walkers[FamilySeats.Daughter].Stage}, posture={aliceState.PostureMode}, motion={aliceDriver.ActualLimbMotionRad:F1}rad, roll={aliceState.Milestones.MaxMeasuredRollDeg:F1}deg, crawl={aliceState.Milestones.TotalCrawlDistanceM:F2}m, sens={aliceState.Milestones.SensoryObservations}), clear=(M:{merlinFinalClear:F3}m, Ma:{marieFinalClear:F3}m), safeRejects=({merlin.UnsafeStepRejections},{marie.UnsafeStepRejections}), frames={seqFrame}.");
+            Debug.Log($"[7DayPlayMode] PASSED! Arthur(milestones={arthurState.Milestones.EarnedCount}, stage={sim.Skeleton.Walkers[FamilySeats.Son].Stage}, quad={arthurState.Milestones.QuadrupedSupport}, crawlEarned={arthurState.Milestones.Crawling}, crawlDist={arthurState.Milestones.TotalCrawlDistanceM:F2}m, goal={arthurState.Milestones.ForwardGoalProgressM:F2}m, alt={arthurState.Milestones.AlternatingLimbCycles}, motion={arthurDriver.ActualLimbMotionRad:F1}rad, roll={arthurState.Milestones.MaxMeasuredRollDeg:F1}deg, sens={arthurState.Milestones.SensoryObservations}), Alice(milestones={aliceState.Milestones.EarnedCount}, stage={sim.Skeleton.Walkers[FamilySeats.Daughter].Stage}, quad={aliceState.Milestones.QuadrupedSupport}, crawlEarned={aliceState.Milestones.Crawling}, crawlDist={aliceState.Milestones.TotalCrawlDistanceM:F2}m, goal={aliceState.Milestones.ForwardGoalProgressM:F2}m, alt={aliceState.Milestones.AlternatingLimbCycles}, motion={aliceDriver.ActualLimbMotionRad:F1}rad, roll={aliceState.Milestones.MaxMeasuredRollDeg:F1}deg, sens={aliceState.Milestones.SensoryObservations}), clear=(M:{merlinFinalClear:F3}m, Ma:{marieFinalClear:F3}m), safeRejects=({merlin.UnsafeStepRejections},{marie.UnsafeStepRejections}), frames={seqFrame}.");
         }
 
         static void CaptureCameraPng(Camera cam, string path, int width, int height)

@@ -270,11 +270,11 @@ namespace DreamMachine.UnityBridge
                     stimYawRad, caregiverSpeaking, caregiverKneelingNearby, _sim.TickCount, child.Spec.BirthSeed);
 
                 // Gentle natural daytime need emergence during normal real-time play (never harsh, welfare-capped).
-                if (!night && !infant.BeingHeld && !infant.NeedsCaregiverAttention && infant.TimeSinceCareSeconds > 14f)
+                if (!night && !infant.BeingHeld && !infant.NeedsCaregiverAttention && infant.TimeSinceCareSeconds > 20f)
                 {
-                    if (child.Body.Hunger > 0.36f)
+                    if (child.Body.Hunger > 0.64f)
                         infant.ExpressNaturalNeed(InfantNeedKind.Hungry, child.Body, child.State.Emotions, 0.56f);
-                    else if (infant.Loneliness > 0.34f)
+                    else if (infant.Loneliness > 0.44f)
                         infant.ExpressNaturalNeed(InfantNeedKind.Lonely, child.Body, child.State.Emotions, 0.54f);
                 }
             }
@@ -471,8 +471,63 @@ namespace DreamMachine.UnityBridge
             float stimPitchRad = Mathf.Clamp(Mathf.Atan2(toBest.y + 0.08f, Mathf.Max(0.25f, new Vector2(toBest.x, toBest.z).magnitude)), -0.35f, 0.45f);
             infant.SetSensoryAttention(stimYawRad, stimPitchRad, bestLabel, bestScore > 0.25f);
 
-            // Only guide floor locomotion goals toward mat-safe toys/targets/caregivers within Nursery floor bounds.
-            if (!infant.BeingHeld && (bestKind == "toy" || bestKind == "sibling" || bestKind == "voice" || bestKind == "social" || infant.PostureMode >= InfantPostureMode.QuadrupedCrawl))
+            // Keep a steady, attractive goal >= 0.55m away during crawling bouts so goal switches don't cancel forward progress.
+            bool crawlingIntent = !infant.BeingHeld &&
+                (infant.PostureMode == InfantPostureMode.QuadrupedCrawl || infant.CurrentBehavior == InfantMotorBehavior.CrawlExplore);
+            if (crawlingIntent)
+            {
+                float curGoalDist = _hasSensoryGoal[slot]
+                    ? Vector2.Distance(new Vector2(babyPos.x, babyPos.z), new Vector2(_sensoryGoalWorld[slot].x, _sensoryGoalWorld[slot].z))
+                    : 0f;
+                if (!_hasSensoryGoal[slot] || curGoalDist < 0.24f || curGoalDist > 2.4f)
+                {
+                    Vector3 crawlTarget = Vector3.zero;
+                    float bestCrawlScore = -999f;
+
+                    // Candidate 1: closest reachable play-mat toy/object >= 0.50m away.
+                    for (int idx = 0; idx < _livingItems.Length; idx++)
+                    {
+                        Transform itemT = _livingItems[idx];
+                        if (itemT == null || !itemT.gameObject.activeInHierarchy) continue;
+                        string name = HouseholdLife.ItemName(idx);
+                        bool isToy = idx == 0 || idx == HouseholdLife.BallItem || idx == 2 || idx == 3 ||
+                                     idx == HouseholdLife.SortingBoard || name.Contains("Ball") ||
+                                     name.Contains("Block") || name.Contains("Picture") || name.Contains("Board");
+                        if (!isToy) continue;
+
+                        Vector3 tp = new Vector3(
+                            Mathf.Clamp(itemT.position.x, -1.50f, 1.50f),
+                            0f,
+                            Mathf.Clamp(itemT.position.z, 0.78f, 2.15f));
+                        float d = Vector2.Distance(new Vector2(babyPos.x, babyPos.z), new Vector2(tp.x, tp.z));
+                        if (d < 0.50f || d > 2.2f) continue;
+                        float score = 2.0f - d;
+                        if (score > bestCrawlScore) { bestCrawlScore = score; crawlTarget = tp; }
+                    }
+
+                    // Candidate 2: caregiver speaking or kneeling nearby at safe distance >= 0.65m.
+                    float cgDist = Vector2.Distance(new Vector2(babyPos.x, babyPos.z), new Vector2(caregiverStimPos.x, caregiverStimPos.z));
+                    if (bestCrawlScore < 0f && cgDist >= 0.65f && cgDist <= 2.1f)
+                    {
+                        crawlTarget = new Vector3(
+                            Mathf.Clamp(caregiverStimPos.x, -1.50f, 1.50f),
+                            0f,
+                            Mathf.Clamp(caregiverStimPos.z, 0.78f, 2.15f));
+                        float d = Vector2.Distance(new Vector2(babyPos.x, babyPos.z), new Vector2(crawlTarget.x, crawlTarget.z));
+                        if (d >= 0.52f) bestCrawlScore = 1.5f;
+                    }
+
+                    // Fallback: opposite playful zone across the mat (>= 0.85m clear path).
+                    if (bestCrawlScore < 0f)
+                    {
+                        crawlTarget = new Vector3(babyPos.x >= 0f ? -0.82f : 0.82f, 0f, babyPos.z >= 1.45f ? 1.05f : 1.82f);
+                    }
+
+                    _sensoryGoalWorld[slot] = crawlTarget;
+                    _hasSensoryGoal[slot] = true;
+                }
+            }
+            else if (!infant.BeingHeld && (bestKind == "toy" || bestKind == "sibling" || bestKind == "voice" || bestKind == "social" || infant.PostureMode >= InfantPostureMode.QuadrupedCrawl))
             {
                 _sensoryGoalWorld[slot] = new Vector3(
                     Mathf.Clamp(bestTarget.x, -1.35f, 1.35f),
@@ -559,7 +614,7 @@ namespace DreamMachine.UnityBridge
             if (right.sqrMagnitude < 1e-4f) right = Vector3.right;
             right.Normalize();
 
-            float safeDist = Mathf.Max(babyRadius + 0.14f, 0.58f);
+            float safeDist = Mathf.Max(babyRadius + 0.22f, 0.68f);
             float siblingRadius = 0.50f;
             Vector2 siblingCenter = new Vector2(99f, 99f);
             int siblingSeat = targetInfantSeat == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son;
@@ -601,7 +656,7 @@ namespace DreamMachine.UnityBridge
                 c.z = Mathf.Clamp(c.z, 0.45f, 2.35f);
                 float dSelf = Vector2.Distance(new Vector2(c.x, c.z), babyCenter);
                 float dSib = Vector2.Distance(new Vector2(c.x, c.z), siblingCenter);
-                if (dSelf < babyRadius + 0.08f) continue;
+                if (dSelf < babyRadius + 0.16f) continue;
                 if (dSib < siblingRadius + 0.12f) continue;
                 // Prefer camera-visible south/side positioning and closeness to desired staging radius.
                 float score = 10f - i * 0.5f + Mathf.Min(dSib, 1.2f) - Mathf.Max(0f, c.z - babyCenter.y) * 0.35f;
@@ -853,7 +908,7 @@ namespace DreamMachine.UnityBridge
                         Vector3 lowerPos = Vector3.Lerp(mentor.InfantCradleWorldPos, landSpot + Vector3.up * 0.07f, lowerT);
                         Vector3 lowerChest = Vector3.Lerp(mentor.InfantChestSupportWorldPos, landSpot + Vector3.up * 0.07f, lowerT);
                         Vector3 lowerHead = Vector3.Lerp(mentor.InfantHeadSupportWorldPos, landSpot + new Vector3(0f, 0.075f, -0.18f), lowerT);
-                        Quaternion lowerRot = Quaternion.Slerp(mentor.InfantCradleWorldRot, Quaternion.Euler(-88f, driver != null ? driver.WorldYawDeg : 0f, 0f), lowerT);
+                        Quaternion lowerRot = Quaternion.Slerp(mentor.InfantCradleWorldRot, Quaternion.Euler(88f, driver != null ? driver.WorldYawDeg : 0f, 0f) * Quaternion.Euler(0f, 180f, 0f), lowerT);
 
                         bool physFloorContact = driver == null || (driver.HasGroundContact && driver.TotalGroundReactionForceN > 3.5f);
                         if (job.PhaseElapsed >= 0.45f && (physFloorContact || job.PhaseElapsed >= 1.25f))
@@ -901,7 +956,7 @@ namespace DreamMachine.UnityBridge
                             infant.CarePhase = CaregivingPhase.Idle;
                             job.Phase = CaregivingPhase.Idle;
                             job.InfantSeat = -1;
-                            _caregiverCooldown[parentSeat] = 1.6f;
+                            _caregiverCooldown[parentSeat] = 2.5f;
                             mentor.ClearCaregivingPose();
                         }
                     }

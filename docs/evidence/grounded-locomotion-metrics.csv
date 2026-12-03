@@ -1,5 +1,5 @@
 name,role,stage,y_m,left_foot_m,right_foot_m,max_slip_m,grf_n,unsupported_m,steps,stride_m,falls,recoveries,peak_w,tilt_deg,overlaps,vrm_active
-Marie,mentor,Walk,0.000,0.0000,0.0000,0.0000,637.7,0.0000,43,0.129,0,0,0.00,8.1,0,True
-Merlin,mentor,Walk,0.000,0.0000,0.0000,0.0000,637.7,0.0000,48,0.116,0,0,0.30,18.0,0,True
-Arthur,learner,Roll,0.073,0.0055,0.0877,0.1138,0.5,0.0000,1,0.202,0,0,2.48,84.9,0,False
-Alice,learner,Roll,0.022,0.0054,0.0069,0.2339,34.8,0.0000,3,0.581,0,0,2.53,47.7,0,False
+Marie,mentor,Walk,0.000,0.0000,0.0000,0.0000,637.7,0.0000,62,0.125,0,0,0.41,18.0,0,True
+Merlin,mentor,Walk,0.000,0.0000,0.0080,0.0000,637.7,0.0000,56,0.117,0,0,0.41,0.0,0,True
+Arthur,learner,Roll,0.021,0.0048,0.0042,0.0451,25.5,0.0000,0,0.000,0,0,1.77,14.1,0,False
+Alice,learner,Roll,0.022,0.0045,0.0043,0.0484,25.5,0.0000,0,0.000,0,0,1.39,2.4,0,False

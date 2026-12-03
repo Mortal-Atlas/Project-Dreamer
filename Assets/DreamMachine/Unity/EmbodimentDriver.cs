@@ -134,6 +134,19 @@ namespace DreamMachine.UnityBridge
         float _prevHeadYawDeg;
         bool _hasPrevHeadYaw;
         float _pendingCrawlDistM;
+        float _pendingGoalProgressM;
+        float _pendingCrawlSec;
+        int _pendingAltCycles;
+        bool _windowHadBalancedQuad;
+        bool _windowHadTraction;
+        int _lastCrawlPair;
+        float _pairDwellSec;
+        float _prevLimbTractionN;
+        float _rollSideSign = 1f;
+        float _diagDesiredRollDeg;
+        float _diagLastRDeg;
+        float _diagLastTorqueMag;
+        string _diagLimbContacts = "";
 
         public int LastOverlaps { get; private set; }
         public int SelectiveCollisionIgnoredPairs { get; private set; }
@@ -154,6 +167,12 @@ namespace DreamMachine.UnityBridge
         public float MeasuredChestLiftM { get; private set; }
         public float MeasuredCrawlDistanceM { get; private set; }
         public float LastCrawlStepDeltaM { get; private set; }
+        public float MeasuredForwardGoalProgressM { get; private set; }
+        public float MeasuredCrawlTractionN { get; private set; }
+        public float MeasuredWeightTransferRatio { get; private set; }
+        public float PeakCrawlSpeedMps { get; private set; }
+        public int AlternatingLimbCycleCount { get; private set; }
+        public bool BalancedQuadrupedNow { get; private set; }
         public float MeasuredHeadMotionDeg { get; private set; }
         public bool HasQuadrupedHandKneeContact { get; private set; }
         public float ContinuousAwakeInactivitySeconds { get; private set; }
@@ -220,6 +239,23 @@ namespace DreamMachine.UnityBridge
             float d = _pendingCrawlDistM;
             _pendingCrawlDistM = 0f;
             return d;
+        }
+
+        public void ConsumeCrawlWindow(out float distM, out float goalProgressM, out int altCycles,
+            out float crawlSec, out bool hadBalancedQuad, out bool hadTraction)
+        {
+            distM = _pendingCrawlDistM;
+            goalProgressM = _pendingGoalProgressM;
+            altCycles = _pendingAltCycles;
+            crawlSec = _pendingCrawlSec;
+            hadBalancedQuad = _windowHadBalancedQuad;
+            hadTraction = _windowHadTraction;
+            _pendingCrawlDistM = 0f;
+            _pendingGoalProgressM = 0f;
+            _pendingCrawlSec = 0f;
+            _pendingAltCycles = 0;
+            _windowHadBalancedQuad = false;
+            _windowHadTraction = false;
         }
 
         public void WakeUpAllBodies()
@@ -379,6 +415,20 @@ namespace DreamMachine.UnityBridge
             MeasuredCrawlDistanceM = 0f;
             LastCrawlStepDeltaM = 0f;
             _pendingCrawlDistM = 0f;
+            _pendingGoalProgressM = 0f;
+            _pendingCrawlSec = 0f;
+            _pendingAltCycles = 0;
+            _windowHadBalancedQuad = false;
+            _windowHadTraction = false;
+            _lastCrawlPair = 0;
+            _pairDwellSec = 0f;
+            _prevLimbTractionN = 0f;
+            MeasuredForwardGoalProgressM = 0f;
+            MeasuredCrawlTractionN = 0f;
+            MeasuredWeightTransferRatio = 0f;
+            PeakCrawlSpeedMps = 0f;
+            AlternatingLimbCycleCount = 0;
+            BalancedQuadrupedNow = false;
             MeasuredHeadMotionDeg = 0f;
             HasQuadrupedHandKneeContact = false;
             ContinuousAwakeInactivitySeconds = 0f;
@@ -483,13 +533,15 @@ namespace DreamMachine.UnityBridge
             // 1. Measure real PhysX ground contact, quadruped hand/knee support, ground reaction forces, and CoM.
             float grfSum = 0f;
             bool anyContact = false;
-            bool anyHandContact = false;
-            bool anyKneeContact = false;
-            bool anyHandOrKneeContact = false;
             bool leftFootContact = false;
             bool rightFootContact = false;
             Vector3 comSum = Vector3.zero;
             float massSum = 0f;
+
+            bool leftArmContact = false, rightArmContact = false, leftLegContact = false, rightLegContact = false;
+            float leftArmGrf = 0f, rightArmGrf = 0f, leftLegGrf = 0f, rightLegGrf = 0f;
+            Vector3 leftArmContactPt = Vector3.zero, rightArmContactPt = Vector3.zero, leftLegContactPt = Vector3.zero, rightLegContactPt = Vector3.zero;
+            Rigidbody leftArmBody = null, rightArmBody = null, leftLegBody = null, rightLegBody = null;
 
             for (int i = 0; i < _bones.Length; i++)
             {
@@ -502,17 +554,115 @@ namespace DreamMachine.UnityBridge
                 if (_bones[i].Sensor != null && _bones[i].Sensor.InContact)
                 {
                     anyContact = true;
-                    grfSum += _bones[i].Sensor.NormalForceN;
-                    if (i == 5 || i == 8) { anyHandContact = true; anyHandOrKneeContact = true; }
-                    if (i == 10 || i == 13 || i == 9 || i == 12) { anyKneeContact = true; anyHandOrKneeContact = true; }
+                    float fn = _bones[i].Sensor.NormalForceN;
+                    grfSum += fn;
                     if (i == 11) leftFootContact = true;
                     if (i == 14) rightFootContact = true;
+
+                    if (i == 3 || i == 4 || i == 5)
+                    {
+                        leftArmContact = true;
+                        leftArmGrf += fn;
+                        if (i == 5 || (i == 4 && (leftArmBody == null || leftArmBody == _bones[3].Body)) || leftArmBody == null) { leftArmBody = _bones[i].Body; leftArmContactPt = _bones[i].Sensor.LastContactPoint; }
+                    }
+                    else if (i == 6 || i == 7 || i == 8)
+                    {
+                        rightArmContact = true;
+                        rightArmGrf += fn;
+                        if (i == 8 || (i == 7 && (rightArmBody == null || rightArmBody == _bones[6].Body)) || rightArmBody == null) { rightArmBody = _bones[i].Body; rightArmContactPt = _bones[i].Sensor.LastContactPoint; }
+                    }
+                    else if (i == 9 || i == 10 || i == 11)
+                    {
+                        leftLegContact = true;
+                        leftLegGrf += fn;
+                        if (i == 10 || leftLegBody == null) { leftLegBody = _bones[i].Body; leftLegContactPt = _bones[i].Sensor.LastContactPoint; }
+                    }
+                    else if (i == 12 || i == 13 || i == 14)
+                    {
+                        rightLegContact = true;
+                        rightLegGrf += fn;
+                        if (i == 13 || rightLegBody == null) { rightLegBody = _bones[i].Body; rightLegContactPt = _bones[i].Sensor.LastContactPoint; }
+                    }
                 }
             }
             TotalGroundReactionForceN = grfSum;
             HasGroundContact = anyContact;
-            HasQuadrupedHandKneeContact = anyHandContact && (anyKneeContact || leftFootContact || rightFootContact);
+            HasQuadrupedHandKneeContact = (leftArmContact || rightArmContact) && (leftLegContact || rightLegContact);
             CenterOfMassWorld = massSum > 0.01f ? comSum / massSum : _root.position;
+
+            // Compute desired posture yaw and balance error BEFORE sampling crawl movement/cycles.
+            float yawDeg = _goalYawDeg;
+            if (_hasGoal && !_heldByCaregiver)
+            {
+                Vector3 toGoalYaw = _goal - _root.position;
+                toGoalYaw.y = 0f;
+                if (toGoalYaw.sqrMagnitude > 0.04f) yawDeg = Mathf.Atan2(toGoalYaw.x, toGoalYaw.z) * Mathf.Rad2Deg;
+            }
+            float targetRoll = (_hasInfantCmd && !_sleeping) ? _infantCmd.TargetRollAngleDeg : 0f;
+            float curRollDeg = Vector3.Angle(_root.transform.forward, Vector3.up);
+            Vector3 sp = new Vector3(_root.transform.up.x, 0f, _root.transform.up.z);
+            float curSpineYaw = sp.sqrMagnitude > 0.01f ? Mathf.Atan2(sp.x, sp.z) * Mathf.Rad2Deg : yawDeg;
+            Quaternion desiredRot;
+            if (_heldByCaregiver)
+            {
+                desiredRot = _cradleWorldRot;
+            }
+            else if (!_sleeping && (posture == InfantPostureMode.ProneTummyTime || posture == InfantPostureMode.QuadrupedCrawl) && curRollDeg < 135f)
+            {
+                // Staged longitudinal roll around current spine heading avoids the 180-deg quaternion flip singularity.
+                float stageRoll = Mathf.Min(178f, curRollDeg + 68f);
+                desiredRot = Quaternion.Euler(86f, curSpineYaw, 0f) * Quaternion.Euler(0f, 180f + _rollSideSign * stageRoll, 0f);
+            }
+            else if (!_sleeping && (posture == InfantPostureMode.ProneTummyTime || posture == InfantPostureMode.QuadrupedCrawl))
+            {
+                // Once belly-down on hands/knees, steer heading smoothly toward goal without abrupt 180-deg yaw jumps.
+                float steeredYaw = Mathf.MoveTowardsAngle(curSpineYaw, yawDeg, 40f);
+                desiredRot = DesiredPostureRootRotation(lyingOrProneFloor, steeredYaw, posture, targetRoll);
+            }
+            else if (!_sleeping && (posture == InfantPostureMode.SideLeft || posture == InfantPostureMode.SideRight))
+            {
+                desiredRot = DesiredPostureRootRotation(lyingOrProneFloor, curSpineYaw, posture, targetRoll);
+            }
+            else
+            {
+                desiredRot = DesiredPostureRootRotation(lyingOrProneFloor, yawDeg, posture, targetRoll);
+            }
+            float postureTiltDeg = (posture == InfantPostureMode.QuadrupedCrawl || posture == InfantPostureMode.ProneTummyTime)
+                ? Vector3.Angle(_root.transform.forward, Vector3.down)
+                : Vector3.Angle(_root.transform.up, desiredRot * Vector3.up);
+            CurrentTiltErrorDeg = postureTiltDeg;
+            BalancedQuadrupedNow = crawling && !_heldByCaregiver && HasQuadrupedHandKneeContact && postureTiltDeg < 52f;
+            _diagDesiredRollDeg = Vector3.Angle(desiredRot * Vector3.forward, Vector3.up);
+            _diagLimbContacts = $"Larm={leftArmContact}({leftArmGrf:F1}) Rarm={rightArmContact}({rightArmGrf:F1}) Lleg={leftLegContact}({leftLegGrf:F1}) Rleg={rightLegContact}({rightLegGrf:F1})";
+
+            float leftSideGrf = leftArmGrf + leftLegGrf;
+            float rightSideGrf = rightArmGrf + rightLegGrf;
+            MeasuredWeightTransferRatio = (leftSideGrf + rightSideGrf > 0.1f)
+                ? Mathf.Abs(leftSideGrf - rightSideGrf) / (leftSideGrf + rightSideGrf)
+                : 0f;
+
+            float diagAGrf = leftArmGrf + rightLegGrf;
+            float diagBGrf = rightArmGrf + leftLegGrf;
+            _pairDwellSec += Time.fixedDeltaTime;
+            int dominantPair = 0;
+            if (BalancedQuadrupedNow)
+            {
+                bool aCmd = !_hasInfantCmd || (_infantCmd.LeftArmStance && _infantCmd.RightLegStance);
+                bool bCmd = !_hasInfantCmd || (_infantCmd.RightArmStance && _infantCmd.LeftLegStance);
+                if (diagAGrf > 0.12f && aCmd && (!bCmd || diagAGrf >= diagBGrf)) dominantPair = 1;
+                else if (diagBGrf > 0.12f && bCmd) dominantPair = -1;
+                if (dominantPair != 0 && dominantPair != _lastCrawlPair && _pairDwellSec >= 0.12f)
+                {
+                    if (_lastCrawlPair != 0)
+                    {
+                        AlternatingLimbCycleCount++;
+                        _pendingAltCycles++;
+                    }
+                    _lastCrawlPair = dominantPair;
+                    _pairDwellSec = 0f;
+                }
+                _windowHadBalancedQuad = true;
+            }
 
             // Measure roll angle (0=supine back-down, 90=side, 180=prone belly-down) and chest lift in tummy-time!
             MeasuredRollAngleDeg = Vector3.Angle(_root.transform.forward, Vector3.up);
@@ -531,19 +681,34 @@ namespace DreamMachine.UnityBridge
             {
                 Vector3 horizMove = _root.position - _prevRootPos;
                 horizMove.y = 0f;
-                if (crawling && !_heldByCaregiver && (anyHandOrKneeContact || anyContact))
+                if (crawling && !_heldByCaregiver && (BalancedQuadrupedNow || HasQuadrupedHandKneeContact) && (MeasuredCrawlTractionN > 0.05f || _prevLimbTractionN > 0.05f))
                 {
                     float stepM = horizMove.magnitude;
-                    if (stepM > 0.0005f && stepM < 0.25f)
+                    if (stepM >= 0.00015f && stepM < 0.10f)
                     {
+                        Vector3 toGoalPrev = _goal - _prevRootPos;
+                        toGoalPrev.y = 0f;
+                        float goalProj = toGoalPrev.sqrMagnitude > 0.0025f
+                            ? Vector3.Dot(horizMove, toGoalPrev.normalized)
+                            : 0f;
                         LastCrawlStepDeltaM = stepM;
                         _pendingCrawlDistM += stepM;
+                        if (goalProj > 0f)
+                        {
+                            _pendingGoalProgressM += goalProj;
+                            MeasuredForwardGoalProgressM += goalProj;
+                        }
+                        _pendingCrawlSec += Time.fixedDeltaTime;
                         MeasuredCrawlDistanceM += stepM;
+                        float speedMps = stepM / Mathf.Max(0.005f, Time.fixedDeltaTime);
+                        if (speedMps > PeakCrawlSpeedMps) PeakCrawlSpeedMps = speedMps;
                     }
                 }
                 if (!anyContact && !_heldByCaregiver && horizMove.magnitude > 0.001f)
                     UnsupportedTranslationM += horizMove.magnitude;
             }
+            _prevLimbTractionN = MeasuredCrawlTractionN;
+            MeasuredCrawlTractionN = 0f;
             if (_heldByCaregiver && _root.position.y > MaxHeldHeightM)
                 MaxHeldHeightM = _root.position.y;
             _prevRootPos = _root.position;
@@ -577,11 +742,32 @@ namespace DreamMachine.UnityBridge
                 float inertia = body != null ? Mathf.Clamp(body.inertiaTensor.magnitude, 0.002f, 2.0f) : 0.01f;
                 JointDrive slerp = joint.slerpDrive;
                 bool activeFloor = lyingOrProneFloor || crawling || sitting;
-                float minSpring = activeFloor ? ((i == 3 || i == 6 || i == 9 || i == 12) ? 0.36f : 0.22f) : 0.14f;
+                bool activeRollOrProne = lyingOrProneFloor && posture >= InfantPostureMode.SideLeft;
+                float minSpring;
+                float minMaxForce;
+                if (crawling)
+                {
+                    if (i == 1) { minSpring = 2.6f; minMaxForce = 7.0f; }
+                    else if (i == 3 || i == 6 || i == 9 || i == 12) { minSpring = 3.2f; minMaxForce = 8.5f; }
+                    else if (i == 4 || i == 7 || i == 10 || i == 13) { minSpring = 2.0f; minMaxForce = 5.5f; }
+                    else { minSpring = 0.45f; minMaxForce = 2.2f; }
+                }
+                else if (activeRollOrProne)
+                {
+                    if (i == 1) { minSpring = 1.8f; minMaxForce = 5.0f; }
+                    else if (i == 3 || i == 6 || i == 9 || i == 12) { minSpring = 1.1f; minMaxForce = 3.6f; }
+                    else if (i == 4 || i == 7 || i == 10 || i == 13) { minSpring = 0.75f; minMaxForce = 2.4f; }
+                    else { minSpring = 0.25f; minMaxForce = 0.80f; }
+                }
+                else
+                {
+                    minSpring = activeFloor ? ((i == 3 || i == 6 || i == 9 || i == 12) ? 0.36f : 0.22f) : 0.14f;
+                    minMaxForce = 0.60f;
+                }
                 float spring = Mathf.Max(inertia * omega * omega, minSpring);
                 slerp.positionSpring = spring;
                 slerp.positionDamper = 2.15f * Mathf.Sqrt(spring * inertia);
-                slerp.maximumForce = Mathf.Max(spring * 4.8f, 0.60f);
+                slerp.maximumForce = Mathf.Max(spring * (crawling ? 6.5f : 4.8f), minMaxForce);
                 joint.slerpDrive = slerp;
 
                 if (body != null)
@@ -660,18 +846,7 @@ namespace DreamMachine.UnityBridge
             CurrentPeakAngularSpeed = peakAngVel;
             PeakAngularBone = peakBone;
 
-            // 3. Strictly contact-gated posture, 3-point caregiver physical support, rolling, crawling, or locomotion.
-            float yawDeg = _goalYawDeg;
-            if (_hasGoal && !_heldByCaregiver)
-            {
-                Vector3 toGoal = _goal - _root.position;
-                toGoal.y = 0f;
-                if (toGoal.sqrMagnitude > 0.04f) yawDeg = Mathf.Atan2(toGoal.x, toGoal.z) * Mathf.Rad2Deg;
-            }
-            float targetRoll = (_hasInfantCmd && !_sleeping) ? _infantCmd.TargetRollAngleDeg : 0f;
-            Quaternion desiredRot = _heldByCaregiver ? _cradleWorldRot : DesiredPostureRootRotation(lyingOrProneFloor, yawDeg, posture, targetRoll);
-            Vector3 desiredUp = desiredRot * Vector3.up;
-            CurrentTiltErrorDeg = Vector3.Angle(_root.transform.up, desiredUp);
+            // 3. Strictly contact-gated posture, 3-point caregiver physical support, rolling, or limb-driven crawling.
 
             if (_heldByCaregiver && _careSupportWeight > 0.01f)
             {
@@ -725,44 +900,61 @@ namespace DreamMachine.UnityBridge
                     Vector3 curVel = new Vector3(_root.linearVelocity.x, 0f, _root.linearVelocity.z);
                     _root.AddForce(-curVel * (4.0f * _root.mass), ForceMode.Force);
 
-                    Quaternion goalRot = desiredRot;
-                    Quaternion rDelta = goalRot * Quaternion.Inverse(_root.rotation);
-                    if (rDelta.w < 0f) rDelta = new Quaternion(-rDelta.x, -rDelta.y, -rDelta.z, -rDelta.w);
-                    rDelta.ToAngleAxis(out float rDeg, out Vector3 rAxis);
-                    float bodyI = Mathf.Max(0.03f, _totalMass * 0.06f * _scale * _scale);
-                    if (rAxis.sqrMagnitude > 0.0001f && float.IsFinite(rDeg))
+                    if (posture == InfantPostureMode.Supine)
                     {
-                        float rollTorqueGain = (posture == InfantPostureMode.Supine) ? 18f : 26f;
-                        Vector3 rollTorque = rAxis.normalized * (rDeg * Mathf.Deg2Rad * rollTorqueGain * bodyI)
-                            - _root.angularVelocity * (7.5f * bodyI);
-                        _root.AddTorque(Vector3.ClampMagnitude(rollTorque, 32f * bodyI), ForceMode.Force);
+                        ApplyCoreAlignmentTorque(_root, desiredRot, 18f, 7.5f, 44f, 0.08f);
+                    }
+                    else
+                    {
+                        ApplyCoreAlignmentTorque(_root, desiredRot, 42f, 9.5f, 72f, 0.14f);
+                        if (_bones.Length > 1)
+                            ApplyCoreAlignmentTorque(_bones[1].Body, desiredRot, 36f, 8.5f, 62f, 0.12f);
                     }
                 }
             }
-            else if (crawling && (anyHandOrKneeContact || anyContact) && grfSum > 0.1f)
+            else if (crawling && anyContact && grfSum > 0.1f)
             {
-                // Balanced quadruped orientation + Coulomb-friction-bounded crawling traction!
-                Quaternion rDelta = desiredRot * Quaternion.Inverse(_root.rotation);
-                if (rDelta.w < 0f) rDelta = new Quaternion(-rDelta.x, -rDelta.y, -rDelta.z, -rDelta.w);
-                rDelta.ToAngleAxis(out float rDeg, out Vector3 rAxis);
-                float bodyI = Mathf.Max(0.03f, _totalMass * 0.07f * _scale * _scale);
-                if (rAxis.sqrMagnitude > 0.0001f && float.IsFinite(rDeg))
-                {
-                    Vector3 crawlAlign = rAxis.normalized * (rDeg * Mathf.Deg2Rad * 28f * bodyI)
-                        - _root.angularVelocity * (8f * bodyI);
-                    _root.AddTorque(Vector3.ClampMagnitude(crawlAlign, 36f * bodyI), ForceMode.Force);
-                }
+                // Quadruped orientation stabilization only (zero direct horizontal pelvis propulsion).
+                ApplyCoreAlignmentTorque(_root, desiredRot, 46f, 10f, 78f, 0.14f);
+                if (_bones.Length > 1)
+                    ApplyCoreAlignmentTorque(_bones[1].Body, desiredRot, 38f, 9f, 65f, 0.12f);
 
+                // Strictly limb-contact-gated stance traction applied ONLY at contacting hands & knees!
                 Vector3 delta = _goal - _root.position;
                 delta.y = 0f;
+                Vector3 curVel = new Vector3(_root.linearVelocity.x, 0f, _root.linearVelocity.z);
                 float drive = _hasInfantCmd ? Mathf.Max(0.35f, _infantCmd.CrawlDrive) : 0.6f;
-                if (delta.sqrMagnitude > 0.02f)
+                if (BalancedQuadrupedNow && delta.sqrMagnitude > 0.04f)
                 {
-                    float maxTraction = 0.72f * grfSum;
-                    Vector3 wishVel = Vector3.ClampMagnitude(delta.normalized * (0.28f * drive), 0.30f);
-                    Vector3 curVel = new Vector3(_root.linearVelocity.x, 0f, _root.linearVelocity.z);
-                    Vector3 force = Vector3.ClampMagnitude((wishVel - curVel) * (6.5f * _totalMass), maxTraction);
-                    _root.AddForce(force, ForceMode.Force);
+                    Vector3 toGoalDir = delta.normalized;
+                    Vector3 spineFwd = new Vector3(_root.transform.up.x, 0f, _root.transform.up.z);
+                    spineFwd = spineFwd.sqrMagnitude > 0.01f ? spineFwd.normalized : toGoalDir;
+                    Vector3 crawlDir = Vector3.Dot(spineFwd, toGoalDir) > 0.25f
+                        ? toGoalDir
+                        : Vector3.Slerp(spineFwd, toGoalDir, 0.55f).normalized;
+                    float forwardSpeed = Vector3.Dot(curVel, crawlDir);
+                    float speedScale = Mathf.Clamp01((0.30f - forwardSpeed) / 0.18f);
+                    float tractionTotal = 0f;
+
+                    void ApplyLimbStancePush(bool contact, float grf, bool inStance, Rigidbody body, Vector3 pt)
+                    {
+                        if (!contact || !inStance || grf <= 0.12f || body == null || speedScale <= 0.02f) return;
+                        float pushN = Mathf.Min(1.35f * grf, _totalMass * 4.0f * drive) * speedScale;
+                        body.AddForceAtPosition(crawlDir * pushN, pt, ForceMode.Force);
+                        tractionTotal += pushN;
+                    }
+
+                    bool lArmS = !_hasInfantCmd || _infantCmd.LeftArmStance;
+                    bool rArmS = !_hasInfantCmd || _infantCmd.RightArmStance;
+                    bool lLegS = !_hasInfantCmd || _infantCmd.LeftLegStance;
+                    bool rLegS = !_hasInfantCmd || _infantCmd.RightLegStance;
+                    ApplyLimbStancePush(leftArmContact, leftArmGrf, lArmS, leftArmBody, leftArmContactPt);
+                    ApplyLimbStancePush(rightArmContact, rightArmGrf, rArmS, rightArmBody, rightArmContactPt);
+                    ApplyLimbStancePush(leftLegContact, leftLegGrf, lLegS, leftLegBody, leftLegContactPt);
+                    ApplyLimbStancePush(rightLegContact, rightLegGrf, rLegS, rightLegBody, rightLegContactPt);
+
+                    MeasuredCrawlTractionN = tractionTotal;
+                    if (tractionTotal > 0.05f) _windowHadTraction = true;
                 }
             }
             else if (sitting && anyContact && grfSum > 0.1f)
@@ -946,6 +1138,7 @@ namespace DreamMachine.UnityBridge
             if (_bones != null) return;
             _segmented = GetComponent<SegmentedBody>();
             _bones = new Bone[BoneNames.Length];
+            _rollSideSign = (name != null && name.IndexOf("Alice", System.StringComparison.OrdinalIgnoreCase) >= 0) ? -1f : 1f;
 
             for (int i = 0; i < BoneNames.Length; i++)
             {
@@ -972,12 +1165,20 @@ namespace DreamMachine.UnityBridge
                     _bones[i].Transform.SetParent(transform, worldPositionStays: true);
             }
 
-            var frictionMat = new PhysicsMaterial("LearnerSkin")
+            var limbGripMat = new PhysicsMaterial("LearnerLimbGrip")
             {
-                dynamicFriction = 0.75f,
-                staticFriction = 0.85f,
+                dynamicFriction = 0.32f,
+                staticFriction = 0.36f,
                 bounciness = 0.0f,
-                frictionCombine = PhysicsMaterialCombine.Maximum,
+                frictionCombine = PhysicsMaterialCombine.Average,
+                bounceCombine = PhysicsMaterialCombine.Minimum
+            };
+            var trunkClothMat = new PhysicsMaterial("LearnerTrunkCloth")
+            {
+                dynamicFriction = 0.08f,
+                staticFriction = 0.10f,
+                bounciness = 0.0f,
+                frictionCombine = PhysicsMaterialCombine.Minimum,
                 bounceCombine = PhysicsMaterialCombine.Minimum
             };
 
@@ -997,7 +1198,7 @@ namespace DreamMachine.UnityBridge
                 capsule.height = height;
                 capsule.center = center;
                 capsule.direction = 1;
-                capsule.sharedMaterial = frictionMat;
+                capsule.sharedMaterial = (i <= 2) ? trunkClothMat : limbGripMat;
 
                 var sensor = bone.GetComponent<GroundContactSensor>();
                 if (sensor == null) sensor = bone.gameObject.AddComponent<GroundContactSensor>();
@@ -1159,8 +1360,12 @@ namespace DreamMachine.UnityBridge
                 if (_bones[i].Body != null)
                 {
                     _bones[i].Body.ResetInertiaTensor();
-                    Vector3 minI = Vector3.one * (0.003f * massScale);
-                    _bones[i].Body.inertiaTensor = Vector3.Max(_bones[i].Body.inertiaTensor, minI);
+                    // Trunk (pelvis/chest) requires realistic multi-segment inertia so PhysX's pre-solver maxAngularVelocity clamp
+                    // never silently starves core roll/posture torque below gravity resistance (~2 N*m).
+                    float minInertiaVal = (i == 0 || i == 1)
+                        ? Mathf.Max(0.016f, 0.032f * massScale)
+                        : Mathf.Max(0.002f, 0.005f * massScale);
+                    _bones[i].Body.inertiaTensor = Vector3.Max(_bones[i].Body.inertiaTensor, Vector3.one * minInertiaVal);
                     _bones[i].Body.WakeUp();
                 }
             }
@@ -1238,7 +1443,7 @@ namespace DreamMachine.UnityBridge
         Quaternion DesiredRootRotation(bool lying, float yawDeg)
         {
             if (_sleeping) return Quaternion.Euler(-86f, yawDeg, 0f);
-            if (lying) return Quaternion.Euler(-88f, yawDeg, 0f);
+            if (lying) return Quaternion.Euler(88f, yawDeg, 0f) * Quaternion.Euler(0f, 180f, 0f);
             if (_target.Stage == MotorStage.Crawl) return Quaternion.Euler(64f, yawDeg, 0f);
             return Quaternion.Euler(0f, yawDeg, 0f);
         }
@@ -1252,22 +1457,52 @@ namespace DreamMachine.UnityBridge
                 case InfantPostureMode.SideRight:
                 {
                     float r = Mathf.Clamp(targetRollDeg, -175f, 175f);
-                    return Quaternion.Euler(-88f, yawDeg, 0f) * Quaternion.Euler(0f, r, 0f);
+                    return Quaternion.Euler(88f, yawDeg, 0f) * Quaternion.Euler(0f, 180f + r, 0f);
                 }
                 case InfantPostureMode.ProneTummyTime:
                     // Head forward toward yawDeg with chest lifted ~22 deg off floor, belly down!
                     return Quaternion.Euler(68f, yawDeg, 0f);
                 case InfantPostureMode.QuadrupedCrawl:
-                    return Quaternion.Euler(64f, yawDeg, 0f);
+                    return Quaternion.Euler(74f, yawDeg, 0f);
                 case InfantPostureMode.Sitting:
                     return Quaternion.Euler(8f, yawDeg, 0f);
                 case InfantPostureMode.Standing:
                     return Quaternion.Euler(0f, yawDeg, 0f);
                 default:
                     return lyingOrProne
-                        ? Quaternion.Euler(-88f, yawDeg, 0f) * Quaternion.Euler(0f, Mathf.Clamp(targetRollDeg, -175f, 175f), 0f)
+                        ? Quaternion.Euler(88f, yawDeg, 0f) * Quaternion.Euler(0f, 180f + Mathf.Clamp(targetRollDeg, -175f, 175f), 0f)
                         : DesiredRootRotation(false, yawDeg);
             }
+        }
+
+        void ApplyCoreAlignmentTorque(Rigidbody body, Quaternion targetRot, float gain, float damp, float maxMult, float inertiaScale)
+        {
+            if (body == null) return;
+            Quaternion rDelta = targetRot * Quaternion.Inverse(body.rotation);
+            if (rDelta.w < 0f) rDelta = new Quaternion(-rDelta.x, -rDelta.y, -rDelta.z, -rDelta.w);
+            rDelta.ToAngleAxis(out float rDeg, out Vector3 rAxis);
+            float bodyI = Mathf.Max(0.06f, _totalMass * inertiaScale * _scale);
+            if (rAxis.sqrMagnitude > 0.0001f && float.IsFinite(rDeg))
+            {
+                Vector3 torque = rAxis.normalized * (rDeg * Mathf.Deg2Rad * gain * bodyI)
+                    - body.angularVelocity * (damp * bodyI);
+                Vector3 applied = Vector3.ClampMagnitude(torque, maxMult * bodyI);
+                body.AddTorque(applied, ForceMode.Force);
+                if (body == _root)
+                {
+                    _diagLastRDeg = rDeg;
+                    _diagLastTorqueMag = applied.magnitude;
+                }
+            }
+        }
+
+        public string GetCrawlDiagnosticLine()
+        {
+            float chestRoll = (_bones != null && _bones.Length > 1 && _bones[1].Transform != null)
+                ? Vector3.Angle(_bones[1].Transform.forward, Vector3.up) : -1f;
+            Vector3 av = _root != null ? _root.angularVelocity : Vector3.zero;
+            Vector3 pos = _root != null ? _root.position : transform.position;
+            return $"posture={(_hasInfantCmd ? _infantCmd.PostureMode.ToString() : "None")} held={_heldByCaregiver} contact={HasGroundContact} grf={TotalGroundReactionForceN:F1} roll={MeasuredRollAngleDeg:F1} chestRoll={chestRoll:F1} wantRoll={_diagDesiredRollDeg:F1} rDeg={_diagLastRDeg:F1} tau={_diagLastTorqueMag:F2} tilt={CurrentTiltErrorDeg:F1} quad={HasQuadrupedHandKneeContact} bal={BalancedQuadrupedNow} y={pos.y:F3} av={av.magnitude:F2} {_diagLimbContacts}";
         }
 
         void TargetAnglesDegrees(int index, bool lying, out float pitchDeg, out float yawDeg, out float rollDeg)
@@ -1280,6 +1515,28 @@ namespace DreamMachine.UnityBridge
             // Keep multi-axis physiological & curiosity infant commands active across ALL developing floor/cradled postures!
             if (_hasInfantCmd && !_sleeping)
             {
+                bool rollingOntoBelly = ((_infantCmd.PostureMode == InfantPostureMode.ProneTummyTime || _infantCmd.PostureMode == InfantPostureMode.QuadrupedCrawl)
+                    || ((_infantCmd.PostureMode == InfantPostureMode.SideLeft || _infantCmd.PostureMode == InfantPostureMode.SideRight) && Mathf.Abs(_infantCmd.TargetRollAngleDeg) > 100f))
+                    && MeasuredRollAngleDeg < 122f;
+                if (rollingOntoBelly)
+                {
+                    bool rollRight = (_infantCmd.PostureMode == InfantPostureMode.SideLeft) ? false
+                        : (_infantCmd.PostureMode == InfantPostureMode.SideRight) ? true
+                        : _rollSideSign > 0f;
+                    float rollPulse = Mathf.Sin(Time.fixedTime * 3.8f);
+                    // Tuck under-side arm close to body so it never jams sideways as an outrigger; lead dynamically with top-side limb.
+                    if (boneName == "leftShoulder") { pitchDeg = rollRight ? (-52f + 8f * rollPulse) : -16f; rollDeg = rollRight ? -12f : -4f; }
+                    else if (boneName == "rightShoulder") { pitchDeg = rollRight ? -16f : (-52f + 8f * rollPulse); rollDeg = rollRight ? 4f : 12f; }
+                    else if (boneName == "leftElbow") pitchDeg = rollRight ? -48f : -22f;
+                    else if (boneName == "rightElbow") pitchDeg = rollRight ? -22f : -48f;
+                    else if (boneName == "leftHip") { pitchDeg = rollRight ? (-56f + 8f * rollPulse) : -22f; rollDeg = rollRight ? -10f : -4f; }
+                    else if (boneName == "rightHip") { pitchDeg = rollRight ? -22f : (-56f + 8f * rollPulse); rollDeg = rollRight ? 4f : 10f; }
+                    else if (boneName == "leftKnee") pitchDeg = rollRight ? (68f + 8f * rollPulse) : 32f;
+                    else if (boneName == "rightKnee") pitchDeg = rollRight ? 32f : (68f + 8f * rollPulse);
+                    else if (boneName == "head") { pitchDeg = 12f; yawDeg = (rollRight ? 1f : -1f) * 28f; }
+                    else if (boneName == "chest") { pitchDeg = _infantCmd.ChestBreath; rollDeg = (rollRight ? 1f : -1f) * 14f; }
+                    return;
+                }
                 if (boneName == "leftHip") { pitchDeg = _infantCmd.LeftHipPitch; rollDeg = _infantCmd.LeftHipRoll; }
                 else if (boneName == "rightHip") { pitchDeg = _infantCmd.RightHipPitch; rollDeg = _infantCmd.RightHipRoll; }
                 else if (boneName == "leftKnee") pitchDeg = _infantCmd.LeftKneePitch;

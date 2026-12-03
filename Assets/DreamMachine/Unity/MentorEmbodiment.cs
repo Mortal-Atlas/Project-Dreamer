@@ -39,6 +39,9 @@ namespace DreamMachine.UnityBridge
         bool _careFeeding;
         Vector3? _careInfantTarget;
         bool _initialized;
+        bool _hasDetourWaypoint;
+        Vector3 _detourWaypoint;
+        int _detourSideSign;
 
         // World-locked stance foot anchors to eliminate foot sliding.
         bool _prevLeftSupport;
@@ -152,6 +155,9 @@ namespace DreamMachine.UnityBridge
             _rightPlantWorld = _rightPlantStart = _pos + rot * new Vector3(hipHalf, 0f, 0f);
             _prevLeftSupport = true;
             _prevRightSupport = true;
+            _hasDetourWaypoint = false;
+            _detourWaypoint = _pos;
+            _detourSideSign = 0;
             _initialized = true;
         }
 
@@ -170,7 +176,10 @@ namespace DreamMachine.UnityBridge
                 : new Vector3(simGoal.x, groundY, simGoal.z);
 
             if (!sleeping && exclusionZones != null && exclusionCount > 0)
-                targetPos = EnsurePointOutsideSafetyZones(targetPos, exclusionZones, exclusionCount);
+            {
+                targetPos = EnsurePointOutsideSafetyZones(targetPos, exclusionZones, exclusionCount, 0.06f);
+                targetPos = PlanSafeNavigationTarget(_pos, targetPos, exclusionZones, exclusionCount);
+            }
 
             Vector3 delta = targetPos - _pos;
             Vector3 horiz = new Vector3(delta.x, 0f, delta.z);
@@ -182,12 +191,24 @@ namespace DreamMachine.UnityBridge
             Vector3 stepDir = dist > 0.0001f ? horiz / dist : Vector3.zero;
             if (!sleeping && stepDist > 0.0005f && exclusionZones != null && exclusionCount > 0)
             {
+                bool alreadyInside = SegmentEntersSafetyZone(_pos, _pos, exclusionZones, exclusionCount);
                 Vector3 plannedNext = _pos + stepDir * stepDist;
                 if (SegmentEntersSafetyZone(_pos, plannedNext, exclusionZones, exclusionCount))
                 {
-                    UnsafeStepRejections++;
-                    stepDir = ReplanSafeDetourDirection(_pos, targetPos, stepDir, stepDist, exclusionZones, exclusionCount, out bool canStep);
-                    if (!canStep) stepDist = 0f;
+                    if (alreadyInside)
+                    {
+                        // Infant expanded/crawled into stationary mentor: escape radially outward without counting as an unsafe planned step.
+                        Vector3 escapePt = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount, 0.05f);
+                        Vector3 esc = new Vector3(escapePt.x - _pos.x, 0f, escapePt.z - _pos.z);
+                        if (esc.sqrMagnitude > 1e-6f) stepDir = esc.normalized;
+                        else stepDist = 0f;
+                    }
+                    else
+                    {
+                        UnsafeStepRejections++;
+                        stepDir = ReplanSafeDetourDirection(_pos, targetPos, stepDir, stepDist, exclusionZones, exclusionCount, out bool canStep);
+                        if (!canStep) stepDist = 0f;
+                    }
                 }
             }
 
@@ -221,7 +242,7 @@ namespace DreamMachine.UnityBridge
                 _pos.z += move.z;
                 if (!sleeping && exclusionZones != null && exclusionCount > 0)
                 {
-                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount);
+                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount, 0.02f);
                     _pos.x = safePos.x;
                     _pos.z = safePos.z;
                 }
@@ -232,7 +253,7 @@ namespace DreamMachine.UnityBridge
             {
                 if (!sleeping && exclusionZones != null && exclusionCount > 0)
                 {
-                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount);
+                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount, 0.02f);
                     _pos.x = safePos.x;
                     _pos.z = safePos.z;
                 }
@@ -353,7 +374,7 @@ namespace DreamMachine.UnityBridge
         {
             Vector3 idealFoot = _pos + bodyRot * new Vector3(sideOffset, 0f, sample.Forward);
             if (exclusionZones != null && exclusionCount > 0)
-                idealFoot = EnsurePointOutsideSafetyZones(idealFoot, exclusionZones, exclusionCount);
+                idealFoot = EnsurePointOutsideSafetyZones(idealFoot, exclusionZones, exclusionCount, 0.02f);
             idealFoot.y = SampleGroundY(idealFoot.x, idealFoot.z);
 
             if (sample.Supports && !prevSupport)
@@ -381,7 +402,7 @@ namespace DreamMachine.UnityBridge
                     plantWorld = clamped;
                 }
                 if (exclusionZones != null && exclusionCount > 0 && SegmentEntersSafetyZone(plantWorld, plantWorld, exclusionZones, exclusionCount))
-                    plantWorld = EnsurePointOutsideSafetyZones(plantWorld, exclusionZones, exclusionCount);
+                    plantWorld = EnsurePointOutsideSafetyZones(plantWorld, exclusionZones, exclusionCount, 0.02f);
             }
             else
             {
@@ -391,7 +412,7 @@ namespace DreamMachine.UnityBridge
             prevSupport = sample.Supports;
         }
 
-        static Vector3 EnsurePointOutsideSafetyZones(Vector3 p, InfantSafetyZone[] zones, int count)
+        static Vector3 EnsurePointOutsideSafetyZones(Vector3 p, InfantSafetyZone[] zones, int count, float extraMargin = 0.03f)
         {
             Vector3 result = p;
             for (int iter = 0; iter < 2; iter++)
@@ -404,8 +425,8 @@ namespace DreamMachine.UnityBridge
                     if (dist < minR)
                     {
                         Vector2 dir = dist > 0.0005f ? d / dist : Vector2.right;
-                        result.x = zones[i].Center.x + dir.x * (minR + 0.01f);
-                        result.z = zones[i].Center.z + dir.y * (minR + 0.01f);
+                        result.x = zones[i].Center.x + dir.x * (minR + extraMargin);
+                        result.z = zones[i].Center.z + dir.y * (minR + extraMargin);
                     }
                 }
             }
@@ -454,6 +475,111 @@ namespace DreamMachine.UnityBridge
             }
             canStep = bestDir.sqrMagnitude > 0.001f;
             return bestDir;
+        }
+
+        Vector3 PlanSafeNavigationTarget(Vector3 cur, Vector3 goal, InfantSafetyZone[] zones, int count)
+        {
+            Vector2 p0 = new Vector2(cur.x, cur.z);
+            Vector2 p1 = new Vector2(goal.x, goal.z);
+
+            // Find the closest safety zone intersecting the direct planned path.
+            int blockingIdx = -1;
+            float closestDist = float.MaxValue;
+            Vector2 ab = p1 - p0;
+            float lenSq = ab.sqrMagnitude;
+            if (lenSq > 0.0025f)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    Vector2 c = new Vector2(zones[i].Center.x, zones[i].Center.z);
+                    float t = Mathf.Clamp01(Vector2.Dot(c - p0, ab) / lenSq);
+                    if (t <= 0.001f && Vector2.Dot(ab, c - p0) <= 0f) continue;
+                    Vector2 closest = p0 + ab * t;
+                    float d = Vector2.Distance(closest, c);
+                    if (d < zones[i].SafetyRadius + 0.16f)
+                    {
+                        float dStart = Vector2.Distance(p0, c);
+                        if (dStart < closestDist) { closestDist = dStart; blockingIdx = i; }
+                    }
+                }
+            }
+
+            if (blockingIdx < 0)
+            {
+                _hasDetourWaypoint = false;
+                return goal;
+            }
+
+            // Keep following current clear detour waypoint until reached or invalidated.
+            if (_hasDetourWaypoint)
+            {
+                Vector2 wp2 = new Vector2(_detourWaypoint.x, _detourWaypoint.z);
+                if (Vector2.Distance(p0, wp2) > 0.18f && !SegmentEntersSafetyZone(cur, _detourWaypoint, zones, count))
+                    return _detourWaypoint;
+                _hasDetourWaypoint = false;
+            }
+
+            Vector2 bc = new Vector2(zones[blockingIdx].Center.x, zones[blockingIdx].Center.z);
+            float bypassR = zones[blockingIdx].SafetyRadius + 0.24f;
+            Vector2 dir = ab.normalized;
+            Vector2 perp = new Vector2(-dir.y, dir.x);
+            Vector2 fromCenter = (p0 - bc).sqrMagnitude > 1e-4f ? (p0 - bc).normalized : -dir;
+            float[] arcAnglesDeg = { 55f, -55f, 95f, -95f, 130f, -130f };
+
+            Vector3 bestWp = goal;
+            float bestCost = float.MaxValue;
+            int bestSide = 0;
+
+            for (int cIdx = 0; cIdx < 8; cIdx++)
+            {
+                Vector2 offsetDir;
+                int side;
+                if (cIdx < 2)
+                {
+                    side = cIdx == 0 ? -1 : 1;
+                    offsetDir = perp * side;
+                }
+                else
+                {
+                    float angDeg = arcAnglesDeg[cIdx - 2];
+                    side = angDeg < 0f ? -1 : 1;
+                    float rad = angDeg * Mathf.Deg2Rad;
+                    float cs = Mathf.Cos(rad);
+                    float sn = Mathf.Sin(rad);
+                    offsetDir = new Vector2(fromCenter.x * cs - fromCenter.y * sn, fromCenter.x * sn + fromCenter.y * cs);
+                }
+
+                Vector2 cand2 = bc + offsetDir * bypassR;
+                cand2.x = Mathf.Clamp(cand2.x, -3.4f, 3.4f);
+                cand2.y = Mathf.Clamp(cand2.y, -1.8f, 4.2f);
+                Vector3 cand3 = new Vector3(cand2.x, cur.y, cand2.y);
+
+                bool blocked = false;
+                for (int j = 0; j < count; j++)
+                {
+                    Vector2 cj = new Vector2(zones[j].Center.x, zones[j].Center.z);
+                    if (Vector2.Distance(cand2, cj) < zones[j].SafetyRadius + 0.06f) { blocked = true; break; }
+                }
+                if (blocked || SegmentEntersSafetyZone(cur, cand3, zones, count)) continue;
+
+                float cost = Vector2.Distance(p0, cand2) + Vector2.Distance(cand2, p1);
+                if (_detourSideSign == side) cost -= 0.15f; // Hysteresis prevents oscillation
+                if (cost < bestCost)
+                {
+                    bestCost = cost;
+                    bestWp = cand3;
+                    bestSide = side;
+                }
+            }
+
+            if (bestSide != 0)
+            {
+                _detourWaypoint = bestWp;
+                _detourSideSign = bestSide;
+                _hasDetourWaypoint = true;
+                return _detourWaypoint;
+            }
+            return goal;
         }
 
         void UpdateCradleAnchors(HumanoidDimensions dims, Quaternion bodyRot, float rockAngleDeg, float simSeconds)

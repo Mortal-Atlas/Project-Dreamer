@@ -2,6 +2,27 @@
 
 Updated December 3, 2026.
 
+## P0 Functional Locomotion, Quadruped Crawling & Proactive Mentor Pathfinding (`integration/dreamer-unified`)
+
+- **Strict Separation of Quadruped Support vs Sustained Crawling (`InfantRegulation.cs`, `EmbodimentDriver.cs`, `DreamMachineApp.Living.cs`, `DreamMachineApp.Caregiving.cs`):**
+  - Decoupled `QuadrupedSupport` (`MotorStage.Roll`) from `Crawling` (`MotorStage.Crawl`), requiring balanced hands-and-knees support plus sustained goal-directed travel (`TotalCrawlDistanceM >= 0.30 m`, `ForwardGoalProgressM >= 0.20 m`, `AlternatingLimbCycles >= 3`) before unlocking `Crawling` (`InfantCareDevelopmentTests` verified in both `.NET` and Unity EditMode).
+  - Replaced unsupported horizontal pelvis propulsion with strictly limb-contact-gated stance traction (`ApplyLimbStancePush` via `AddForceAtPosition` at contacting hands/forearms and knees/feet, split `LearnerLimbGrip` vs low-friction `LearnerTrunkCloth`, diagonal Pair A/B stance tracking, `ConsumeCrawlWindow` sampling steps `>= 0.00015 m`).
+  - Resolved the `0.124 N·m` PhysX pre-solver torque cap on infant trunk segments by raising trunk (`pelvis`/`chest`) minimum inertia tensor to `max(0.016, 0.032 * massScale)` in `EmbodimentDriver.Resize`, paired with longitudinal spine-axis staged rolling (`86°` pitch + spine-aligned roll with under-side limb tucking and yaw-decoupled belly-down balance detection `Vector3.Angle(forward, down) < 52°`), smoother yaw steering post-roll, strengthened quadruped joint drives, and aligned hunger/energy caregiving pacing.
+- **Proactive Multi-Angle Mentor Detours & VRM Arm Clearance (`MentorEmbodiment.cs`, `HouseholdAvatar.cs`, `DreamMachineApp.Caregiving.cs`):**
+  - Expanded `PlanSafeNavigationTarget` with full-segment obstacle checks and 8-candidate tangent/arc bypass waypoints around `InfantSafetyZone`s, increased lateral caregiving staging buffer (`safeDist = max(babyRadius + 0.22 m, 0.68 m)`), and guarded `HouseholdAvatar` right-arm reach targets outside the avatar's torso cylinder (`>= +0.069 m` clearance).
+- **Verified Results (`docs/evidence/multiday-development-metrics.csv`, `caregiving-sequence-metrics.csv`, `grounded-locomotion-metrics.csv`, gitignored DX12 footage `Logs/footage/multiday/`):**
+  - Meta/GUID gate (`verify_slice.ps1`): `0` duplicates, `0` missing, `0` orphans; JSON manifests valid.
+  - Headless Release `.NET` (`DreamMachine.Core.Tests`): **214/214 passed** (0 failed).
+  - Unity 6000.3.19f1 EditMode: **215/215 passed** (0 failed, exit `0`).
+  - Unity 6000.3.19f1 DX12 PlayMode: **5/5 passed** (0 failed, exit `0`):
+    - `UninterruptedSevenDayDevelopmentSafetyAndContinuityPlayMode` (Days 1–7 uninterrupted, Day 4 & Day 7 sleep + checkpoint + `PreservePhysicalPlacement` round-trips):
+      - **Arthur**: `QuadrupedSupport = True` (Day 2 at `Stage = Roll`) → `Crawling = True` (Day 3 at `Stage = Crawl`, `6` milestones); Day 7 totals `TotalCrawlDistanceM = 1.743 m`, `ForwardGoalProgressM = 1.201 m`, `AlternatingLimbCycles = 52`, `PeakCrawlSpeedMps = 0.391 m/s`, `MaxMeasuredRollDeg = 179.3°`, `MaxMeasuredChestLiftM = 0.150 m`, `ActualLimbMotionRad = 680.89 rad` (`0.00–0.02 s` max awake inactivity), `PersistentCuriosity = 0.95`, `8` care episodes, `89` Lib III records (`445` appendices).
+      - **Alice**: `QuadrupedSupport = True` (Day 2 at `Stage = Roll`) → `Crawling = True` (Day 3 at `Stage = Crawl`, `6` milestones); Day 7 totals `TotalCrawlDistanceM = 1.582 m`, `ForwardGoalProgressM = 1.050 m`, `AlternatingLimbCycles = 55`, `PeakCrawlSpeedMps = 0.444 m/s`, `MaxMeasuredRollDeg = 179.6°`, `MaxMeasuredChestLiftM = 0.059 m`, `ActualLimbMotionRad = 721.21 rad` (`0.02 s` max awake inactivity), `PersistentCuriosity = 0.95`, `7` care episodes, `87` Lib III records (`436` appendices).
+      - **Mentor safety & clearances**: `UnsafeStepRejections = (0, 0)` across all 7 days (down from `656`), `MinInfantFootClearanceM`: Merlin `0.228 m`, Marie `0.174 m`. Visually inspected `contact_sheet_multiday.png` and sequential `day3_crawl_seq_1..3.png` frames showing authentic hands-and-knees crawling and forward travel across the play mat.
+    - `CompleteParentInfantCaregivingSequencesAndContinuousFootagePlayMode` passed (`155` frames, Arthur `maxY=1.21 m`, `disc=0.61->0.02`, `trustM=0.11`, `trustMa=0.50`; Alice `maxY=1.01 m`, `disc=0.60->0.03`, `trustM=0.26`; arm clearance `M:0.069 m, Ma:0.077 m`).
+    - `SustainedGroundedLocomotionMentorsNewbornsAndCameraPlayMode` passed (`Merlin` `56` steps `0.117 m` stride `0.0000 m` slip `vrm=True`; `Marie` `62` steps `0.125 m` stride `0.0000 m` slip `vrm=True`).
+  - Release `.NET` CLI benchmark (4 agents, 16×16 Laptop, 2000 ticks): **`5,140.6` ticks/s** (`257.03x` real-time) base; **`4,934.7` ticks/s** (`246.74x` real-time) `--living` (`160` experience records, `391,992 B` allocated, `31,187 B` checkpoint).
+
 ## P0 Infant Safety, Sustained Vitality, Curiosity & Developmental Learning (`integration/dreamer-unified`)
 
 - **Dynamic Infant Safety Exclusion Zones & Safe Caregiving Approaches (`MentorEmbodiment.cs`, `EmbodimentDriver.cs`, `DreamMachineApp.Caregiving.cs`, `DreamMachineApp.Living.cs`):**

@@ -456,23 +456,31 @@ namespace DreamMachine.UnityBridge
                     SimChild childRecord = _sim.Find(life.PersonId(i));
                     if (infant != null && childRecord != null)
                     {
-                        float crawlWindowM = driver.ConsumeCrawlStepDeltaM();
+                        driver.ConsumeCrawlWindow(out float crawlDistM, out float crawlGoalM,
+                            out int altCycles, out float crawlSec, out bool hadQuad, out bool hadTraction);
                         if (infant.RecordFunctionalPhysicalOutcome(
                             childRecord.Body.AgeDays,
                             driver.MeasuredRollAngleDeg,
                             driver.MeasuredChestLiftM,
-                            driver.HasQuadrupedHandKneeContact,
-                            crawlWindowM,
+                            driver.HasQuadrupedHandKneeContact || hadQuad,
+                            crawlDistM,
+                            crawlGoalM,
+                            altCycles,
+                            crawlSec,
+                            driver.PeakCrawlSpeedMps,
+                            driver.BalancedQuadrupedNow || hadQuad,
+                            hadTraction,
                             driver.MeasuredHeadMotionDeg,
                             driver.PeakHandLiftAbovePelvisM,
                             stable,
+                            !infant.BeingHeld,
                             _sim.DayIndex,
                             out string unlockedMilestone))
                         {
                             _sim.RecordFunctionalMilestone(
                                 life.PersonId(i),
                                 unlockedMilestone,
-                                $"day={_sim.DayIndex + 1}, roll={driver.MeasuredRollAngleDeg:0.0}deg, lift={driver.MeasuredChestLiftM:0.000}m, crawl={crawlWindowM:0.000}m, posture={infant.PostureMode}");
+                                $"day={_sim.DayIndex + 1}, roll={driver.MeasuredRollAngleDeg:0.0}deg, lift={driver.MeasuredChestLiftM:0.000}m, dist={crawlDistM:0.000}m, goal={crawlGoalM:0.000}m, alt={altCycles}, posture={infant.PostureMode}");
                         }
                     }
                 }
@@ -606,7 +614,7 @@ namespace DreamMachine.UnityBridge
                 InfantState infant = _sim.GetInfantState(id);
                 if (infant != null)
                 {
-                    text.AppendLine($"Posture {infant.PostureMode} · Milestone {infant.Milestones.HighestDemonstratedStage()} · Curiosity {infant.PersistentCuriosity:0.00}");
+                    text.AppendLine($"Posture {infant.PostureMode} · Milestone {infant.Milestones.HighestDemonstratedStage()} · Quad={infant.Milestones.QuadrupedSupport} Crawl={infant.Milestones.Crawling} ({infant.Milestones.TotalCrawlDistanceM:0.00}m, alt={infant.Milestones.AlternatingLimbCycles}) · Curiosity {infant.PersistentCuriosity:0.00}");
                     text.AppendLine($"Need {infant.PrimaryNeed} · Discomfort {infant.Discomfort:0.00} · Agitation {infant.Agitation:0.00} · Cry {infant.CryIntensity:0.00}");
                     text.AppendLine($"Behavior {infant.CurrentBehavior} · Care {infant.CarePhase}{(infant.BeingHeld ? $" (held by {SeatDisplayName(infant.HeldBySeat)}, headSupport={infant.HeadSupported})" : "")}");
                     text.AppendLine($"Sensory {infant.AttentionTargetLabel} (obs={infant.Milestones.SensoryObservations}, exp={infant.Milestones.ExploratoryActions})");

@@ -114,6 +114,10 @@ namespace DreamMachine.Development
         public int SuccessfulRolls;
         public int CrawlAttempts;
         public float TotalCrawlDistanceM;
+        public float ForwardGoalProgressM;
+        public int AlternatingLimbCycles;
+        public float SustainedCrawlSeconds;
+        public float PeakCrawlSpeedMps;
         public float MaxMeasuredRollDeg;
         public float MaxMeasuredChestLiftM;
         public int SensoryObservations;
@@ -128,7 +132,7 @@ namespace DreamMachine.Development
         {
             if (Walking) return MotorStage.Walk;
             if (Standing) return MotorStage.Stand;
-            if (Crawling || QuadrupedSupport) return MotorStage.Crawl;
+            if (Crawling) return MotorStage.Crawl;
             if (RollToSide || RollToProne) return MotorStage.Roll;
             return MotorStage.Lie;
         }
@@ -165,6 +169,11 @@ namespace DreamMachine.Development
         public float HandGrasp;
         public float VocalIntensity;
         public float CrawlDrive;
+        public float CrawlCyclePhaseRad;
+        public bool LeftArmStance;
+        public bool RightArmStance;
+        public bool LeftLegStance;
+        public bool RightLegStance;
         public bool IsCrying;
         public InfantMotorBehavior Behavior;
     }
@@ -232,6 +241,10 @@ namespace DreamMachine.Development
         public InfantJointCommand MotorCommand;
 
         InfantMotorBehavior _prevBehavior;
+        float _motorPhaseSec;
+        float _behaviorLockRemaining;
+        InfantMotorBehavior _lockedBehavior;
+        bool _hasLockedBehavior;
 
         public void Reset()
         {
@@ -267,6 +280,10 @@ namespace DreamMachine.Development
             LastPhysicalYawDeg = 0f;
             HasSavedPhysicalPose = false;
             Milestones = default;
+            _motorPhaseSec = 0f;
+            _behaviorLockRemaining = 0f;
+            _lockedBehavior = InfantMotorBehavior.ExploreKickWave;
+            _hasLockedBehavior = false;
             for (int i = 0; i < 2; i++)
             {
                 CaregiverFamiliarity[i] = 0f;
@@ -308,12 +325,16 @@ namespace DreamMachine.Development
             PrimaryNeed = InfantNeedKind.None;
 
             // Choose an energized waking floor posture consistent with demonstrated competence.
-            if (Milestones.Crawling)
+            if (Milestones.Crawling || Milestones.QuadrupedSupport)
                 PostureMode = InfantPostureMode.QuadrupedCrawl;
             else if (Milestones.ProneArmProp || Milestones.RollToProne)
                 PostureMode = InfantPostureMode.ProneTummyTime;
             else
                 PostureMode = InfantPostureMode.Supine;
+
+            _behaviorLockRemaining = Milestones.Crawling || Milestones.QuadrupedSupport ? 4.0f : 0f;
+            _lockedBehavior = Milestones.Crawling || Milestones.QuadrupedSupport ? InfantMotorBehavior.CrawlExplore : InfantMotorBehavior.ExploreKickWave;
+            _hasLockedBehavior = Milestones.Crawling || Milestones.QuadrupedSupport;
 
             PersistentCuriosity = Clamp(Math.Max(PersistentCuriosity, 0.62f), 0.50f, 0.95f);
 
@@ -382,8 +403,8 @@ namespace DreamMachine.Development
                 if (feeding)
                 {
                     // Feeding replenishes caloric energy as well as hunger so PhysiologyState (coupled to 1 - Energy) stays satisfied after return.
-                    body.Hunger = Math.Max(0.04f, body.Hunger - 0.36f * dt);
-                    body.Energy = Math.Min(1f, body.Energy + 0.42f * dt);
+                    body.Hunger = Math.Max(0.04f, body.Hunger - 0.65f * dt);
+                    body.Energy = Math.Min(1f, body.Energy + 0.78f * dt);
                 }
                 else if (soothing)
                 {
@@ -432,8 +453,11 @@ namespace DreamMachine.Development
         /// Never awards milestones from commands or elapsed simulation days.
         /// </summary>
         public bool RecordFunctionalPhysicalOutcome(float ageDays, float measuredRollDeg, float measuredChestLiftM,
-            bool hasHandAndKneeSupport, float measuredCrawlStepM, float measuredHeadTrackDeg,
-            float measuredHandLiftM, bool stable, int dayIndex, out string newlyEarnedMilestone)
+            bool hasHandAndKneeSupport, float measuredCrawlDistM, float measuredForwardGoalProgressM,
+            int alternatingCyclesDelta, float crawlSecondsDelta, float peakCrawlSpeedMps,
+            bool balancedQuadruped, bool hasLimbTraction,
+            float measuredHeadTrackDeg, float measuredHandLiftM, bool stable, bool independent,
+            int dayIndex, out string newlyEarnedMilestone)
         {
             newlyEarnedMilestone = null;
             if (!stable) return false;
@@ -466,7 +490,7 @@ namespace DreamMachine.Development
                 }
             }
 
-            // 3. Rolling onto side -> rolling onto stomach/prone (requires actual measured torso roll >= 55 / 120 deg).
+            // 3. Rolling onto side -> rolling onto stomach/prone (requires actual measured torso roll >= 52 / 112 deg).
             if (CurrentBehavior == InfantMotorBehavior.RollAttempt || PostureMode == InfantPostureMode.SideLeft || PostureMode == InfantPostureMode.SideRight)
                 Milestones.RollAttempts++;
 
@@ -504,8 +528,8 @@ namespace DreamMachine.Development
                 }
             }
 
-            // 5. Quadruped hand-and-knee support & balanced crawling.
-            if (hasHandAndKneeSupport && (Milestones.RollToProne || Milestones.ProneArmProp || ageDays >= 1.2f))
+            // 5. Quadruped hand-and-knee support (distinct prerequisite; does NOT grant Crawling).
+            if (independent && hasHandAndKneeSupport && balancedQuadruped && (Milestones.RollToProne || Milestones.ProneArmProp || ageDays >= 1.1f))
             {
                 Milestones.QuadrupedProgress = Clamp01(Milestones.QuadrupedProgress + 0.24f);
                 if (!Milestones.QuadrupedSupport && Milestones.QuadrupedProgress >= 0.85f)
@@ -516,12 +540,26 @@ namespace DreamMachine.Development
                 }
             }
 
+            // 6. Independent sustained crawling (accumulates even small real limb-driven displacements >= 0.002 m;
+            // requires quadruped support + alternating limb cycles + forward goal progress + sustained travel).
             if (CurrentBehavior == InfantMotorBehavior.CrawlExplore) Milestones.CrawlAttempts++;
-            if (PostureMode == InfantPostureMode.QuadrupedCrawl && hasHandAndKneeSupport && measuredCrawlStepM >= 0.012f)
+            if (independent && balancedQuadruped && hasLimbTraction && measuredCrawlDistM >= 0.002f)
             {
-                Milestones.TotalCrawlDistanceM += measuredCrawlStepM;
-                Milestones.CrawlProgress = Clamp01(Milestones.CrawlProgress + Math.Min(0.28f, measuredCrawlStepM * 2.4f));
-                if (!Milestones.Crawling && Milestones.TotalCrawlDistanceM >= 0.14f && Milestones.QuadrupedSupport)
+                Milestones.TotalCrawlDistanceM += measuredCrawlDistM;
+                Milestones.ForwardGoalProgressM += Math.Max(0f, measuredForwardGoalProgressM);
+                Milestones.AlternatingLimbCycles += Math.Max(0, alternatingCyclesDelta);
+                Milestones.SustainedCrawlSeconds += Math.Max(0f, crawlSecondsDelta);
+                if (peakCrawlSpeedMps > Milestones.PeakCrawlSpeedMps) Milestones.PeakCrawlSpeedMps = peakCrawlSpeedMps;
+
+                float distFrac = Clamp01(Milestones.TotalCrawlDistanceM / 0.30f);
+                float goalFrac = Clamp01(Milestones.ForwardGoalProgressM / 0.20f);
+                float altFrac = Clamp01(Milestones.AlternatingLimbCycles / 3f);
+                Milestones.CrawlProgress = Math.Max(Milestones.CrawlProgress, Math.Min(distFrac, Math.Min(goalFrac, altFrac)));
+
+                if (!Milestones.Crawling && Milestones.QuadrupedSupport &&
+                    Milestones.TotalCrawlDistanceM >= 0.30f &&
+                    Milestones.ForwardGoalProgressM >= 0.20f &&
+                    Milestones.AlternatingLimbCycles >= 3)
                 {
                     Milestones.Crawling = true;
                     Milestones.CrawlingDay = dayIndex + 1;
@@ -529,8 +567,8 @@ namespace DreamMachine.Development
                 }
             }
 
-            // 6. Later milestones: sitting, standing, walking (require prior crawling + age readiness + real balance).
-            if (PostureMode == InfantPostureMode.Sitting && Milestones.Crawling && ageDays >= 3.2f)
+            // 7. Later milestones: sitting, standing, walking (require prior crawling + age readiness + real balance).
+            if (independent && PostureMode == InfantPostureMode.Sitting && Milestones.Crawling && ageDays >= 3.2f)
             {
                 Milestones.SitProgress = Clamp01(Milestones.SitProgress + 0.18f);
                 if (!Milestones.Sitting && Milestones.SitProgress >= 0.90f)
@@ -540,7 +578,7 @@ namespace DreamMachine.Development
                     newlyEarnedMilestone = newlyEarnedMilestone ?? "sitting";
                 }
             }
-            if (PostureMode == InfantPostureMode.Standing && Milestones.Sitting && ageDays >= 4.5f)
+            if (independent && PostureMode == InfantPostureMode.Standing && Milestones.Sitting && ageDays >= 4.5f)
             {
                 Milestones.StandProgress = Clamp01(Milestones.StandProgress + 0.14f);
                 if (!Milestones.Standing && Milestones.StandProgress >= 0.90f)
@@ -616,9 +654,9 @@ namespace DreamMachine.Development
             }
 
             // Compute primary need and welfare-capped discomfort signal.
-            float hungerNeed = hunger > 0.34f ? (hunger - 0.34f) * 1.45f : 0f;
-            float lonelyNeed = Loneliness > 0.32f ? (Loneliness - 0.32f) * 1.35f : 0f;
-            float tiredNeed = !night && fatigue > 0.62f ? (fatigue - 0.62f) * 1.35f : 0f;
+            float hungerNeed = hunger > 0.56f ? (hunger - 0.56f) * 1.65f : 0f;
+            float lonelyNeed = Loneliness > 0.34f ? (Loneliness - 0.34f) * 1.35f : 0f;
+            float tiredNeed = !night && fatigue > 0.72f ? (fatigue - 0.72f) * 1.45f : 0f;
             float startleNeed = StartleLevel * 0.95f;
             float overstimNeed = Overstimulation > 0.30f ? (Overstimulation - 0.30f) * 1.30f : 0f;
 
@@ -649,7 +687,10 @@ namespace DreamMachine.Development
             CryIntensity += (targetCry - CryIntensity) * (1f - (float)Math.Exp(-2.5f * dt));
 
             float phaseOffset = (seed & 31) * 0.43f;
-            float tLocal = simSeconds + phaseOffset;
+            float animDt = Math.Min(dt, 0.12f);
+            _motorPhaseSec += animDt;
+            _behaviorLockRemaining = Math.Max(0f, _behaviorLockRemaining - animDt);
+            float tLocal = _motorPhaseSec + phaseOffset;
 
             // Natural blink rhythm (both on mat and while cradled, slower during sleep).
             float blinkPeriod = night ? 5.8f : 3.4f + (seed % 5) * 0.3f;
@@ -657,7 +698,46 @@ namespace DreamMachine.Development
             BlinkOpenness = night ? 0.12f : (blinkPhase < 0.055f ? 0.14f : 1.0f);
 
             // Select behavior and posture mode from real physiology + sensory context + earned milestones.
-            InfantMotorBehavior behavior = SelectBehavior(night, ageDays, nearestCaregiverDist, caregiverSpeaking, caregiverKneelingNearby, tLocal, curiosity);
+            bool urgentInterrupt = night || BeingHeld || StartleLevel > 0.32f || Discomfort >= 0.34f || CryIntensity >= 0.22f;
+            InfantMotorBehavior behavior;
+            if (urgentInterrupt)
+            {
+                _hasLockedBehavior = false;
+                _behaviorLockRemaining = 0f;
+                behavior = SelectBehavior(night, ageDays, nearestCaregiverDist, caregiverSpeaking, caregiverKneelingNearby, tLocal, curiosity);
+            }
+            else if (_hasLockedBehavior && _behaviorLockRemaining > 0f)
+            {
+                behavior = _lockedBehavior;
+            }
+            else
+            {
+                behavior = SelectBehavior(false, ageDays, nearestCaregiverDist, caregiverSpeaking, caregiverKneelingNearby, tLocal, curiosity);
+                if (behavior == InfantMotorBehavior.CrawlExplore)
+                {
+                    _lockedBehavior = behavior;
+                    _hasLockedBehavior = true;
+                    _behaviorLockRemaining = 4.5f;
+                }
+                else if (behavior == InfantMotorBehavior.TummyTimeProp)
+                {
+                    _lockedBehavior = behavior;
+                    _hasLockedBehavior = true;
+                    _behaviorLockRemaining = 2.6f;
+                }
+                else if (behavior == InfantMotorBehavior.RollAttempt)
+                {
+                    _lockedBehavior = behavior;
+                    _hasLockedBehavior = true;
+                    _behaviorLockRemaining = 2.4f;
+                }
+                else
+                {
+                    _lockedBehavior = behavior;
+                    _hasLockedBehavior = true;
+                    _behaviorLockRemaining = 1.2f;
+                }
+            }
             if (behavior != _prevBehavior)
             {
                 _prevBehavior = behavior;
@@ -743,23 +823,23 @@ namespace DreamMachine.Development
                 return InfantMotorBehavior.HeadTurnStimulus;
 
             // Diverse age- & competence-modulated exploratory repertoire (NO endless static resting!).
-            float slot = Repeat(t * 0.13f);
-            bool readyForCrawlPlay = Milestones.ProneArmProp || Milestones.QuadrupedSupport || Milestones.Crawling || ageDays >= 1.5f;
+            float slot = Repeat(t * 0.115f);
+            bool readyForCrawlPlay = Milestones.RollToProne || Milestones.ProneArmProp || Milestones.QuadrupedSupport || Milestones.Crawling || ageDays >= 1.1f;
             bool readyForTummyTime = Milestones.RollToSide || Milestones.RollToProne || Milestones.ProneArmProp || ageDays >= 0.45f;
 
-            if (Milestones.Crawling && slot >= 0.45f && slot < 0.72f)
+            if (readyForCrawlPlay && slot >= 0.36f && slot < 0.84f)
                 return InfantMotorBehavior.CrawlExplore;
-            if (Milestones.Sitting && ageDays >= 3.2f && slot >= 0.72f && slot < 0.84f)
+            if (Milestones.Sitting && ageDays >= 3.2f && slot >= 0.84f && slot < 0.90f)
                 return InfantMotorBehavior.SitBalance;
-            if (Milestones.Sitting && ageDays >= 4.5f && slot >= 0.84f && slot < 0.92f)
+            if (Milestones.Sitting && ageDays >= 4.5f && slot >= 0.90f && slot < 0.95f)
                 return InfantMotorBehavior.PullToStand;
 
-            if (slot < 0.22f) return InfantMotorBehavior.ExploreKickWave;
-            if (slot < 0.36f) return InfantMotorBehavior.GraspExplore;
-            if (slot < 0.50f) return InfantMotorBehavior.RollAttempt;
-            if (slot < 0.64f) return readyForTummyTime ? InfantMotorBehavior.TummyTimeProp : InfantMotorBehavior.Stretch;
-            if (slot < 0.78f) return readyForCrawlPlay ? InfantMotorBehavior.CrawlExplore : InfantMotorBehavior.PlayExploreToy;
-            if (slot < 0.90f) return curiosity > 0.30f ? InfantMotorBehavior.HeadTurnStimulus : InfantMotorBehavior.PlayExploreToy;
+            if (slot < 0.14f) return InfantMotorBehavior.ExploreKickWave;
+            if (slot < 0.24f) return InfantMotorBehavior.GraspExplore;
+            if (slot < 0.36f) return InfantMotorBehavior.RollAttempt;
+            if (slot < 0.56f) return readyForTummyTime ? InfantMotorBehavior.TummyTimeProp : InfantMotorBehavior.Stretch;
+            if (slot < 0.86f) return readyForCrawlPlay ? InfantMotorBehavior.CrawlExplore : InfantMotorBehavior.PlayExploreToy;
+            if (slot < 0.94f) return curiosity > 0.30f ? InfantMotorBehavior.HeadTurnStimulus : InfantMotorBehavior.PlayExploreToy;
             return InfantMotorBehavior.PlayExploreToy;
         }
 
@@ -896,21 +976,21 @@ namespace DreamMachine.Development
                     // Full dynamic roll torque across side -> stomach! No artificial 26-deg ceiling.
                     float dir = posture == InfantPostureMode.SideLeft ? -1f : 1f;
                     float effort = 0.55f + 0.45f * (0.5f + 0.5f * (float)Math.Sin(t * 2.3f));
-                    bool pushToProne = Milestones.RollToSide && Repeat(t * 0.21f) > 0.35f;
-                    float targetRoll = pushToProne ? dir * 155f : dir * 88f;
+                    bool pushToProne = Milestones.RollToSide;
+                    float targetRoll = pushToProne ? dir * 165f : dir * 92f;
 
                     cmd.TargetRollAngleDeg = targetRoll * effort;
-                    cmd.TrunkRoll = dir * (65f + 90f * (pushToProne ? 1f : 0.35f)) * effort;
+                    cmd.TrunkRoll = dir * (65f + 95f * (pushToProne ? 1f : 0.35f)) * effort;
                     cmd.LeftHipPitch = dir > 0f ? -74f * effort : -22f;
                     cmd.RightHipPitch = dir < 0f ? -74f * effort : -22f;
                     cmd.LeftKneePitch = dir > 0f ? 68f * effort : 24f;
                     cmd.RightKneePitch = dir < 0f ? 68f * effort : 24f;
-                    cmd.LeftShoulderPitch = dir > 0f ? -62f * effort : -34f;
-                    cmd.RightShoulderPitch = dir < 0f ? -62f * effort : -34f;
-                    cmd.LeftShoulderRoll = -26f;
-                    cmd.RightShoulderRoll = 26f;
-                    cmd.LeftElbowPitch = -42f;
-                    cmd.RightElbowPitch = -42f;
+                    cmd.LeftShoulderPitch = dir > 0f ? -68f * effort : -34f;
+                    cmd.RightShoulderPitch = dir < 0f ? -68f * effort : -34f;
+                    cmd.LeftShoulderRoll = dir > 0f ? -14f : -26f;
+                    cmd.RightShoulderRoll = dir < 0f ? 14f : 26f;
+                    cmd.LeftElbowPitch = dir > 0f ? -62f : -42f;
+                    cmd.RightElbowPitch = dir < 0f ? -62f : -42f;
                     cmd.HeadYaw = dir * 32f * effort;
                     cmd.HeadPitch = 14f;
                     cmd.HandGrasp = 0.55f;
@@ -943,26 +1023,33 @@ namespace DreamMachine.Development
                 case InfantMotorBehavior.CrawlExplore:
                 {
                     // Quadruped alternating diagonal limb crawling toward object / person of interest!
-                    float speedFactor = Milestones.Crawling ? 4.4f : 3.2f;
-                    float cycL = (float)Math.Sin(t * speedFactor);
-                    float cycR = (float)Math.Sin(t * speedFactor + (float)Math.PI);
+                    float phase = t * (Milestones.Crawling ? 4.8f : 4.4f);
+                    float sA = (float)Math.Sin(phase); // Pair A: Left arm + Right leg
+                    float sB = -sA;                    // Pair B: Right arm + Left leg
 
                     cmd.TargetRollAngleDeg = 180f;
-                    cmd.CrawlDrive = Milestones.QuadrupedSupport || Milestones.ProneArmProp ? 1.0f : 0.45f;
-                    cmd.LeftShoulderPitch = -64f + 22f * cycL;
-                    cmd.RightShoulderPitch = -64f + 22f * cycR;
-                    cmd.LeftShoulderRoll = -20f;
-                    cmd.RightShoulderRoll = 20f;
-                    cmd.LeftElbowPitch = -22f - 14f * Math.Max(0f, cycL);
-                    cmd.RightElbowPitch = -22f - 14f * Math.Max(0f, cycR);
+                    cmd.CrawlDrive = 1.0f;
+                    cmd.CrawlCyclePhaseRad = phase;
+                    cmd.LeftArmStance = sA >= 0f;
+                    cmd.RightLegStance = sA >= 0f;
+                    cmd.RightArmStance = sB >= 0f;
+                    cmd.LeftLegStance = sB >= 0f;
 
-                    cmd.LeftHipPitch = -68f + 24f * cycR;   // Diagonal opposite leg advances with arm!
-                    cmd.RightHipPitch = -68f + 24f * cycL;
-                    cmd.LeftKneePitch = 78f + 16f * Math.Max(0f, cycR);
-                    cmd.RightKneePitch = 78f + 16f * Math.Max(0f, cycL);
+                    // Stance limbs extend & sweep back against mat; swing limbs flex slightly & reach forward.
+                    cmd.LeftShoulderPitch = sA >= 0f ? (-62f + 16f * sA) : (-88f + 6f * sA);
+                    cmd.RightShoulderPitch = sB >= 0f ? (-62f + 16f * sB) : (-88f + 6f * sB);
+                    cmd.LeftShoulderRoll = -18f;
+                    cmd.RightShoulderRoll = 18f;
+                    cmd.LeftElbowPitch = sA >= 0f ? -8f : -48f;
+                    cmd.RightElbowPitch = sB >= 0f ? -8f : -48f;
+
+                    cmd.LeftHipPitch = sB >= 0f ? (-64f + 16f * sB) : (-88f + 6f * sB);
+                    cmd.RightHipPitch = sA >= 0f ? (-64f + 16f * sA) : (-88f + 6f * sA);
+                    cmd.LeftKneePitch = sB >= 0f ? 74f : 94f;
+                    cmd.RightKneePitch = sA >= 0f ? 74f : 94f;
 
                     cmd.HeadYaw = Clamp(stimYawDeg * 0.75f, -38f, 38f);
-                    cmd.HeadPitch = -26f;
+                    cmd.HeadPitch = -24f;
                     cmd.HandGrasp = 0.35f;
                     cmd.VocalIntensity = 0.15f;
                     break;
@@ -1296,6 +1383,10 @@ namespace DreamMachine.Development
                 { "msRollDeg", Milestones.MaxMeasuredRollDeg },
                 { "msChestLift", Milestones.MaxMeasuredChestLiftM },
                 { "msCrawlM", Milestones.TotalCrawlDistanceM },
+                { "msAltCycles", Milestones.AlternatingLimbCycles },
+                { "msGoalProgM", Milestones.ForwardGoalProgressM },
+                { "msCrawlSec", Milestones.SustainedCrawlSeconds },
+                { "msCrawlSpd", Milestones.PeakCrawlSpeedMps },
                 { "msHeadP", Milestones.HeadControlProgress },
                 { "msReachP", Milestones.ReachGraspProgress },
                 { "msRollSP", Milestones.RollSideProgress },
@@ -1338,6 +1429,10 @@ namespace DreamMachine.Development
             if (data.ContainsKey("msRollDeg")) Milestones.MaxMeasuredRollDeg = MiniJson.AsFloat(data["msRollDeg"]);
             if (data.ContainsKey("msChestLift")) Milestones.MaxMeasuredChestLiftM = MiniJson.AsFloat(data["msChestLift"]);
             if (data.ContainsKey("msCrawlM")) Milestones.TotalCrawlDistanceM = MiniJson.AsFloat(data["msCrawlM"]);
+            if (data.ContainsKey("msAltCycles")) Milestones.AlternatingLimbCycles = MiniJson.AsInt(data["msAltCycles"]);
+            if (data.ContainsKey("msGoalProgM")) Milestones.ForwardGoalProgressM = MiniJson.AsFloat(data["msGoalProgM"]);
+            if (data.ContainsKey("msCrawlSec")) Milestones.SustainedCrawlSeconds = MiniJson.AsFloat(data["msCrawlSec"]);
+            if (data.ContainsKey("msCrawlSpd")) Milestones.PeakCrawlSpeedMps = MiniJson.AsFloat(data["msCrawlSpd"]);
             if (data.ContainsKey("msHeadP")) Milestones.HeadControlProgress = Clamp01(MiniJson.AsFloat(data["msHeadP"]));
             if (data.ContainsKey("msReachP")) Milestones.ReachGraspProgress = Clamp01(MiniJson.AsFloat(data["msReachP"]));
             if (data.ContainsKey("msRollSP")) Milestones.RollSideProgress = Clamp01(MiniJson.AsFloat(data["msRollSP"]));

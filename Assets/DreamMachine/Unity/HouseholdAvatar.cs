@@ -358,6 +358,16 @@ namespace DreamMachine.UnityBridge
                 if (_rightPalm.sqrMagnitude > .0001f && intent.sqrMagnitude > .0001f)
                     pose = Quaternion.Slerp(pose, Quaternion.FromToRotation(wrist.TransformDirection(_rightPalm), intent) * pose, _reachWeight);
                 Vector3 goal = Vector3.Lerp(palm, contact.Value, _reachWeight) - pose * (_rightPalm * scale);
+                // Keep reaching right hand/forearm outside the avatar's own torso core cylinder.
+                Vector3 localGoal = _root.InverseTransformPoint(goal);
+                float minLat = 0.20f / Mathf.Max(0.4f, scale);
+                float minFwd = 0.26f / Mathf.Max(0.4f, scale);
+                if (localGoal.x < minLat && localGoal.z < minFwd)
+                {
+                    localGoal.x = Mathf.Max(localGoal.x, minLat);
+                    localGoal.z = Mathf.Max(localGoal.z, minFwd);
+                    goal = _root.TransformPoint(localGoal);
+                }
                 _rightArm.Reach(_root, goal, pose, 1f);
             }
             if (sleeping || seated)

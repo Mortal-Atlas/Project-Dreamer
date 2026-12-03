@@ -189,10 +189,13 @@ namespace DreamMachine.Tests
             SimChild arthur = sim.Find("son");
             InfantState infant = sim.GetInfantState("son");
 
-            void ApplyPhysicalSample(float ageDays, float rollDeg, float chestLiftM, bool quadContact, float crawlStepM, float headDeg, float handLiftM)
+            void ApplyPhysicalSample(float ageDays, float rollDeg, float chestLiftM, bool quadContact,
+                float crawlDistM, float goalProgM, int altCycles, float crawlSec, float peakSpd,
+                bool balancedQuad, bool hasTraction, float headDeg, float handLiftM, bool independent = true)
             {
-                if (infant.RecordFunctionalPhysicalOutcome(ageDays, rollDeg, chestLiftM, quadContact, crawlStepM,
-                    headDeg, handLiftM, stable: true, dayIndex: sim.DayIndex, out string unlocked))
+                if (infant.RecordFunctionalPhysicalOutcome(ageDays, rollDeg, chestLiftM, quadContact,
+                    crawlDistM, goalProgM, altCycles, crawlSec, peakSpd, balancedQuad, hasTraction,
+                    headDeg, handLiftM, stable: true, independent: independent, dayIndex: sim.DayIndex, out string unlocked))
                 {
                     sim.RecordFunctionalMilestone("son", unlocked, "unit-physical-outcome");
                 }
@@ -200,33 +203,52 @@ namespace DreamMachine.Tests
 
             // Stepping without real physical roll/lift must not unlock milestones.
             for (int k = 0; k < 40; k++)
-                ApplyPhysicalSample(arthur.Body.AgeDays, 8f, 0.005f, false, 0f, 5f, 0.02f);
+                ApplyPhysicalSample(arthur.Body.AgeDays, 8f, 0.005f, false, 0f, 0f, 0, 0f, 0f, false, false, 5f, 0.02f);
             Assert.IsFalse(infant.Milestones.RollToSide);
             Assert.AreEqual(MotorStage.Lie, sim.Skeleton.Walkers[FamilySeats.Son].Stage);
 
             // Real roll outcomes unlock RollToSide -> RollToProne -> Roll stage.
             for (int k = 0; k < 5; k++)
-                ApplyPhysicalSample(0.6f, 58f, 0.01f, false, 0f, 18f, 0.14f);
+                ApplyPhysicalSample(0.6f, 58f, 0.01f, false, 0f, 0f, 0, 0f, 0f, false, false, 18f, 0.14f);
             Assert.IsTrue(infant.Milestones.RollToSide);
             Assert.IsTrue(infant.Milestones.ReachGrasp);
 
             for (int k = 0; k < 4; k++)
-                ApplyPhysicalSample(0.6f, 118f, 0.02f, false, 0f, 22f, 0.12f);
+                ApplyPhysicalSample(0.6f, 118f, 0.02f, false, 0f, 0f, 0, 0f, 0f, false, false, 22f, 0.12f);
             Assert.IsTrue(infant.Milestones.RollToProne);
             Assert.GreaterOrEqual((int)sim.Skeleton.Walkers[FamilySeats.Son].Stage, (int)MotorStage.Roll);
 
-            // Tummy-time chest lift -> Quadruped contact -> Actual crawl displacement unlocks Crawling.
+            // Tummy-time chest lift -> QuadrupedSupport (must stay at Roll stage until actual crawling occurs!).
             infant.PostureMode = InfantPostureMode.ProneTummyTime;
             for (int k = 0; k < 5; k++)
-                ApplyPhysicalSample(1.5f, 12f, 0.06f, true, 0.01f, 20f, 0.08f);
+                ApplyPhysicalSample(1.5f, 12f, 0.06f, true, 0.001f, 0f, 0, 0f, 0f, true, false, 20f, 0.08f);
             Assert.IsTrue(infant.Milestones.ProneArmProp);
             Assert.IsTrue(infant.Milestones.QuadrupedSupport);
+            Assert.IsFalse(infant.Milestones.Crawling, "QuadrupedSupport alone must NOT grant Crawling.");
+            Assert.AreEqual(MotorStage.Roll, infant.Milestones.HighestDemonstratedStage());
+            Assert.AreEqual(MotorStage.Roll, sim.Skeleton.Walkers[FamilySeats.Son].Stage);
 
+            // In-place fidgeting or zero goal progress / alternating cycles must NOT unlock Crawling.
             infant.PostureMode = InfantPostureMode.QuadrupedCrawl;
-            for (int k = 0; k < 5; k++)
-                ApplyPhysicalSample(1.8f, 14f, 0.07f, true, 0.05f, 24f, 0.09f);
+            for (int k = 0; k < 4; k++)
+                ApplyPhysicalSample(1.8f, 14f, 0.07f, true, 0.02f, 0f, 0, 0.2f, 0.05f, true, true, 24f, 0.09f);
+            Assert.IsFalse(infant.Milestones.Crawling, "Zero forward goal progress or alternating cycles must not unlock Crawling.");
+
+            // Small genuine limb-driven crawling steps (>= 0.002 m) with alternating cycles & goal progress unlock Crawling!
+            for (int k = 0; k < 6; k++)
+                ApplyPhysicalSample(1.8f, 14f, 0.07f, true, 0.06f, 0.05f, 1, 0.4f, 0.15f, true, true, 24f, 0.09f);
             Assert.IsTrue(infant.Milestones.Crawling);
-            Assert.GreaterOrEqual((int)sim.Skeleton.Walkers[FamilySeats.Son].Stage, (int)MotorStage.Crawl);
+            Assert.GreaterOrEqual(infant.Milestones.TotalCrawlDistanceM, 0.30f);
+            Assert.GreaterOrEqual(infant.Milestones.ForwardGoalProgressM, 0.20f);
+            Assert.GreaterOrEqual(infant.Milestones.AlternatingLimbCycles, 3);
+            Assert.AreEqual(MotorStage.Crawl, sim.Skeleton.Walkers[FamilySeats.Son].Stage);
+
+            // Sleep consolidation & morning wake preserve previously acquired milestones cleanly.
+            sim.ConsolidateNightLearning();
+            sim.OnMorningWake();
+            Assert.IsTrue(infant.Milestones.QuadrupedSupport);
+            Assert.IsTrue(infant.Milestones.Crawling);
+            Assert.AreEqual(MotorStage.Crawl, sim.Skeleton.Walkers[FamilySeats.Son].Stage);
 
             // While held, newborn must still turn head, move limbs, blink, and remain sensorially active.
             infant.BeingHeld = true;
@@ -260,12 +282,12 @@ namespace DreamMachine.Tests
             var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 31);
             sim.EnableHouseholdLife();
             InfantState infant = sim.GetInfantState("daughter");
-            for (int k = 0; k < 5; k++)
+            infant.PostureMode = InfantPostureMode.QuadrupedCrawl;
+            for (int k = 0; k < 6; k++)
             {
-                if (infant.RecordFunctionalPhysicalOutcome(0.9f, 118f, 0.06f, false, 0f, 20f, 0.14f, true, 0, out string m))
+                if (infant.RecordFunctionalPhysicalOutcome(1.8f, 118f, 0.06f, true, 0.06f, 0.05f, 1, 0.4f, 0.16f, true, true, 20f, 0.14f, true, true, 0, out string m))
                     sim.RecordFunctionalMilestone("daughter", m, "checkpoint-test");
             }
-            infant.PostureMode = InfantPostureMode.ProneTummyTime;
             infant.LastPhysicalPosX = 0.62f;
             infant.LastPhysicalPosZ = 1.58f;
             infant.LastPhysicalYawDeg = 42f;
@@ -278,7 +300,12 @@ namespace DreamMachine.Tests
             Assert.IsNotNull(restoredInf);
             Assert.IsTrue(restoredInf.Milestones.RollToProne);
             Assert.IsTrue(restoredInf.Milestones.ProneArmProp);
-            Assert.AreEqual(InfantPostureMode.ProneTummyTime, restoredInf.PostureMode);
+            Assert.IsTrue(restoredInf.Milestones.QuadrupedSupport);
+            Assert.IsTrue(restoredInf.Milestones.Crawling);
+            Assert.GreaterOrEqual(restoredInf.Milestones.TotalCrawlDistanceM, 0.30f);
+            Assert.GreaterOrEqual(restoredInf.Milestones.ForwardGoalProgressM, 0.20f);
+            Assert.GreaterOrEqual(restoredInf.Milestones.AlternatingLimbCycles, 3);
+            Assert.AreEqual(InfantPostureMode.QuadrupedCrawl, restoredInf.PostureMode);
             Assert.IsTrue(restoredInf.HasSavedPhysicalPose);
             Assert.AreEqual(0.62f, restoredInf.LastPhysicalPosX, 1e-3f);
             Assert.AreEqual(1.58f, restoredInf.LastPhysicalPosZ, 1e-3f);
