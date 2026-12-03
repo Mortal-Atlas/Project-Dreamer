@@ -1,5 +1,6 @@
 using System.IO;
 using DreamMachine.Body;
+using DreamMachine.Social;
 using UnityEngine;
 
 namespace DreamMachine.UnityBridge

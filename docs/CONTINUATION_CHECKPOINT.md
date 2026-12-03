@@ -2,6 +2,34 @@
 
 Updated December 2, 2026.
 
+## P0 Unified Runtime Recovery (`integration/dreamer-unified`)
+
+- **P0-1 Initialization & Continuity (`DreamMachineApp.cs`, `DreamMachineApp.LifeFlow.cs`):**
+  - Startup no longer silently loads pre-existing `world.checkpoint` or `agents/*.json` files. It initializes a clean Day 1, tick 0 world with newborn Arthur and Alice (`AgeDays = 0`, `MotorStage.Lie`, empty personal memories) and presents an explicit **New Life / Continue Life** choice overlay (plus **New Life** and **Continue** controls in the Simulation tray).
+  - Pre-existing saves are never modified on New Life startup; when a New Life is later saved, any prior `world.checkpoint` is archived first under `saves/preserved-life-<timestamp>.checkpoint`.
+- **P0-2 Physical Embodiment Stability (`EmbodimentDriver.cs`, `DreamMachineApp.Family.cs`, `CharacterFactory.cs`, `AgeLocomotion.cs`):**
+  - **Root causes eliminated:** (1) `DreamMachineApp.Family.cs` was overwriting joint/pelvis transforms via `ApplyAgeGait` every `Update` on top of active PhysX Rigidbodies; (2) dynamic child Rigidbodies were nested inside parent Rigidbody transforms, causing Unity Transform double-transformation and `ConfigurableJoint` projection spikes; (3) unscaled `positionSpring = 180` on low-inertia newborn/hand/foot bones caused `ω·dt >> 2` solver instability; (4) `pelvis` alone carried full articulated weight, creating an inverted pendulum that tipped adults over; (5) legacy exterior `Home` cube collider sat inside the Living Room; (6) `Adjacent` ignore checks missed hip/pelvis and shoulder/chest pairs.
+  - **Fixes:** Flattened ragdoll bones into sibling Rigidbodies under the actor root; sized every `CapsuleCollider` from `HumanoidDimensions` (accounting for `lossyScale`); replaced arbitrary gains with exact inertia-tensor critical damping (`k = I·ω²`, `c = 2·I·ω`, `ω·dt ≤ 0.28`) + inertia floor; split postural gravity compensation across `pelvis` and `chest` with shortest-arc full-body torque; preserved gentle newborn supine motor babbling (`UseExternalPhysicalFeedback = true`).
+  - **Measured Unity 6000.3.19f1 PlayMode PhysX stability (60 `FixedUpdate` steps):**
+    - `Arthur`: `stage=Lie`, `y=0.108 m`, `w=0.57 rad/s`, `tilt=4.5°`, `overlaps=0`, `motion=1.827 rad`
+    - `Alice`: `stage=Lie`, `y=0.107 m`, `w=0.57 rad/s`, `tilt=3.8°`, `overlaps=0`, `motion=1.827 rad`
+    - `Merlin`: `stage=Walk`, `y=0.740 m`, `w=1.77 rad/s`, `tilt=20.9°`, `overlaps=0`, `motion=10.072 rad`
+    - `Marie`: `stage=Walk`, `y=0.881 m`, `w=1.71 rad/s`, `tilt=17.7°`, `overlaps=0`, `motion=10.072 rad`
+- **P0-3 Audio Comfort & Mixer (`DreamMachineApp.Audio.cs`, `DreamAudio.cs`, `HumanVoiceStub.cs`):**
+  - Eliminated unconditional per-frame 4-voice Pink Trombone droning, Day-1 nonstop New Year singing, loud unfiltered ambience (`volume=1`), and the duplicate `HumanVoiceStub` on `DreamMachine`.
+  - Silence is now the strict default when paused, sleeping, fast-forwarding, or not vocalizing; active voices use smooth raised-cosine turn-taking bursts, de-click envelopes, soft limiting (`±0.7`), and `MaxSimultaneousVoices = 2`.
+  - Added independent **Master**, **Voice**, **Ambience**, and **Music** (default `0%`) sliders + **Mute** (`M` key) in a new **Audio** tray reachable from the top bar and Simulation tray.
+- **P0-4 Closed-Loop Physical Learning, Consolidation & Observatories (`WorldSimulation.cs`, `Libraries.cs`, `DreamMachineApp.Living.cs`, `LibraryObservatoryWindow.cs`, `BodyObservatoryWindow.cs`):**
+  - Wired real Unity PhysX joint error, stability, and externally observed mentor joint radians (zero weight/controller copying) into `WorldSimulation.RecordPhysicalLearningOutcome(...)` → Library II hypotheses (`hyp:*`) + strictly append-only Library III lived records & amendments (`skill:*`, `affordance:*`) + `FamilyWalker.RecordMeasuredPractice(...)`.
+  - Wired Day→Night transition (`BeginNight`) to `WorldSimulation.ConsolidateNightLearning()`, recording `dream:consolidated:dayN` (Library II) and `sleep:consolidation` (Library III) and tightening exploration noise for next-day retention.
+  - Added live Play Mode Three-Library inspection to **Library Observatory** and live `EmbodimentDriver` stability telemetry to **Body Observatory** and the **Life & experience** tray.
+  - **Measured Unity PlayMode learning telemetry:** `Arthur attempts=6, successes=6, err=0.624 → 0.521 rad, lib3=11 records (17 append-only appendices)`, overnight consolidation `ConsolidatedDays >= 1` with reduced exploration noise, and clean checkpoint save/restore round-trip.
+- **Full automated verification (`scripts/verify_slice.ps1 -RunUnity -RunPlayMode`):**
+  - Asset metadata: `0` duplicates, `0` missing, `0` orphans; JSON manifests valid.
+  - Release `.NET`: **209/209 passed** (`0` failed, `0` skipped).
+  - Unity 6000.3.19f1 EditMode: **210/210 passed** (`0` failed, `0` skipped, exit `0`).
+  - Unity 6000.3.19f1 PlayMode: **3/3 passed** (`0` failed, `0` skipped, exit `0`).
+
 ## Unified integration branch (`integration/dreamer-unified`) & H15 vertical slices
 
 - Branch `integration/dreamer-unified` (non-`main`; targeting protected `main` via PR, leaving owner review and merge to the owner). Built in an isolated git worktree (`D:\Games\Project Dreamer\dreamer-integration`) so the owner's main workspace and open Unity Editor remain completely untouched.

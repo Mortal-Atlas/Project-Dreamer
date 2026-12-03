@@ -2,6 +2,7 @@ using System.Collections;
 using System.IO;
 using DreamMachine.Body;
 using DreamMachine.Sim;
+using DreamMachine.Social;
 using DreamMachine.UnityBridge;
 using NUnit.Framework;
 using UnityEngine;
@@ -51,12 +52,16 @@ namespace DreamMachine.PlayModeTests
             Assert.AreEqual(MotorStage.Lie, app.Simulation.Skeleton.Walkers[FamilySeats.Son].Stage);
             Assert.AreEqual(MotorStage.Lie, app.Simulation.Skeleton.Walkers[FamilySeats.Daughter].Stage);
 
-            // Step real Unity PhysX FixedUpdates (~0.9 seconds of physics).
-            for (int f = 0; f < 45; f++)
+            // Step real Unity PhysX FixedUpdates (~1.2 seconds of physics) so bodies settle and babble naturally.
+            for (int f = 0; f < 60; f++)
+            {
                 yield return new WaitForFixedUpdate();
+                if ((f % 10) == 0) yield return null;
+            }
 
             var drivers = Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None);
             Assert.AreEqual(4, drivers.Length, "Expected 4 physically driven family bodies.");
+            bool sawBabyBabble = false;
             for (int i = 0; i < drivers.Length; i++)
             {
                 var d = drivers[i];
@@ -65,10 +70,15 @@ namespace DreamMachine.PlayModeTests
                 Assert.IsTrue(float.IsFinite(pos.x) && float.IsFinite(pos.y) && float.IsFinite(pos.z), d.name + " position non-finite.");
                 Assert.Greater(pos.y, 0.02f, d.name + " fell through floor: y=" + pos.y);
                 Assert.Less(pos.y, 2.0f, d.name + " exploded vertically: y=" + pos.y);
-                Assert.Less(d.CurrentPeakAngularSpeed, 6.5f, d.name + " spinning/shaking violently: w=" + d.CurrentPeakAngularSpeed);
+                Assert.Less(d.CurrentPeakAngularSpeed, 5.5f, $"{d.name} spinning/shaking violently: w={d.CurrentPeakAngularSpeed:F2} on {d.PeakAngularBone}");
                 Assert.AreEqual(0, d.LastOverlaps, d.name + " has internal self-overlaps: " + d.LastOverlaps);
-                Assert.IsTrue(d.IsPhysicallyStable, $"{d.name} unstable: w={d.CurrentPeakAngularSpeed:F2}, tilt={d.CurrentTiltErrorDeg:F1}");
+                Assert.IsTrue(d.IsPhysicallyStable, $"{d.name} unstable: y={pos.y:F2}, w={d.CurrentPeakAngularSpeed:F2}, tilt={d.CurrentTiltErrorDeg:F1}, overlaps={d.LastOverlaps}");
+                if ((d.name == "Arthur" || d.name == "Alice") && d.CumulativeJointMotionRad > 0.01f)
+                    sawBabyBabble = true;
+                Debug.Log($"[PlayModeBody] {d.name}: stage={d.ShownStage}, y={pos.y:F3}m, w={d.CurrentPeakAngularSpeed:F2}rad/s, tilt={d.CurrentTiltErrorDeg:F1}deg, overlaps={d.LastOverlaps}, motion={d.CumulativeJointMotionRad:F3}rad");
             }
+            Assert.IsTrue(sawBabyBabble, "Expected intentional newborn motor babbling motion.");
+            Debug.Log("[PlayModeVerify] Day1 newborn stability & babble PASSED for all 4 bodies (0 overlaps).");
         }
 
         [UnityTest]
@@ -129,25 +139,46 @@ namespace DreamMachine.PlayModeTests
             Assert.IsTrue(arthurWalker.UseExternalPhysicalFeedback, "Play Mode must gate motor learning on Unity PhysX feedback.");
 
             // Run real Unity Play Mode Update + FixedUpdate frames across several physical feedback cycles.
-            for (int step = 0; step < 5; step++)
+            for (int step = 0; step < 6; step++)
             {
                 sim.RunTicks(22);
+                yield return new WaitForFixedUpdate();
                 yield return new WaitForFixedUpdate();
                 yield return null;
             }
 
             SimChild arthur = sim.Find("son");
-            Assert.Greater(arthurWalker.PhysicalAttempts, 0, "Expected real Unity PhysX feedback attempts.");
-            Assert.Greater(arthur.State.Library.Count, 0, "Expected Library III lived records from Unity physics.");
-            Assert.Greater(arthur.State.Library.AppendixCount, 0, "Expected append-only Library III appendices.");
+            SimChild alice = sim.Find("daughter");
+            var aliceWalker = sim.Skeleton.Walkers[FamilySeats.Daughter];
+            Assert.GreaterOrEqual(arthurWalker.PhysicalAttempts, 3, "Expected repeated real Unity PhysX feedback attempts for Arthur.");
+            Assert.GreaterOrEqual(aliceWalker.PhysicalAttempts, 3, "Expected repeated real Unity PhysX feedback attempts for Alice.");
+            Assert.Greater(arthurWalker.PhysicalSuccesses, 0, "Expected measurable physical success for Arthur.");
+            Assert.Greater(arthur.State.Library.Count, 1, "Expected Library II + III records from Unity physics.");
+            Assert.Greater(arthur.State.Library.AppendixCount, arthur.State.Library.Count, "Expected append-only Library III amendments across repeated attempts.");
+            Assert.Greater(alice.State.Library.Count, 1, "Expected Alice to build her own independent memories.");
 
-            // Transition cleanly into night and verify overnight consolidation.
+            // Verify all three libraries hold meaningful entries (Lib I anatomy/priors, Lib II hypotheses, Lib III lived evidence).
+            Assert.Greater(arthur.State.Anatomy.AtAge(WorldSimulation.AnatomyAge(arthur.Body.AgeDays)).Height, 0.4f);
+            bool hasLib2 = false, hasLib3 = false;
+            foreach (var b in arthur.State.Library.All())
+            {
+                if (b.Id.StartsWith("hyp:")) hasLib2 = true;
+                if (b.Id.StartsWith("skill:") || b.Id.StartsWith("affordance:")) hasLib3 = true;
+            }
+            Assert.IsTrue(hasLib2, "Expected Library II hypothesis records.");
+            Assert.IsTrue(hasLib3, "Expected Library III firsthand physical outcome records.");
+
+            // Transition cleanly into night and verify overnight consolidation & noise reduction.
+            float noiseBefore = arthurWalker.ExplorationNoise;
             sim.SimSeconds = WorldSimulation.AwakeLength + 0.1f;
             yield return null;
             yield return null;
             Assert.IsTrue(sim.IsNight);
             Assert.GreaterOrEqual(arthurWalker.ConsolidatedDays, 1, "Expected overnight consolidation upon nightfall.");
+            Assert.Less(arthurWalker.ExplorationNoise, noiseBefore, "Expected overnight consolidation to tighten exploration noise.");
             Assert.IsNotNull(arthur.State.Library.GetOrNull("sleep:consolidation"));
+            Assert.IsNotNull(arthur.State.Library.GetOrNull("dream:consolidated:day1"));
+            Debug.Log($"[PlayModeVerify] Learning & consolidation PASSED: Arthur attempts={arthurWalker.PhysicalAttempts}, successes={arthurWalker.PhysicalSuccesses}, err={arthurWalker.InitialAttemptError:F3}->{arthurWalker.LastAttemptError:F3}, lib3={arthur.State.Library.Count} ({arthur.State.Library.AppendixCount} apps).");
 
             // Verify checkpoint persistence round-trip preserves full learned state.
             string tempCheckpoint = Path.Combine(Path.GetTempPath(), "dreamer_playmode_" + System.Guid.NewGuid().ToString("N") + ".checkpoint");

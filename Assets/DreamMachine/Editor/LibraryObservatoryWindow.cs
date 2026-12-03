@@ -94,7 +94,7 @@ namespace DreamMachine.EditorTools
         void DrawLiveHousehold(WorldSimulation sim)
         {
             string id = _liveChild == 0 ? "son" : "daughter";
-            int seat = _liveChild == 0 ? DreamMachine.Body.FamilySeats.Son : DreamMachine.Body.FamilySeats.Daughter;
+            int seat = _liveChild == 0 ? DreamMachine.Social.FamilySeats.Son : DreamMachine.Social.FamilySeats.Daughter;
             SimChild child = sim.Find(id);
             if (child == null)
             {
@@ -128,7 +128,8 @@ namespace DreamMachine.EditorTools
                 if (sim.Skeleton != null)
                 {
                     var mind = sim.Skeleton.Memory.Minds[seat];
-                    EditorGUILayout.LabelField("Habit loops & memory bytes", $"{mind.Habits.Count} habits · {mind.BytesUsed} B");
+                    int activeHabits = mind.Habits.Active.Count(h => h.SituationId != 0);
+                    EditorGUILayout.LabelField("Habit loops & memory bytes", $"{activeHabits} habits · {mind.BytesUsed} B");
                 }
             }
             else if (_shelf == 1) // Library II: Hypotheses & Dreams

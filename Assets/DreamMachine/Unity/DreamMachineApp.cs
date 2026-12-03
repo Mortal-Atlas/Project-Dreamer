@@ -1294,6 +1294,14 @@ namespace DreamMachine.UnityBridge
             roof.transform.position = new Vector3(0f, 1.55f, -1.4f);
             roof.transform.localScale = new Vector3(2.7f, 0.28f, 1.9f);
             roof.GetComponent<Renderer>().sharedMaterial = CharacterFactory.MakeMaterial(_unlit, new Color(0.45f, 0.22f, 0.18f), 0);
+            if (_sim != null && _sim.Home != null)
+            {
+                // Living mode builds its own interior room; keep the legacy yard exterior visual non-blocking.
+                var hc = home.GetComponent<Collider>(); if (hc != null) Destroy(hc);
+                var rc = roof.GetComponent<Collider>(); if (rc != null) Destroy(rc);
+                home.SetActive(false);
+                roof.SetActive(false);
+            }
         }
 
         void OnDestroy()

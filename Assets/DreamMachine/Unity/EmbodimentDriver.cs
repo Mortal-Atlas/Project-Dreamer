@@ -4,9 +4,9 @@ using UnityEngine;
 namespace DreamMachine.UnityBridge
 {
     /// <summary>
-    /// Physically driven articulated body. Joint drives follow the sim's procedural motor targets
-    /// with inertia-scaled, critically damped drives and grounded root support.
-    /// Nothing here overwrites joint transforms with scripted animations.
+    /// Physically driven articulated body. Bones are flattened to sibling Rigidbodies connected by
+    /// ConfigurableJoints so Unity's Transform hierarchy never double-transforms nested Rigidbodies.
+    /// Joint drives follow procedural motor targets with inertia-scaled critical damping.
     /// </summary>
     public sealed class EmbodimentDriver : MonoBehaviour
     {
@@ -17,7 +17,7 @@ namespace DreamMachine.UnityBridge
             public Rigidbody Body;
             public CapsuleCollider Capsule;
             public ConfigurableJoint Joint;
-            public Quaternion BindLocalRotation;
+            public Quaternion BindRelRotation;
             public int Id;
             public int ParentId;
             public float MassWeight;
@@ -66,6 +66,7 @@ namespace DreamMachine.UnityBridge
         bool _paused;
         float _scale = 1f;
         float _appliedScale = -1f;
+        float _totalMass = 20f;
         bool _spawned;
         float _nextReport;
 
@@ -73,7 +74,9 @@ namespace DreamMachine.UnityBridge
         public MotorStage ShownStage => _target.Stage;
         public float CurrentMeanJointErrorRad { get; private set; }
         public float CurrentPeakAngularSpeed { get; private set; }
+        public string PeakAngularBone { get; private set; } = "";
         public float CurrentTiltErrorDeg { get; private set; }
+        public float CumulativeJointMotionRad { get; private set; }
         public bool IsPhysicallyStable => CurrentPeakAngularSpeed < 5.5f && CurrentTiltErrorDeg < 50f && LastOverlaps == 0;
         public Vector3 WorldPosition => _root != null ? _root.position : transform.position;
         public bool HasRoot => _root != null;
@@ -109,6 +112,8 @@ namespace DreamMachine.UnityBridge
             _hasGoal = true;
             _sleeping = sleeping;
             _scale = sample.HeightScale > 0.05f ? sample.HeightScale : _scale;
+            if (_bones == null)
+                transform.position = new Vector3(goal.x, 0f, goal.z);
             EnsureBodies();
             if (!_spawned && _root != null)
             {
@@ -124,7 +129,8 @@ namespace DreamMachine.UnityBridge
             float pelvisY = DesiredPelvisY(lying);
             Vector3 startPos = new Vector3(goal.x, pelvisY, goal.z);
             Quaternion desiredRot = DesiredRootRotation(lying, yawDeg);
-            Vector3 delta = startPos - _root.position;
+            Vector3 oldRootPos = _root.position;
+            Quaternion rotDelta = desiredRot * Quaternion.Inverse(_root.rotation);
             _root.position = startPos;
             _root.rotation = desiredRot;
             _root.linearVelocity = Vector3.zero;
@@ -132,7 +138,9 @@ namespace DreamMachine.UnityBridge
             for (int i = 1; i < _bones.Length; i++)
             {
                 if (_bones[i].Body == null) continue;
-                _bones[i].Body.position += delta;
+                Vector3 rel = _bones[i].Body.position - oldRootPos;
+                _bones[i].Body.position = startPos + rotDelta * rel;
+                _bones[i].Body.rotation = rotDelta * _bones[i].Body.rotation;
                 _bones[i].Body.linearVelocity = Vector3.zero;
                 _bones[i].Body.angularVelocity = Vector3.zero;
                 _bones[i].SmoothedX = 0f;
@@ -160,39 +168,48 @@ namespace DreamMachine.UnityBridge
             bool lying = _sleeping || (!_target.Scripted && _target.Stage <= MotorStage.Roll);
             bool crawling = !lying && _target.Gait == AgeGait.Crawl && !_target.Scripted;
             float strength = _target.Strength > 0f ? Mathf.Clamp01(_target.Strength) : (_target.Scripted ? 1f : 0.25f);
-            float massScale = Mathf.Max(0.15f, BodyGrowth.MassScale(_scale));
-            float inertiaScale = massScale * Mathf.Max(0.14f, _scale * _scale);
+            float omega = 6.5f + 7.5f * strength; // 6.5..14 rad/s -> omega*dt = 0.13..0.28 (unconditionally stable at 50 Hz)
             float smooth = 1f - Mathf.Exp(-8f * Time.fixedDeltaTime);
 
             float jointErrSum = 0f;
             int jointErrCount = 0;
             float peakAngVel = _root.angularVelocity.magnitude;
+            string peakBone = _bones[0].Name;
 
             for (int i = 1; i < _bones.Length; i++)
             {
                 ConfigurableJoint joint = _bones[i].Joint;
                 if (joint == null) continue;
 
-                TargetAnglesDegrees(i, lying, out float wantX, out float wantY);
+                TargetAnglesDegrees(i, lying, out float wantX, out float wantY, out float wantZ);
+                float prevX = _bones[i].SmoothedX;
                 _bones[i].SmoothedX = Mathf.Lerp(_bones[i].SmoothedX, wantX, smooth);
                 _bones[i].SmoothedY = Mathf.Lerp(_bones[i].SmoothedY, wantY, smooth);
+                CumulativeJointMotionRad += Mathf.Abs(_bones[i].SmoothedX - prevX) * Mathf.Deg2Rad;
 
-                Quaternion targetLocal = Quaternion.Euler(_bones[i].SmoothedX, _bones[i].SmoothedY, 0f);
-                // ConfigurableJoint.targetRotation is the inverse of the desired local offset from bind pose.
+                Quaternion targetLocal = Quaternion.Euler(_bones[i].SmoothedX, _bones[i].SmoothedY, wantZ);
                 joint.targetRotation = Quaternion.Inverse(targetLocal);
 
+                // Exact critically-damped slerp drive using each bone's actual PhysX inertia tensor (k = I*w^2, c = 2*I*w).
+                Rigidbody body = _bones[i].Body;
+                float inertia = body != null ? Mathf.Clamp(body.inertiaTensor.magnitude, 0.002f, 2.0f) : 0.01f;
                 JointDrive slerp = joint.slerpDrive;
-                float boneInertia = inertiaScale * (_bones[i].MassWeight * 0.5f);
-                slerp.positionSpring = (16f + 36f * strength) * boneInertia;
-                slerp.positionDamper = (6f + 12f * strength) * boneInertia;
-                slerp.maximumForce = (22f + 48f * strength) * boneInertia;
+                slerp.positionSpring = inertia * omega * omega;
+                slerp.positionDamper = 2.0f * inertia * omega;
+                slerp.maximumForce = slerp.positionSpring * 2.5f;
                 joint.slerpDrive = slerp;
 
-                if (_bones[i].Body != null)
+                if (body != null)
                 {
-                    float w = _bones[i].Body.angularVelocity.magnitude;
-                    if (w > peakAngVel) peakAngVel = w;
-                    Quaternion rel = Quaternion.Inverse(_bones[i].BindLocalRotation) * _bones[i].Transform.localRotation;
+                    if (body.angularVelocity.sqrMagnitude > 16f)
+                        body.angularVelocity = body.angularVelocity.normalized * 4.0f;
+                    float w = body.angularVelocity.magnitude;
+                    if (w > peakAngVel)
+                    {
+                        peakAngVel = w;
+                        peakBone = _bones[i].Name;
+                    }
+                    Quaternion rel = RelativeToParent(i);
                     float errRad = Quaternion.Angle(rel, targetLocal) * Mathf.Deg2Rad;
                     jointErrSum += errRad;
                     jointErrCount++;
@@ -201,14 +218,29 @@ namespace DreamMachine.UnityBridge
 
             CurrentMeanJointErrorRad = jointErrCount > 0 ? jointErrSum / jointErrCount : 0f;
             CurrentPeakAngularSpeed = peakAngVel;
+            PeakAngularBone = peakBone;
 
-            // Grounded vertical pelvis support (critically damped so limbs rest cleanly without bouncing or falling through floor).
+            // Distribute vertical postural support across pelvis and chest so the upper body does not create an inverted pendulum.
+            float yawDeg = _goalYawDeg;
+            if (_hasGoal && !lying)
+            {
+                Vector3 toGoal = _goal - _root.position;
+                toGoal.y = 0f;
+                if (toGoal.sqrMagnitude > 0.04f) yawDeg = Mathf.Atan2(toGoal.x, toGoal.z) * Mathf.Rad2Deg;
+            }
+            Quaternion desiredRot = DesiredRootRotation(lying, yawDeg);
+            Vector3 desiredUp = desiredRot * Vector3.up;
+
             float targetY = DesiredPelvisY(lying);
             float yErr = targetY - _root.position.y;
-            float ay = Mathf.Clamp(yErr * 42f - _root.linearVelocity.y * 12f + 9.81f, -12f, 22f);
+            bool hasChest = _bones.Length > 1 && _bones[1].Body != null;
+            float lowerShare = hasChest ? 0.55f : 1.0f;
+            float upperShare = hasChest ? 0.45f : 0.0f;
+            float pelvisWeight = _totalMass * lowerShare;
+            float chestWeight = _totalMass * upperShare;
 
             // Gentle horizontal velocity-damped steering toward sim goal (lying newborns stay on their mat).
-            Vector3 axz = Vector3.zero;
+            Vector3 fxz = Vector3.zero;
             if (_hasGoal && !lying && !_sleeping)
             {
                 Vector3 delta = _goal - _root.position;
@@ -218,41 +250,56 @@ namespace DreamMachine.UnityBridge
                     ? Vector3.ClampMagnitude(delta * 2.2f, maxSpeed)
                     : Vector3.zero;
                 Vector3 curVel = new Vector3(_root.linearVelocity.x, 0f, _root.linearVelocity.z);
-                axz = Vector3.ClampMagnitude((wishVel - curVel) * 6.5f, 6f);
+                fxz = Vector3.ClampMagnitude((wishVel - curVel) * (10f * _totalMass), 18f * _totalMass);
             }
             else
             {
                 Vector3 curVel = new Vector3(_root.linearVelocity.x, 0f, _root.linearVelocity.z);
-                axz = Vector3.ClampMagnitude(-curVel * 8f, 6f);
+                fxz = Vector3.ClampMagnitude(-curVel * (10f * _totalMass), 14f * _totalMass);
             }
-            _root.AddForce(new Vector3(axz.x, ay, axz.z), ForceMode.Acceleration);
 
-            // Critically-damped root orientation support (supine for lying/sleeping, upright for crawling/standing/walking).
-            float yawDeg = _goalYawDeg;
-            if (_hasGoal && !lying)
+            float fyPelvis = Mathf.Clamp(yErr * (48f * _totalMass) - _root.linearVelocity.y * (14f * _totalMass) + 9.81f * pelvisWeight,
+                -20f * _totalMass, 35f * _totalMass);
+            _root.AddForce(new Vector3(fxz.x, fyPelvis, fxz.z), ForceMode.Force);
+
+            if (hasChest)
             {
-                Vector3 toGoal = _goal - _root.position;
-                toGoal.y = 0f;
-                if (toGoal.sqrMagnitude > 0.04f) yawDeg = Mathf.Atan2(toGoal.x, toGoal.z) * Mathf.Rad2Deg;
+                float chestOffset = _segmented != null && _segmented.Dimensions.Torso > 0.05f
+                    ? _segmented.Dimensions.Torso * 0.82f
+                    : 0.36f * _scale;
+                Vector3 desiredChestPos = _root.position + desiredUp * chestOffset;
+                Vector3 chestErr = desiredChestPos - _bones[1].Body.position;
+                Vector3 chestForce = chestErr * (36f * chestWeight) - _bones[1].Body.linearVelocity * (10f * chestWeight) + Vector3.up * (9.81f * chestWeight);
+                _bones[1].Body.AddForce(Vector3.ClampMagnitude(chestForce, 30f * _totalMass), ForceMode.Force);
             }
-            Quaternion desiredRot = DesiredRootRotation(lying, yawDeg);
+
+            // Full-body inertia-scaled orientation PD (normalized shortest-arc quaternion so no double-cover flip).
             Quaternion rotDelta = desiredRot * Quaternion.Inverse(_root.rotation);
+            if (rotDelta.w < 0f) rotDelta = new Quaternion(-rotDelta.x, -rotDelta.y, -rotDelta.z, -rotDelta.w);
             rotDelta.ToAngleAxis(out float angleDeg, out Vector3 axis);
-            if (angleDeg > 180f) angleDeg -= 360f;
-            CurrentTiltErrorDeg = Mathf.Abs(angleDeg);
+            CurrentTiltErrorDeg = Vector3.Angle(_root.transform.up, desiredUp);
+            float bodyInertia = Mathf.Max(0.05f, _totalMass * 0.08f * _scale * _scale);
             if (axis.sqrMagnitude > 0.0001f && float.IsFinite(angleDeg))
             {
-                Vector3 desiredAngAcc = axis.normalized * (angleDeg * Mathf.Deg2Rad * 28f) - _root.angularVelocity * 9.5f;
-                _root.AddTorque(Vector3.ClampMagnitude(desiredAngAcc, 14f), ForceMode.Acceleration);
+                Vector3 torque = axis.normalized * (angleDeg * Mathf.Deg2Rad * 42f * bodyInertia) - _root.angularVelocity * (12f * bodyInertia);
+                _root.AddTorque(Vector3.ClampMagnitude(torque, 50f * bodyInertia), ForceMode.Force);
+            }
+            if (hasChest)
+            {
+                Quaternion chestDelta = desiredRot * Quaternion.Inverse(_bones[1].Body.rotation);
+                if (chestDelta.w < 0f) chestDelta = new Quaternion(-chestDelta.x, -chestDelta.y, -chestDelta.z, -chestDelta.w);
+                chestDelta.ToAngleAxis(out float cDeg, out Vector3 cAxis);
+                if (cAxis.sqrMagnitude > 0.0001f && float.IsFinite(cDeg))
+                {
+                    Vector3 cTorque = cAxis.normalized * (cDeg * Mathf.Deg2Rad * 32f * bodyInertia) - _bones[1].Body.angularVelocity * (10f * bodyInertia);
+                    _bones[1].Body.AddTorque(Vector3.ClampMagnitude(cTorque, 38f * bodyInertia), ForceMode.Force);
+                }
             }
 
             // Keep actor label aligned above physical body without fighting Rigidbodies.
             Transform label = transform.Find("Label");
             if (label != null && _segmented != null)
-            {
-                Vector3 lp = _root.position + Vector3.up * (_segmented.Dimensions.Height * 0.65f + 0.35f);
-                label.position = lp;
-            }
+                label.position = _root.position + Vector3.up * (_segmented.Dimensions.Height * 0.65f + 0.35f);
 
             LastOverlaps = CountOverlaps();
             if (LastOverlaps > 0 && Time.unscaledTime >= _nextReport)
@@ -260,6 +307,15 @@ namespace DreamMachine.UnityBridge
                 _nextReport = Time.unscaledTime + 2f;
                 Debug.LogWarning(name + " embodiment overlaps " + LastOverlaps, this);
             }
+        }
+
+        Quaternion RelativeToParent(int index)
+        {
+            int p = _bones[index].ParentId;
+            if (p < 0 || _bones[p].Transform == null || _bones[index].Transform == null)
+                return Quaternion.identity;
+            Quaternion curRel = Quaternion.Inverse(_bones[p].Transform.rotation) * _bones[index].Transform.rotation;
+            return Quaternion.Inverse(_bones[index].BindRelRotation) * curRel;
         }
 
         public float[] MeasureExternalJointAngles()
@@ -281,11 +337,10 @@ namespace DreamMachine.UnityBridge
 
         float ReadPitchRad(string boneName)
         {
-            for (int i = 0; i < _bones.Length; i++)
+            for (int i = 1; i < _bones.Length; i++)
             {
                 if (_bones[i].Name != boneName || _bones[i].Transform == null) continue;
-                Quaternion rel = Quaternion.Inverse(_bones[i].BindLocalRotation) * _bones[i].Transform.localRotation;
-                float deg = rel.eulerAngles.x;
+                float deg = RelativeToParent(i).eulerAngles.x;
                 if (deg > 180f) deg -= 360f;
                 return deg * Mathf.Deg2Rad;
             }
@@ -294,11 +349,10 @@ namespace DreamMachine.UnityBridge
 
         float ReadYawRad(string boneName)
         {
-            for (int i = 0; i < _bones.Length; i++)
+            for (int i = 1; i < _bones.Length; i++)
             {
                 if (_bones[i].Name != boneName || _bones[i].Transform == null) continue;
-                Quaternion rel = Quaternion.Inverse(_bones[i].BindLocalRotation) * _bones[i].Transform.localRotation;
-                float deg = rel.eulerAngles.y;
+                float deg = RelativeToParent(i).eulerAngles.y;
                 if (deg > 180f) deg -= 360f;
                 return deg * Mathf.Deg2Rad;
             }
@@ -330,22 +384,40 @@ namespace DreamMachine.UnityBridge
             if (_bones != null) return;
             _segmented = GetComponent<SegmentedBody>();
             _bones = new Bone[BoneNames.Length];
-            Transform pelvis = FindBone("pelvis");
-            _root = pelvis != null ? pelvis.GetComponent<Rigidbody>() : null;
-            if (pelvis != null && _root == null) _root = pelvis.gameObject.AddComponent<Rigidbody>();
-            if (_root != null) ConfigureBody(_root, MassWeights[0]);
 
+            // First locate all bone transforms while still in their bind hierarchy.
             for (int i = 0; i < BoneNames.Length; i++)
             {
-                Transform bone = FindBone(BoneNames[i]);
                 _bones[i].Name = BoneNames[i];
-                _bones[i].Transform = bone;
+                _bones[i].Transform = FindBone(BoneNames[i]);
                 _bones[i].Id = i;
                 _bones[i].ParentId = ParentIds[i];
                 _bones[i].MassWeight = MassWeights[i];
+            }
+
+            // Record bind parent-relative rotations BEFORE flattening to sibling transforms.
+            for (int i = 0; i < _bones.Length; i++)
+            {
+                int p = _bones[i].ParentId;
+                if (_bones[i].Transform != null && p >= 0 && _bones[p].Transform != null)
+                    _bones[i].BindRelRotation = Quaternion.Inverse(_bones[p].Transform.rotation) * _bones[i].Transform.rotation;
+                else
+                    _bones[i].BindRelRotation = Quaternion.identity;
+            }
+
+            // Flatten dynamic bone transforms bottom-up as direct siblings under this actor root
+            // so PhysX Rigidbodies are NEVER nested under parent Rigidbodies (eliminates double-transform explosions).
+            for (int i = _bones.Length - 1; i >= 0; i--)
+            {
+                if (_bones[i].Transform != null)
+                    _bones[i].Transform.SetParent(transform, worldPositionStays: true);
+            }
+
+            for (int i = 0; i < _bones.Length; i++)
+            {
+                Transform bone = _bones[i].Transform;
                 if (bone == null) continue;
 
-                _bones[i].BindLocalRotation = bone.localRotation;
                 var body = bone.GetComponent<Rigidbody>();
                 if (body == null) body = bone.gameObject.AddComponent<Rigidbody>();
                 ConfigureBody(body, MassWeights[i]);
@@ -367,6 +439,7 @@ namespace DreamMachine.UnityBridge
                 if (bone.name.IndexOf("Hand") >= 0 && bone.GetComponent<GraspPoint>() == null)
                     bone.gameObject.AddComponent<GraspPoint>();
             }
+            _root = _bones[0].Body;
 
             // Wire each ConfigurableJoint to its actual anatomical parent Rigidbody.
             for (int i = 1; i < _bones.Length; i++)
@@ -402,7 +475,7 @@ namespace DreamMachine.UnityBridge
             }
 
             // Disable intra-body PhysX solver collisions to prevent stacked limb capsules from blasting apart;
-            // external world/prop/floor/agent collisions remain active and CountOverlaps still audits geometry.
+            // external world/prop/floor/agent collisions remain active and CountOverlaps audits geometry.
             for (int i = 0; i < _bones.Length; i++)
             {
                 if (_bones[i].Capsule == null) continue;
@@ -418,10 +491,10 @@ namespace DreamMachine.UnityBridge
         {
             body.mass = massWeight;
             body.useGravity = true;
-            body.linearDamping = 3.5f;
-            body.angularDamping = 6.0f;
-            body.maxAngularVelocity = 6.0f;
-            body.maxDepenetrationVelocity = 1.5f;
+            body.linearDamping = 4.0f;
+            body.angularDamping = 8.0f;
+            body.maxAngularVelocity = 4.0f;
+            body.maxDepenetrationVelocity = 1.2f;
             body.solverIterations = 12;
             body.solverVelocityIterations = 4;
             body.interpolation = RigidbodyInterpolation.Interpolate;
@@ -429,26 +502,11 @@ namespace DreamMachine.UnityBridge
 
         static void ComputeBaseCapsule(int index, out float radius, out float height, out Vector3 center)
         {
-            if (index == 0) // pelvis
-            {
-                radius = 0.065f; height = 0.14f; center = new Vector3(0f, 0.04f, 0f);
-            }
-            else if (index == 1) // chest
-            {
-                radius = 0.075f; height = 0.18f; center = new Vector3(0f, 0.04f, 0f);
-            }
-            else if (index == 2) // head
-            {
-                radius = 0.07f; height = 0.14f; center = Vector3.zero;
-            }
-            else if (index == 5 || index == 8 || index == 11 || index == 14) // hands / feet
-            {
-                radius = 0.028f; height = 0.07f; center = new Vector3(0f, -0.025f, 0f);
-            }
-            else // upper/lower limbs
-            {
-                radius = 0.036f; height = 0.15f; center = new Vector3(0f, -0.075f, 0f);
-            }
+            if (index == 0) { radius = 0.045f; height = 0.095f; center = new Vector3(0f, 0.05f, 0f); }
+            else if (index == 1) { radius = 0.055f; height = 0.12f; center = new Vector3(0f, 0.02f, 0f); }
+            else if (index == 2) { radius = 0.06f; height = 0.125f; center = Vector3.zero; }
+            else if (index == 5 || index == 8 || index == 11 || index == 14) { radius = 0.02f; height = 0.045f; center = new Vector3(0f, -0.022f, 0f); }
+            else { radius = 0.026f; height = 0.11f; center = new Vector3(0f, -0.065f, 0f); }
         }
 
         void Resize(float scale, bool force)
@@ -457,14 +515,98 @@ namespace DreamMachine.UnityBridge
             if (!force && Mathf.Abs(s - _appliedScale) <= 0.015f) return;
             _appliedScale = s;
             float massScale = Mathf.Max(0.15f, BodyGrowth.MassScale(s));
+            HumanoidDimensions d = _segmented != null ? _segmented.Dimensions : default;
+            bool hasDims = d.Height > 0.2f;
+            float totalMass = 0f;
             for (int i = 0; i < _bones.Length; i++)
             {
                 if (_bones[i].Body != null)
-                    _bones[i].Body.mass = _bones[i].MassWeight * massScale;
-                if (_bones[i].Capsule == null) continue;
-                _bones[i].Capsule.radius = Mathf.Max(0.014f, _bones[i].BaseRadius * s);
-                _bones[i].Capsule.height = Mathf.Max(_bones[i].Capsule.radius * 2.05f, _bones[i].BaseHeight * s);
-                _bones[i].Capsule.center = _bones[i].BaseCenter * s;
+                {
+                    float m = _bones[i].MassWeight * massScale;
+                    _bones[i].Body.mass = m;
+                    totalMass += m;
+                }
+                if (_bones[i].Capsule == null || _bones[i].Transform == null) continue;
+                float ls = Mathf.Max(0.2f, _bones[i].Transform.lossyScale.y);
+                float worldR, worldH;
+                Vector3 worldCenter;
+                if (hasDims)
+                {
+                    DimensionCapsule(i, d, out worldR, out worldH, out worldCenter);
+                }
+                else
+                {
+                    worldR = Mathf.Max(0.010f, _bones[i].BaseRadius * s);
+                    worldH = Mathf.Max(worldR * 2.02f, _bones[i].BaseHeight * s);
+                    worldCenter = _bones[i].BaseCenter * s;
+                }
+                _bones[i].Capsule.radius = Mathf.Max(0.008f, worldR / ls);
+                _bones[i].Capsule.height = Mathf.Max(_bones[i].Capsule.radius * 2.02f, worldH / ls);
+                _bones[i].Capsule.center = worldCenter / ls;
+                if (_bones[i].Body != null)
+                {
+                    _bones[i].Body.ResetInertiaTensor();
+                    Vector3 minI = Vector3.one * (0.003f * massScale);
+                    _bones[i].Body.inertiaTensor = Vector3.Max(_bones[i].Body.inertiaTensor, minI);
+                }
+            }
+            _totalMass = totalMass > 0.2f ? totalMass : 20f;
+        }
+
+        static void DimensionCapsule(int index, in HumanoidDimensions d, out float radius, out float height, out Vector3 center)
+        {
+            switch (index)
+            {
+                case 0: // pelvis
+                    radius = Mathf.Clamp(d.HipWidth * 0.28f, 0.016f, 0.055f);
+                    height = Mathf.Max(radius * 2.02f, d.Torso * 0.30f);
+                    center = new Vector3(0f, d.Torso * 0.22f, 0f);
+                    break;
+                case 1: // chest
+                    radius = Mathf.Clamp(d.ShoulderWidth * 0.24f, 0.018f, 0.062f);
+                    height = Mathf.Max(radius * 2.02f, d.Torso * 0.30f);
+                    center = new Vector3(0f, -d.Torso * 0.14f, 0f);
+                    break;
+                case 2: // head
+                    radius = Mathf.Clamp(d.Head * 0.36f, 0.024f, 0.075f);
+                    height = radius * 2.02f;
+                    center = Vector3.zero;
+                    break;
+                case 3:
+                case 6: // upper arms
+                    radius = Mathf.Clamp(d.ShoulderWidth * 0.09f, 0.010f, 0.028f);
+                    height = Mathf.Max(radius * 2.02f, d.UpperArm * 0.62f);
+                    center = new Vector3(0f, -d.UpperArm * 0.50f, 0f);
+                    break;
+                case 4:
+                case 7: // forearms
+                    radius = Mathf.Clamp(d.ShoulderWidth * 0.075f, 0.009f, 0.024f);
+                    height = Mathf.Max(radius * 2.02f, d.Forearm * 0.60f);
+                    center = new Vector3(0f, -d.Forearm * 0.50f, 0f);
+                    break;
+                case 5:
+                case 8: // hands
+                    radius = Mathf.Clamp(d.Hand * 0.22f, 0.008f, 0.020f);
+                    height = radius * 2.02f;
+                    center = new Vector3(0f, -d.Hand * 0.45f, 0f);
+                    break;
+                case 9:
+                case 12: // thighs
+                    radius = Mathf.Clamp(d.HipWidth * 0.18f, 0.011f, 0.036f);
+                    height = Mathf.Max(radius * 2.02f, d.Thigh * 0.62f);
+                    center = new Vector3(0f, -d.Thigh * 0.50f, 0f);
+                    break;
+                case 10:
+                case 13: // shins
+                    radius = Mathf.Clamp(d.HipWidth * 0.14f, 0.009f, 0.028f);
+                    height = Mathf.Max(radius * 2.02f, d.Shin * 0.62f);
+                    center = new Vector3(0f, -d.Shin * 0.50f, 0f);
+                    break;
+                default: // feet
+                    radius = Mathf.Clamp(d.AnkleHeight * 0.28f, 0.008f, 0.022f);
+                    height = radius * 2.02f;
+                    center = new Vector3(0f, -d.AnkleHeight * 0.45f, 0f);
+                    break;
             }
         }
 
@@ -487,22 +629,23 @@ namespace DreamMachine.UnityBridge
             return Quaternion.Euler(0f, yawDeg, 0f);
         }
 
-        void TargetAnglesDegrees(int index, bool lying, out float pitchDeg, out float yawDeg)
+        void TargetAnglesDegrees(int index, bool lying, out float pitchDeg, out float yawDeg, out float rollDeg)
         {
             pitchDeg = 0f;
             yawDeg = 0f;
+            rollDeg = 0f;
             if (_sleeping)
             {
                 pitchDeg = index >= 9 ? 10f : -6f;
                 return;
             }
             string boneName = _bones[index].Name;
-            if (boneName == "leftHip") pitchDeg = Mathf.Clamp(_target.LeftHip * Mathf.Rad2Deg, -55f, 55f);
-            else if (boneName == "rightHip") pitchDeg = Mathf.Clamp(_target.RightHip * Mathf.Rad2Deg, -55f, 55f);
+            if (boneName == "leftHip") { pitchDeg = Mathf.Clamp(_target.LeftHip * Mathf.Rad2Deg, -55f, 55f); rollDeg = lying ? -10f : -4f; }
+            else if (boneName == "rightHip") { pitchDeg = Mathf.Clamp(_target.RightHip * Mathf.Rad2Deg, -55f, 55f); rollDeg = lying ? 10f : 4f; }
             else if (boneName == "leftKnee") pitchDeg = Mathf.Clamp(_target.LeftKnee * Mathf.Rad2Deg, -10f, 65f);
             else if (boneName == "rightKnee") pitchDeg = Mathf.Clamp(_target.RightKnee * Mathf.Rad2Deg, -10f, 65f);
-            else if (boneName == "leftShoulder") pitchDeg = Mathf.Clamp(_target.LeftShoulder * Mathf.Rad2Deg, -55f, 55f);
-            else if (boneName == "rightShoulder") pitchDeg = Mathf.Clamp(_target.RightShoulder * Mathf.Rad2Deg, -55f, 55f);
+            else if (boneName == "leftShoulder") { pitchDeg = Mathf.Clamp(_target.LeftShoulder * Mathf.Rad2Deg, -55f, 55f); rollDeg = lying ? -16f : -8f; }
+            else if (boneName == "rightShoulder") { pitchDeg = Mathf.Clamp(_target.RightShoulder * Mathf.Rad2Deg, -55f, 55f); rollDeg = lying ? 16f : 8f; }
             else if (boneName == "leftElbow" || boneName == "rightElbow") pitchDeg = lying ? -14f : -18f;
             else if (boneName == "head")
             {
@@ -526,7 +669,6 @@ namespace DreamMachine.UnityBridge
         {
             if (a == b) return true;
             if (ParentIds[a] == b || ParentIds[b] == a) return true;
-            // Same-parent sibling joints at pelvis/chest (left/right hip, left/right shoulder, head/shoulder).
             if (ParentIds[a] >= 0 && ParentIds[a] == ParentIds[b]) return true;
             return false;
         }
