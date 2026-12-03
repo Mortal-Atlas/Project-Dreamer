@@ -271,9 +271,15 @@ namespace DreamMachine.UnityBridge
             _achieved = real > 0.000001f ? (ran * WorldSimulation.Dt) / real : 0f;
             _ticksPerSec = watch.Elapsed.TotalSeconds > 0.000001 ? (float)(ran / watch.Elapsed.TotalSeconds) : 0f;
             bool wasNight = _night;
+            int prevDay = _day;
             _night = _sim.IsNight;
             _day = _sim.DayIndex;
             _clock = _sim.SimSeconds % WorldSimulation.DayLength;
+            if (_day > prevDay && !_night && !wasNight)
+            {
+                BeginNight();
+                EndNight();
+            }
             if (_night && !wasNight) BeginNight();
             if (!_night && wasNight) EndNight();
             float dt = Mathf.Min(0.1f, ran * WorldSimulation.Dt);
@@ -560,9 +566,14 @@ namespace DreamMachine.UnityBridge
             _dreams.Clear();
             _night = false;
             _clock = 0f;
+            if (_sim.Home != null)
+            {
+                _sim.OnMorningWake();
+                OnLivingMorningWake();
+            }
             _banner.text = _sim.Home == null ? "Day " + (_day + 1) + ". Awake. Touch the world and try the legs again." : "";
             for (int i = 0; i < _babies.Count; i++) LogGrowth(_babies[i], "awake");
-            SaveAll();
+            if (_sim.Home == null) SaveAll();
         }
 
         void ShowDream(Actor baby, List<DreamProp> props)

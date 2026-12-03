@@ -12,11 +12,17 @@ namespace DreamMachine.UnityBridge
         {
             public int InfantSeat; // 2 = Arthur, 3 = Alice, -1 = none
             public CaregivingPhase Phase;
+            public CareTeachingMode TeachingMode;
             public float PhaseElapsed;
             public InfantNeedKind ActiveNeed;
             public float DiscomfortAtStart;
             public bool HeardVoice;
             public Vector3 ReturnSpot;
+            public Vector3 StageSpot;
+            public Vector3 LandingSpot;
+            public bool HasLandingSpot;
+            public bool GroundConfirmedForRelease;
+            public float ReleaseProgress;
             public bool ReleasedOnReturn;
         }
 
@@ -27,6 +33,14 @@ namespace DreamMachine.UnityBridge
         };
         readonly float[] _caregiverCooldown = new float[2];
         readonly float[] _infantDemoPlayCooldown = new float[2];
+        readonly float[] _sensoryScanCooldown = new float[2];
+        readonly Vector3[] _sensoryGoalWorld =
+        {
+            new Vector3(-0.44f, 0f, 1.42f),
+            new Vector3(0.44f, 0f, 1.42f)
+        };
+        readonly bool[] _hasSensoryGoal = new bool[2];
+        readonly InfantSafetyZone[] _safetyZoneBuffer = new InfantSafetyZone[2];
         bool _showIntentionMarkers;
         bool _demoCameraOverride;
         Vector3 _demoCameraLook;
@@ -62,8 +76,62 @@ namespace DreamMachine.UnityBridge
                 _careAssignments[p] = new CareAssignment { InfantSeat = -1, Phase = CaregivingPhase.Idle };
                 _caregiverCooldown[p] = 0f;
                 _infantDemoPlayCooldown[p] = 1.8f + p * 1.5f;
+                _sensoryScanCooldown[p] = 0.25f + p * 0.2f;
+                _sensoryGoalWorld[p] = InfantMatHomePosition(FamilySeats.Son + p);
+                _hasSensoryGoal[p] = false;
             }
             _demoCameraOverride = false;
+        }
+
+        void OnLivingMorningWake()
+        {
+            for (int p = 0; p < 2; p++)
+            {
+                _caregiverCooldown[p] = 0.6f;
+                _infantDemoPlayCooldown[p] = 1.5f + p * 1.2f;
+                _sensoryScanCooldown[p] = 0f;
+                if (_careAssignments[p].Phase != CaregivingPhase.Idle)
+                {
+                    int infantSeat = _careAssignments[p].InfantSeat;
+                    InfantState inf = infantSeat >= FamilySeats.Son ? _sim?.GetInfantStateBySeat(infantSeat) : null;
+                    if (inf != null)
+                    {
+                        inf.BeingHeld = false;
+                        inf.HeldBySeat = -1;
+                        inf.HeadSupported = false;
+                        inf.CarePhase = CaregivingPhase.Idle;
+                    }
+                    _careAssignments[p] = new CareAssignment { InfantSeat = -1, Phase = CaregivingPhase.Idle };
+                }
+                MentorEmbodiment mentor = _livingActors[p] != null && _livingActors[p].Body != null
+                    ? _livingActors[p].Body.GetComponent<MentorEmbodiment>()
+                    : null;
+                mentor?.ClearCaregivingPose();
+            }
+
+            if (_sim == null || _sim.Home == null) return;
+            for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
+            {
+                Actor babyActor = _livingActors[seat];
+                var driver = babyActor != null && babyActor.Body != null ? babyActor.Body.GetComponent<EmbodimentDriver>() : null;
+                InfantState infant = _sim.GetInfantStateBySeat(seat);
+                SimChild child = _sim.Find(_sim.Home.PersonId(seat));
+                if (infant != null && child != null)
+                    infant.OnMorningWake(child.Body, child.State.Emotions);
+                if (driver != null)
+                {
+                    driver.SetCaregiverHold(false, 0f, driver.WorldPosition, driver.WorldPosition,
+                        driver.WorldPosition, driver.transform.rotation, false);
+                    if (driver.HasRoot && driver.WorldPosition.y > 0.25f && infant != null && child != null)
+                    {
+                        Vector3 safeLand = ComputeClearLandingSpot(seat, driver.WorldPosition);
+                        driver.PreservePhysicalPlacement(safeLand, driver.WorldYawDeg,
+                            BodyGrowth.HeightFraction(child.Body.AgeDays),
+                            infant.PostureMode <= InfantPostureMode.ProneTummyTime, infant.PostureMode);
+                    }
+                    driver.WakeUpAllBodies();
+                }
+            }
         }
 
         /// <summary>Triggers a welfare-bounded natural infant need (hunger, loneliness, startle, fatigue) for live demos/tests.</summary>
@@ -102,6 +170,20 @@ namespace DreamMachine.UnityBridge
             if (actor.LocalAvatar != null && actor.LocalAvatar.IsVisible)
                 minClear = Mathf.Min(minClear, actor.LocalAvatar.MeasureMinArmTorsoClearanceM());
             return minClear == float.MaxValue ? 0f : minClear;
+        }
+
+        public float GetMentorMinInfantFootClearance(string mentorId)
+        {
+            if (!_actors.TryGetValue(mentorId, out Actor actor) || actor == null || actor.Body == null) return -1f;
+            var mentor = actor.Body.GetComponent<MentorEmbodiment>();
+            return mentor != null ? mentor.MinInfantFootClearanceM : -1f;
+        }
+
+        public int GetMentorUnsafeStepRejections(string mentorId)
+        {
+            if (!_actors.TryGetValue(mentorId, out Actor actor) || actor == null || actor.Body == null) return 0;
+            var mentor = actor.Body.GetComponent<MentorEmbodiment>();
+            return mentor != null ? mentor.UnsafeStepRejections : 0;
         }
 
         public int CountActiveIntentionSpheres()
@@ -181,7 +263,9 @@ namespace DreamMachine.UnityBridge
                 MotorStage stage = _sim.Skeleton != null ? _sim.Skeleton.Walkers[seat].Stage : MotorStage.Lie;
                 float skill = _sim.Skeleton != null ? _sim.Skeleton.Walkers[seat].Skill : 0f;
 
-                infant.Step(child.Body, child.State.Emotions, stage, skill,
+                UpdateLearnerSensoryAttention(seat, babyPos, stimulusPos, caregiverSpeaking, child, infant, driver, dt, ref stimYawRad);
+
+                infant.Step(child.Body, child.State.Emotions, stage, skill, child.Body.AgeDays,
                     _sim.SimSeconds, dt, night, nearestDist, nearestParent,
                     stimYawRad, caregiverSpeaking, caregiverKneelingNearby, _sim.TickCount, child.Spec.BirthSeed);
 
@@ -196,17 +280,31 @@ namespace DreamMachine.UnityBridge
             }
 
             // 2. Assign free parents (Merlin & Marie) to respond physically when Arthur or Alice needs care,
-            // or kneel & play/demonstrate when comfortable.
+            // or kneel & engage in stage-appropriate play/teaching when comfortable.
             for (int p = 0; p < 2; p++)
             {
                 if (_caregiverCooldown[p] > 0f) _caregiverCooldown[p] -= dt;
                 if (_infantDemoPlayCooldown[p] > 0f) _infantDemoPlayCooldown[p] -= dt;
                 if (night && _careAssignments[p].Phase != CaregivingPhase.Idle && _careAssignments[p].Phase != CaregivingPhase.ReturningToMat)
                 {
-                    // Gently finish returning infant before bedtime.
-                    _careAssignments[p].Phase = CaregivingPhase.ReturningToMat;
-                    _careAssignments[p].PhaseElapsed = 0f;
-                    _careAssignments[p].ReleasedOnReturn = false;
+                    InfantState heldInf = _careAssignments[p].InfantSeat >= FamilySeats.Son
+                        ? _sim.GetInfantStateBySeat(_careAssignments[p].InfantSeat)
+                        : null;
+                    if (heldInf != null && heldInf.BeingHeld)
+                    {
+                        // Gently finish returning held infant to a clear mat spot before bedtime.
+                        _careAssignments[p].Phase = CaregivingPhase.ReturningToMat;
+                        _careAssignments[p].PhaseElapsed = 0f;
+                        _careAssignments[p].ReleasedOnReturn = false;
+                        _careAssignments[p].HasLandingSpot = false;
+                        _careAssignments[p].GroundConfirmedForRelease = false;
+                        _careAssignments[p].ReleaseProgress = 0f;
+                    }
+                    else
+                    {
+                        if (heldInf != null) heldInf.CarePhase = CaregivingPhase.Idle;
+                        _careAssignments[p] = new CareAssignment { InfantSeat = -1, Phase = CaregivingPhase.Idle };
+                    }
                 }
             }
 
@@ -222,21 +320,30 @@ namespace DreamMachine.UnityBridge
                 int chosenParent = PickAvailableParentForInfant(seat);
                 if (chosenParent < 0) continue;
 
+                Actor babyActor = _livingActors[seat];
+                var driver = babyActor?.Body?.GetComponent<EmbodimentDriver>();
+                Vector3 babyWorld = driver != null && driver.HasRoot ? driver.WorldPosition : InfantMatHomePosition(seat);
                 _careAssignments[chosenParent] = new CareAssignment
                 {
                     InfantSeat = seat,
                     Phase = CaregivingPhase.Approaching,
+                    TeachingMode = CareTeachingMode.ComfortOnly,
                     PhaseElapsed = 0f,
                     ActiveNeed = infant.PrimaryNeed != InfantNeedKind.None ? infant.PrimaryNeed : InfantNeedKind.Lonely,
                     DiscomfortAtStart = Mathf.Max(infant.Discomfort, infant.LastDiscomfortPeak),
                     HeardVoice = false,
-                    ReturnSpot = InfantMatHomePosition(seat),
+                    ReturnSpot = babyWorld,
+                    StageSpot = ComputeSafeStagingSpot(chosenParent, seat, babyWorld, driver),
+                    LandingSpot = babyWorld,
+                    HasLandingSpot = false,
+                    GroundConfirmedForRelease = false,
+                    ReleaseProgress = 0f,
                     ReleasedOnReturn = false
                 };
                 infant.CarePhase = CaregivingPhase.Approaching;
             }
 
-            // Priority B: Warm playful parent-infant engagement when an infant is comfortable and awake.
+            // Priority B: Stage-adaptive playful teaching & sensory engagement when an infant is comfortable and awake.
             for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
             {
                 int slot = seat - FamilySeats.Son;
@@ -245,23 +352,324 @@ namespace DreamMachine.UnityBridge
                 if (infant == null || infant.BeingHeld || infant.NeedsCaregiverAttention) continue;
                 if (IsInfantAssignedToAnyParent(seat)) continue;
 
+                string id = _sim.Home.PersonId(seat);
+                SimChild child = _sim.Find(id);
+                if (child == null) continue;
+
                 int chosenParent = PickAvailableParentForInfant(seat);
                 if (chosenParent < 0) continue;
 
+                CareTeachingMode mode = SelectStageAdaptiveTeachingMode(infant, child);
+                CaregivingPhase startPhase = mode == CareTeachingMode.AllowRest || mode == CareTeachingMode.PresentToy
+                    ? CaregivingPhase.PlayingDemonstrating
+                    : CaregivingPhase.TeachingMovement;
+
+                Actor babyActor = _livingActors[seat];
+                var driver = babyActor?.Body?.GetComponent<EmbodimentDriver>();
+                Vector3 babyWorld = driver != null && driver.HasRoot ? driver.WorldPosition : InfantMatHomePosition(seat);
                 _careAssignments[chosenParent] = new CareAssignment
                 {
                     InfantSeat = seat,
-                    Phase = CaregivingPhase.PlayingDemonstrating,
+                    Phase = startPhase,
+                    TeachingMode = mode,
                     PhaseElapsed = 0f,
                     ActiveNeed = InfantNeedKind.None,
                     DiscomfortAtStart = infant.Discomfort,
                     HeardVoice = false,
-                    ReturnSpot = InfantMatHomePosition(seat),
+                    ReturnSpot = babyWorld,
+                    StageSpot = ComputeSafeStagingSpot(chosenParent, seat, babyWorld, driver),
+                    LandingSpot = babyWorld,
+                    HasLandingSpot = false,
+                    GroundConfirmedForRelease = false,
+                    ReleaseProgress = 0f,
                     ReleasedOnReturn = false
                 };
-                infant.CarePhase = CaregivingPhase.PlayingDemonstrating;
-                _infantDemoPlayCooldown[slot] = 16f;
+                infant.CarePhase = startPhase;
+                _infantDemoPlayCooldown[slot] = 10f;
             }
+        }
+
+        CareTeachingMode SelectStageAdaptiveTeachingMode(InfantState infant, SimChild child)
+        {
+            if (child.Body.MeanFatigue > 0.58f || child.Body.Energy < 0.34f)
+                return CareTeachingMode.AllowRest;
+            if (!infant.Milestones.RollToProne)
+                return ((child.Spec.BirthSeed + _sim.DayIndex) % 2 == 0)
+                    ? CareTeachingMode.PresentToy
+                    : CareTeachingMode.EncourageRollingAndTummyTime;
+            if (!infant.Milestones.Crawling)
+                return CareTeachingMode.EncourageCrawling;
+            return ((_sim.DayIndex + infant.Milestones.ExploratoryActions) % 2 == 0)
+                ? CareTeachingMode.EncourageCrawling
+                : CareTeachingMode.PresentToy;
+        }
+
+        void UpdateLearnerSensoryAttention(int seat, Vector3 babyPos, Vector3 caregiverStimPos, bool caregiverSpeaking,
+            SimChild child, InfantState infant, EmbodimentDriver driver, float dt, ref float stimYawRad)
+        {
+            int slot = seat - FamilySeats.Son;
+            if ((uint)slot >= 2u) return;
+
+            _sensoryScanCooldown[slot] -= dt;
+            string bestLabel = caregiverSpeaking ? "parent_voice" : "play_mat_surroundings";
+            string bestKind = caregiverSpeaking ? "voice" : "social";
+            Vector3 bestTarget = caregiverStimPos;
+            float bestScore = caregiverSpeaking ? 0.92f : 0.45f;
+
+            // Scan sibling for mutual social curiosity.
+            int siblingSeat = seat == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son;
+            Actor siblingActor = _livingActors[siblingSeat];
+            if (siblingActor != null && siblingActor.Body != null)
+            {
+                var sibDriver = siblingActor.Body.GetComponent<EmbodimentDriver>();
+                Vector3 sibPos = sibDriver != null && sibDriver.HasRoot ? sibDriver.WorldPosition : InfantMatHomePosition(siblingSeat);
+                float sibDist = Vector3.Distance(new Vector3(babyPos.x, 0f, babyPos.z), new Vector3(sibPos.x, 0f, sibPos.z));
+                float sibScore = sibDist < 1.6f ? 0.58f : 0.25f;
+                if (sibScore > bestScore)
+                {
+                    bestScore = sibScore;
+                    bestLabel = siblingSeat == FamilySeats.Son ? "sibling_Arthur" : "sibling_Alice";
+                    bestKind = "sibling";
+                    bestTarget = sibPos + Vector3.up * 0.08f;
+                }
+            }
+
+            // Scan household toys/objects near the play zone when exploring (always excluding debug/element markers).
+            for (int idx = 0; idx < _livingItems.Length; idx++)
+            {
+                Transform itemT = _livingItems[idx];
+                if (itemT == null || !itemT.gameObject.activeInHierarchy) continue;
+                string name = HouseholdLife.ItemName(idx);
+                bool isToy = idx == 0 || idx == HouseholdLife.BallItem || idx == 2 || idx == 3 ||
+                             idx == HouseholdLife.SortingBoard || name.Contains("Ball") ||
+                             name.Contains("Block") || name.Contains("Picture") || name.Contains("Board");
+                if (!isToy) continue;
+
+                Vector3 pPos = itemT.position;
+                float dist = Vector3.Distance(new Vector3(babyPos.x, 0f, babyPos.z), new Vector3(pPos.x, 0f, pPos.z));
+                float toyScore = Mathf.Clamp01(0.76f - dist * 0.18f) + infant.PersistentCuriosity * 0.14f;
+                if (dist < 2.2f && toyScore > bestScore)
+                {
+                    bestScore = toyScore;
+                    bestLabel = name;
+                    bestKind = "toy";
+                    bestTarget = pPos + Vector3.up * 0.06f;
+                }
+            }
+
+            // If infant hasn't been picked up and their hand lifted, occasionally inspect their own hand!
+            if (bestScore < 0.62f && driver != null && driver.PeakHandLiftAbovePelvisM > 0.09f)
+            {
+                bestScore = 0.66f;
+                bestLabel = "own_moving_hand";
+                bestKind = "self_body";
+                bestTarget = babyPos + new Vector3(Mathf.Sin(_sim.SimSeconds * 1.1f) * 0.18f, 0.14f, 0.18f);
+            }
+
+            Vector3 toBest = bestTarget - babyPos;
+            stimYawRad = Mathf.Atan2(toBest.x, toBest.z) * 0.72f;
+            float stimPitchRad = Mathf.Clamp(Mathf.Atan2(toBest.y + 0.08f, Mathf.Max(0.25f, new Vector2(toBest.x, toBest.z).magnitude)), -0.35f, 0.45f);
+            infant.SetSensoryAttention(stimYawRad, stimPitchRad, bestLabel, bestScore > 0.25f);
+
+            // Only guide floor locomotion goals toward mat-safe toys/targets/caregivers within Nursery floor bounds.
+            if (!infant.BeingHeld && (bestKind == "toy" || bestKind == "sibling" || bestKind == "voice" || bestKind == "social" || infant.PostureMode >= InfantPostureMode.QuadrupedCrawl))
+            {
+                _sensoryGoalWorld[slot] = new Vector3(
+                    Mathf.Clamp(bestTarget.x, -1.35f, 1.35f),
+                    0f,
+                    Mathf.Clamp(bestTarget.z, 0.85f, 2.05f));
+                _hasSensoryGoal[slot] = true;
+            }
+            else
+            {
+                _sensoryGoalWorld[slot] = new Vector3(
+                    Mathf.Clamp(babyPos.x, -1.35f, 1.35f),
+                    0f,
+                    Mathf.Clamp(babyPos.z, 0.90f, 2.00f));
+                _hasSensoryGoal[slot] = false;
+            }
+
+            if (_sensoryScanCooldown[slot] <= 0f && !_sim.IsNight)
+            {
+                _sensoryScanCooldown[slot] = 2.6f;
+                float headMotion = driver != null ? driver.MeasuredHeadMotionDeg : 0f;
+                bool eyeOpen = infant.MotorCommand.BlinkOpenness > 0.25f;
+                string appearance = $"head={headMotion:0}deg,eye={(eyeOpen ? "open" : "blink")}";
+                _sim.RecordSensoryObservation(child.Spec.Id, bestLabel, bestKind, appearance, infant.BeingHeld || bestKind == "toy");
+            }
+        }
+
+        Vector3 GetSensoryGoalWorld(int seat, InfantState infant, EmbodimentDriver driver)
+        {
+            int slot = seat - FamilySeats.Son;
+            if ((uint)slot >= 2u) return InfantMatHomePosition(seat);
+            if (infant != null && infant.PostureMode >= InfantPostureMode.ProneTummyTime && _hasSensoryGoal[slot])
+                return _sensoryGoalWorld[slot];
+            if (driver != null && driver.HasRoot)
+                return new Vector3(driver.WorldPosition.x, 0f, driver.WorldPosition.z);
+            return InfantMatHomePosition(seat);
+        }
+
+        int BuildSafetyZonesForParent(int parentSeat, out InfantSafetyZone[] buffer)
+        {
+            int count = 0;
+            buffer = _safetyZoneBuffer;
+            for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
+            {
+                InfantState inf = _sim != null ? _sim.GetInfantStateBySeat(seat) : null;
+                if (inf != null && inf.BeingHeld) continue;
+                Actor babyActor = _livingActors[seat];
+                var driver = babyActor != null && babyActor.Body != null ? babyActor.Body.GetComponent<EmbodimentDriver>() : null;
+                Vector3 center;
+                float bodyRadius;
+                float safetyRadius;
+                if (driver != null && driver.HasRoot)
+                {
+                    driver.GetOccupiedHorizontalZone(out center, out bodyRadius, out safetyRadius);
+                }
+                else
+                {
+                    center = InfantMatHomePosition(seat);
+                    bodyRadius = 0.24f;
+                    safetyRadius = 0.50f;
+                }
+                _safetyZoneBuffer[count++] = new InfantSafetyZone
+                {
+                    InfantSeat = seat,
+                    Center = center,
+                    BodyRadius = bodyRadius,
+                    SafetyRadius = safetyRadius
+                };
+            }
+            return count;
+        }
+
+        Vector3 ComputeSafeStagingSpot(int parentSeat, int targetInfantSeat, Vector3 babyWorld, EmbodimentDriver driver)
+        {
+            Vector2 babyCenter = new Vector2(babyWorld.x, babyWorld.z);
+            float babyRadius = 0.50f;
+            Vector3 fwd = Vector3.forward;
+            if (driver != null && driver.HasRoot)
+            {
+                driver.GetOccupiedHorizontalZone(out Vector3 centerW, out _, out babyRadius);
+                babyCenter = new Vector2(centerW.x, centerW.z);
+                fwd = driver.GetSpineForwardHorizontal();
+            }
+            Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
+            if (right.sqrMagnitude < 1e-4f) right = Vector3.right;
+            right.Normalize();
+
+            float safeDist = Mathf.Max(babyRadius + 0.14f, 0.58f);
+            float siblingRadius = 0.50f;
+            Vector2 siblingCenter = new Vector2(99f, 99f);
+            int siblingSeat = targetInfantSeat == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son;
+            Actor sibActor = _livingActors[siblingSeat];
+            var sibDriver = sibActor?.Body?.GetComponent<EmbodimentDriver>();
+            InfantState sibInf = _sim?.GetInfantStateBySeat(siblingSeat);
+            if (sibInf == null || !sibInf.BeingHeld)
+            {
+                if (sibDriver != null && sibDriver.HasRoot)
+                {
+                    sibDriver.GetOccupiedHorizontalZone(out Vector3 sibCenterW, out _, out siblingRadius);
+                    siblingCenter = new Vector2(sibCenterW.x, sibCenterW.z);
+                }
+                else
+                {
+                    Vector3 sibHome = InfantMatHomePosition(siblingSeat);
+                    siblingCenter = new Vector2(sibHome.x, sibHome.z);
+                }
+            }
+
+            // Approach from beside the infant (perpendicular to infant spine) first, never stepping over head/torso.
+            float prefSign = parentSeat == FamilySeats.Father ? -1f : 1f;
+            Vector3[] candidates =
+            {
+                new Vector3(babyCenter.x, 0f, babyCenter.y) + right * (prefSign * safeDist),
+                new Vector3(babyCenter.x, 0f, babyCenter.y) - right * (prefSign * safeDist),
+                new Vector3(babyCenter.x, 0f, babyCenter.y) + (right * prefSign - Vector3.forward).normalized * safeDist,
+                new Vector3(babyCenter.x, 0f, babyCenter.y) + (-right * prefSign - Vector3.forward).normalized * safeDist,
+                new Vector3(babyCenter.x, 0f, babyCenter.y) - Vector3.forward * safeDist,
+                new Vector3(babyCenter.x, 0f, babyCenter.y) + right * (prefSign * (safeDist + 0.16f)),
+            };
+
+            Vector3 best = candidates[0];
+            float bestScore = -999f;
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                Vector3 c = candidates[i];
+                c.x = Mathf.Clamp(c.x, -1.75f, 1.75f);
+                c.z = Mathf.Clamp(c.z, 0.45f, 2.35f);
+                float dSelf = Vector2.Distance(new Vector2(c.x, c.z), babyCenter);
+                float dSib = Vector2.Distance(new Vector2(c.x, c.z), siblingCenter);
+                if (dSelf < babyRadius + 0.08f) continue;
+                if (dSib < siblingRadius + 0.12f) continue;
+                // Prefer camera-visible south/side positioning and closeness to desired staging radius.
+                float score = 10f - i * 0.5f + Mathf.Min(dSib, 1.2f) - Mathf.Max(0f, c.z - babyCenter.y) * 0.35f;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = c;
+                }
+            }
+            best.y = 0f;
+            return best;
+        }
+
+        Vector3 ComputeClearLandingSpot(int infantSeat, Vector3 preferredSpot)
+        {
+            int siblingSeat = infantSeat == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son;
+            Vector2 siblingCenter = new Vector2(99f, 99f);
+            float siblingRadius = 0.50f;
+            InfantState sibInf = _sim?.GetInfantStateBySeat(siblingSeat);
+            if (sibInf == null || !sibInf.BeingHeld)
+            {
+                Actor sibActor = _livingActors[siblingSeat];
+                var sibDriver = sibActor?.Body?.GetComponent<EmbodimentDriver>();
+                if (sibDriver != null && sibDriver.HasRoot)
+                {
+                    sibDriver.GetOccupiedHorizontalZone(out Vector3 sibCenterW, out _, out siblingRadius);
+                    siblingCenter = new Vector2(sibCenterW.x, sibCenterW.z);
+                }
+                else
+                {
+                    Vector3 sibHome = InfantMatHomePosition(siblingSeat);
+                    siblingCenter = new Vector2(sibHome.x, sibHome.z);
+                }
+            }
+
+            Vector3 anchor = new Vector3(
+                Mathf.Clamp(preferredSpot.x, -1.15f, 1.15f),
+                0f,
+                Mathf.Clamp(preferredSpot.z, 1.05f, 1.88f));
+
+            float[] radii = { 0f, 0.32f, 0.56f, 0.78f };
+            Vector3 best = InfantMatHomePosition(infantSeat);
+            float bestScore = -999f;
+
+            for (int rIdx = 0; rIdx < radii.Length; rIdx++)
+            {
+                float r = radii[rIdx];
+                int steps = rIdx == 0 ? 1 : 8;
+                for (int k = 0; k < steps; k++)
+                {
+                    float ang = (k / (float)steps) * Mathf.PI * 2f;
+                    Vector3 c = anchor + new Vector3(Mathf.Cos(ang) * r, 0f, Mathf.Sin(ang) * r);
+                    c.x = Mathf.Clamp(c.x, -1.25f, 1.25f);
+                    c.z = Mathf.Clamp(c.z, 1.00f, 1.92f);
+                    float dSib = Vector2.Distance(new Vector2(c.x, c.z), siblingCenter);
+                    if (dSib < siblingRadius + 0.46f) continue;
+
+                    float distToPref = Vector2.Distance(new Vector2(c.x, c.z), new Vector2(anchor.x, anchor.z));
+                    float score = 10f - distToPref * 2.0f + Mathf.Min(dSib, 1.4f);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        best = c;
+                    }
+                }
+            }
+            best.y = 0f;
+            return best;
         }
 
         bool IsInfantAssignedToAnyParent(int infantSeat)
@@ -316,13 +724,10 @@ namespace DreamMachine.UnityBridge
             }
 
             var driver = babyActor.Body.GetComponent<EmbodimentDriver>();
-            Vector3 matSpot = job.ReturnSpot;
-            Vector3 babyWorld = driver != null && driver.HasRoot ? driver.WorldPosition : matSpot + Vector3.up * 0.06f;
-            // Stand on the SOUTH side of the play mat facing +Z (toward both infant and main living-room camera)
-            // so kneading, checking, pickup, cradling, feeding, and facial expressions are clearly visible.
-            float sideZ = -0.44f;
-            float sideX = job.InfantSeat == FamilySeats.Son ? -0.10f : 0.10f;
-            Vector3 approachSpot = new Vector3(matSpot.x + sideX, 0f, matSpot.z + sideZ);
+            Vector3 babyWorld = driver != null && driver.HasRoot ? driver.WorldPosition : job.ReturnSpot;
+            // Recompute dynamic safe staging beside the infant's current physical body and limb bounds.
+            Vector3 approachSpot = ComputeSafeStagingSpot(parentSeat, job.InfantSeat, babyWorld, driver);
+            job.StageSpot = approachSpot;
             float distToStand = Vector3.Distance(
                 new Vector3(mentor.WorldPosition.x, 0f, mentor.WorldPosition.z),
                 new Vector3(approachSpot.x, 0f, approachSpot.z));
@@ -339,7 +744,7 @@ namespace DreamMachine.UnityBridge
                     contact = null;
                     mentor.SetCaregivingPose(kneeling: false, holding: false, rocking: false, feeding: false, babyWorld);
                     infant.CarePhase = CaregivingPhase.Approaching;
-                    if (distToStand < 0.16f || job.PhaseElapsed > 5.0f)
+                    if (distToStand < 0.20f || job.PhaseElapsed > 5.0f)
                     {
                         job.Phase = CaregivingPhase.KneelingCheck;
                         job.PhaseElapsed = 0f;
@@ -347,7 +752,7 @@ namespace DreamMachine.UnityBridge
                     break;
 
                 case CaregivingPhase.KneelingCheck:
-                    goal = mentor.WorldPosition;
+                    goal = approachSpot;
                     attention = babyWorld + Vector3.up * 0.06f;
                     contact = babyWorld + Vector3.up * 0.04f;
                     mentor.SetCaregivingPose(kneeling: true, holding: false, rocking: false, feeding: false, babyWorld);
@@ -357,7 +762,6 @@ namespace DreamMachine.UnityBridge
                         TriggerCaregiverSpeechBurst(parentSeat, 0.85f);
                         job.HeardVoice = true;
                     }
-                    // Begin gentle comfort as parent kneels, speaks softly, and checks the baby.
                     infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, false, true, false, dt * 0.35f);
                     if (job.PhaseElapsed >= 0.85f)
                     {
@@ -368,17 +772,19 @@ namespace DreamMachine.UnityBridge
 
                 case CaregivingPhase.PickingUp:
                 {
-                    goal = mentor.WorldPosition;
+                    goal = approachSpot;
                     attention = babyWorld + Vector3.up * 0.08f;
                     contact = null;
-                    bool stillKneeling = job.PhaseElapsed < 0.42f;
+                    bool stillKneeling = job.PhaseElapsed < 0.44f;
+                    float supportWeight = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(job.PhaseElapsed / 0.72f));
                     mentor.SetCaregivingPose(kneeling: stillKneeling, holding: true, rocking: false, feeding: false, babyWorld);
                     infant.BeingHeld = true;
                     infant.HeldBySeat = parentSeat;
                     infant.HeadSupported = true;
                     infant.CarePhase = CaregivingPhase.PickingUp;
                     if (driver != null)
-                        driver.SetCaregiverHold(true, mentor.InfantCradleWorldPos, mentor.InfantHeadSupportWorldPos, mentor.InfantCradleWorldRot, headSupported: true);
+                        driver.SetCaregiverHold(true, supportWeight, mentor.InfantCradleWorldPos, mentor.InfantChestSupportWorldPos,
+                            mentor.InfantHeadSupportWorldPos, mentor.InfantCradleWorldRot, true);
                     infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, true, true, true, dt * 0.65f);
                     if (job.PhaseElapsed >= 0.95f)
                     {
@@ -396,7 +802,6 @@ namespace DreamMachine.UnityBridge
                 case CaregivingPhase.HoldingCradling:
                 {
                     bool isFeeding = job.Phase == CaregivingPhase.Feeding;
-                    // Stand calmly beside the play mat facing forward while cradling, rocking, feeding, and soothing!
                     goal = mentor.WorldPosition;
                     attention = mentor.WorldPosition + new Vector3(0f, 1.05f, 1.2f);
                     contact = null;
@@ -406,53 +811,88 @@ namespace DreamMachine.UnityBridge
                     infant.HeadSupported = true;
                     infant.CarePhase = job.Phase;
                     if (driver != null)
-                        driver.SetCaregiverHold(true, mentor.InfantCradleWorldPos, mentor.InfantHeadSupportWorldPos, mentor.InfantCradleWorldRot, headSupported: true);
+                        driver.SetCaregiverHold(true, 1f, mentor.InfantCradleWorldPos, mentor.InfantChestSupportWorldPos,
+                            mentor.InfantHeadSupportWorldPos, mentor.InfantCradleWorldRot, true);
                     infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat,
                         feeding: isFeeding, soothing: true, speaking: true, headSupported: true, dt);
 
                     if ((int)(job.PhaseElapsed * 10f) == 14)
                         TriggerCaregiverSpeechBurst(parentSeat, 0.75f);
 
-                    bool settled = job.PhaseElapsed >= 1.9f && infant.Discomfort < 0.24f && (!isFeeding || child.Body.Hunger < 0.25f);
+                    bool settled = job.PhaseElapsed >= 1.9f && infant.Discomfort < 0.24f && (!isFeeding || (child.Body.Hunger < 0.24f && child.Body.Energy > 0.72f));
                     if (settled || job.PhaseElapsed >= 3.2f)
                     {
                         job.Phase = CaregivingPhase.ReturningToMat;
                         job.PhaseElapsed = 0f;
                         job.ReleasedOnReturn = false;
+                        job.HasLandingSpot = false;
+                        job.GroundConfirmedForRelease = false;
+                        job.ReleaseProgress = 0f;
                     }
                     break;
                 }
 
                 case CaregivingPhase.ReturningToMat:
                 {
-                    goal = approachSpot;
-                    attention = matSpot + Vector3.up * 0.08f;
+                    if (!job.HasLandingSpot)
+                    {
+                        job.LandingSpot = ComputeClearLandingSpot(job.InfantSeat, babyWorld);
+                        job.HasLandingSpot = true;
+                    }
+                    Vector3 landSpot = job.LandingSpot;
+                    Vector3 returnStage = ComputeSafeStagingSpot(parentSeat, job.InfantSeat, landSpot, null);
+                    goal = returnStage;
+                    attention = landSpot + Vector3.up * 0.08f;
                     contact = null;
                     infant.CarePhase = CaregivingPhase.ReturningToMat;
+
                     if (!job.ReleasedOnReturn)
                     {
-                        // Kneel down safely to lower the infant gently back onto the play mat before releasing!
-                        mentor.SetCaregivingPose(kneeling: true, holding: true, rocking: false, feeding: false, matSpot);
-                        Vector3 lowerPos = Vector3.Lerp(mentor.InfantCradleWorldPos, matSpot + Vector3.up * 0.075f, Mathf.Clamp01(job.PhaseElapsed / 0.58f));
-                        Vector3 lowerHead = Vector3.Lerp(mentor.InfantHeadSupportWorldPos, matSpot + new Vector3(0f, 0.08f, -0.20f), Mathf.Clamp01(job.PhaseElapsed / 0.58f));
-                        Quaternion lowerRot = Quaternion.Slerp(mentor.InfantCradleWorldRot, Quaternion.Euler(-88f, 0f, 0f), Mathf.Clamp01(job.PhaseElapsed / 0.58f));
+                        mentor.SetCaregivingPose(kneeling: true, holding: true, rocking: false, feeding: false, landSpot);
+                        float lowerT = Mathf.Clamp01(job.PhaseElapsed / 0.56f);
+                        Vector3 lowerPos = Vector3.Lerp(mentor.InfantCradleWorldPos, landSpot + Vector3.up * 0.07f, lowerT);
+                        Vector3 lowerChest = Vector3.Lerp(mentor.InfantChestSupportWorldPos, landSpot + Vector3.up * 0.07f, lowerT);
+                        Vector3 lowerHead = Vector3.Lerp(mentor.InfantHeadSupportWorldPos, landSpot + new Vector3(0f, 0.075f, -0.18f), lowerT);
+                        Quaternion lowerRot = Quaternion.Slerp(mentor.InfantCradleWorldRot, Quaternion.Euler(-88f, driver != null ? driver.WorldYawDeg : 0f, 0f), lowerT);
+
+                        bool physFloorContact = driver == null || (driver.HasGroundContact && driver.TotalGroundReactionForceN > 3.5f);
+                        if (job.PhaseElapsed >= 0.45f && (physFloorContact || job.PhaseElapsed >= 1.25f))
+                            job.GroundConfirmedForRelease = true;
+
+                        float supportWeight = 1f;
+                        if (job.GroundConfirmedForRelease)
+                        {
+                            job.ReleaseProgress = Mathf.Clamp01(job.ReleaseProgress + dt / 0.34f);
+                            supportWeight = 1f - job.ReleaseProgress;
+                        }
+
                         if (driver != null)
-                            driver.SetCaregiverHold(true, lowerPos, lowerHead, lowerRot, headSupported: true);
-                        if (job.PhaseElapsed >= 0.62f)
+                            driver.SetCaregiverHold(true, supportWeight, lowerPos, lowerChest, lowerHead, lowerRot, true);
+
+                        if (job.GroundConfirmedForRelease && job.ReleaseProgress >= 1f)
                         {
                             job.ReleasedOnReturn = true;
+                            job.PhaseElapsed = 0f;
                             infant.BeingHeld = false;
                             infant.HeldBySeat = -1;
                             infant.HeadSupported = false;
                             if (driver != null)
-                                driver.SetCaregiverHold(false, lowerPos, lowerHead, lowerRot, headSupported: false);
+                            {
+                                driver.SetCaregiverHold(false, 0f, lowerPos, lowerChest, lowerHead, lowerRot, false);
+                                driver.PreservePhysicalPlacement(driver.WorldPosition, driver.WorldYawDeg,
+                                    BodyGrowth.HeightFraction(child.Body.AgeDays),
+                                    infant.PostureMode <= InfantPostureMode.ProneTummyTime, infant.PostureMode);
+                                infant.LastPhysicalPosX = driver.WorldPosition.x;
+                                infant.LastPhysicalPosZ = driver.WorldPosition.z;
+                                infant.LastPhysicalYawDeg = driver.WorldYawDeg;
+                                infant.HasSavedPhysicalPose = true;
+                            }
                         }
                     }
                     else
                     {
-                        // Stand smoothly back up after safely placing infant on the mat.
-                        mentor.SetCaregivingPose(kneeling: false, holding: false, rocking: false, feeding: false, matSpot);
-                        if (job.PhaseElapsed >= 1.15f)
+                        mentor.SetCaregivingPose(kneeling: false, holding: false, rocking: false, feeding: false, landSpot);
+                        if (job.PhaseElapsed >= 0.45f)
                         {
                             string caregiverName = parentSeat == FamilySeats.Father ? "Merlin" : "Marie";
                             string careAction = job.ActiveNeed == InfantNeedKind.Hungry ? "feeding-and-cradling" : "holding-and-soothing";
@@ -469,24 +909,43 @@ namespace DreamMachine.UnityBridge
                 }
 
                 case CaregivingPhase.PlayingDemonstrating:
+                case CaregivingPhase.TeachingMovement:
                 {
-                    goal = approachSpot;
+                    Vector3 teachGoal = approachSpot;
+                    if (job.TeachingMode == CareTeachingMode.EncourageCrawling)
+                    {
+                        Vector3 fwd = driver != null && driver.HasRoot ? driver.GetSpineForwardHorizontal() : Vector3.forward;
+                        Vector3 ahead = babyWorld + fwd * 0.85f;
+                        ahead.x = Mathf.Clamp(ahead.x, -1.6f, 1.6f);
+                        ahead.z = Mathf.Clamp(ahead.z, 0.55f, 2.25f);
+                        if (Vector2.Distance(new Vector2(ahead.x, ahead.z), new Vector2(babyWorld.x, babyWorld.z)) > 0.65f)
+                            teachGoal = ahead;
+                    }
+                    else if (job.TeachingMode == CareTeachingMode.AllowRest)
+                    {
+                        teachGoal = approachSpot + new Vector3(0f, 0f, -0.35f);
+                    }
+
+                    goal = teachGoal;
                     attention = babyWorld + Vector3.up * 0.08f;
                     contact = null;
-                    bool arrived = distToStand < 0.22f;
-                    teaching = arrived;
+                    float distToTeach = Vector3.Distance(
+                        new Vector3(mentor.WorldPosition.x, 0f, mentor.WorldPosition.z),
+                        new Vector3(teachGoal.x, 0f, teachGoal.z));
+                    bool arrived = distToTeach < 0.25f;
+                    bool calmRest = job.TeachingMode == CareTeachingMode.AllowRest;
+                    teaching = arrived && !calmRest;
                     mentor.SetCaregivingPose(kneeling: arrived, holding: false, rocking: false, feeding: false, babyWorld);
-                    infant.CarePhase = CaregivingPhase.PlayingDemonstrating;
+                    infant.CarePhase = job.Phase;
                     if (arrived && !job.HeardVoice)
                     {
-                        TriggerCaregiverSpeechBurst(parentSeat, 0.70f);
+                        TriggerCaregiverSpeechBurst(parentSeat, calmRest ? 0.45f : 0.72f);
                         job.HeardVoice = true;
                     }
                     if (arrived)
-                        infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, true, true, true, dt * 0.25f);
+                        infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, true, true, true, dt * (calmRest ? 0.35f : 0.22f));
                     if (infant.NeedsCaregiverAttention)
                     {
-                        // Transition seamlessly into physical comforting if the baby becomes uncomfortable!
                         job.ActiveNeed = infant.PrimaryNeed != InfantNeedKind.None ? infant.PrimaryNeed : InfantNeedKind.Lonely;
                         job.DiscomfortAtStart = infant.Discomfort;
                         job.Phase = arrived ? CaregivingPhase.KneelingCheck : CaregivingPhase.Approaching;
@@ -495,12 +954,13 @@ namespace DreamMachine.UnityBridge
                     else if (job.PhaseElapsed >= 2.8f)
                     {
                         string caregiverName = parentSeat == FamilySeats.Father ? "Merlin" : "Marie";
+                        string teachLabel = calmRest ? "respectful-quiet-rest-support" : "stage-adaptive-play-and-voice-" + job.TeachingMode;
                         _sim.RecordCaregivingExperience(learnerId, parentSeat, caregiverName, InfantNeedKind.None,
-                            "playful-interaction-and-voice", job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice, heldWithHeadSupport: true);
+                            teachLabel, job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice, heldWithHeadSupport: true);
                         infant.CarePhase = CaregivingPhase.Idle;
                         job.Phase = CaregivingPhase.Idle;
                         job.InfantSeat = -1;
-                        _caregiverCooldown[parentSeat] = 3.0f;
+                        _caregiverCooldown[parentSeat] = 2.4f;
                         mentor.ClearCaregivingPose();
                     }
                     break;

@@ -144,7 +144,8 @@ namespace DreamMachine.Sim
                 child.Z = 0.4f;
                 world.Children.Add(child);
             }
-            for (int i = 0; i < world.Infants.Length; i++) world.Infants[i].Reset();
+            for (int i = 0; i < world.Infants.Length; i++)
+                world.Infants[i] = i < world.Children.Count ? world.Children[i].State.Infant : new InfantState();
             world.Skeleton = HouseholdSkeleton.For(world);
             return world;
         }
@@ -156,6 +157,11 @@ namespace DreamMachine.Sim
             child.Mind = new AgentMind(child.Spec.BirthSeed, MindCondition.Full) { Library = state.Library };
             child.Wetware = new HebbianWetware(4, 3, child.Spec.BirthSeed);
             state.Walker.RecordRolloutRom = false;
+            if (state.Infant == null)
+            {
+                state.Infant = new InfantState();
+                state.Infant.Reset();
+            }
         }
 
         public SimChild ResetChild(string id)
@@ -181,10 +187,81 @@ namespace DreamMachine.Sim
                         child.State.Library.RecordExperience(record.Id, record.Statement, record.Appendices[0].Evidence,
                             record.Appendices[0].Timestamp, record.Source);
             child.SawParentPour = false;
-            InfantState infant = GetInfantState(id);
-            infant?.Reset();
+            int idx = id == "son" ? 0 : id == "daughter" ? 1 : -1;
+            if (idx >= 0) Infants[idx] = child.State.Infant;
+            child.State.Infant.Reset();
             Home?.ReplaceLearner(child);
             return child;
+        }
+
+        /// <summary>
+        /// Records a genuine demonstrated functional milestone strictly from physical PhysX outcomes into
+        /// Library III (append-only) and advances FamilyWalker / ProceduralMotor stage only when earned.
+        /// </summary>
+        public bool RecordFunctionalMilestone(string learnerId, string milestoneName, string evidence)
+        {
+            SimChild child = Find(learnerId);
+            InfantState infant = GetInfantState(learnerId);
+            if (child == null || infant == null || string.IsNullOrEmpty(milestoneName)) return false;
+
+            child.State.Library.AppendExperience("milestone:" + milestoneName,
+                $"{child.Spec.DisplayName} demonstrated {milestoneName} physically",
+                evidence ?? "", 0.88f, TickCount, "firsthand-functional-milestone");
+            child.State.Library.NoteIdea("hyp:next:" + milestoneName,
+                $"Achieved {milestoneName}; build next balance & locomotion coordination through play",
+                0.72f, TickCount, "library-II-developmental");
+            child.State.BeliefsTried++;
+            child.State.BeliefsCorrect++;
+            child.State.Emotions.Excite(0.08f, -0.10f, 0.28f, -0.12f, 0f);
+
+            int seat = learnerId == "son" ? FamilySeats.Son : learnerId == "daughter" ? FamilySeats.Daughter : -1;
+            if (seat >= 0 && Skeleton != null)
+            {
+                MotorStage earned = infant.Milestones.HighestDemonstratedStage();
+                Skeleton.Walkers[seat].AdvanceStageFromFunctionalMilestone(earned, child.Body.AgeDays);
+                if (earned > Skeleton.Motors[seat].Stage)
+                    Skeleton.Motors[seat].Practice(earned, 0.02f);
+            }
+            return true;
+        }
+
+        /// <summary>Records an active sensory observation (surroundings, caregiver, toy, self-limb) in Library III and Observations.</summary>
+        public void RecordSensoryObservation(string learnerId, string targetId, string category, string appearance, bool recordInLibrary)
+        {
+            SimChild child = Find(learnerId);
+            InfantState infant = GetInfantState(learnerId);
+            if (child == null || infant == null) return;
+            infant.Milestones.SensoryObservations++;
+            child.State.Observations.Add(new DreamMachine.Vision.VisualObservation
+            {
+                ObjectId = targetId,
+                Category = category,
+                Appearance = appearance,
+                Day = DayIndex,
+                Trial = TickCount
+            });
+            while (child.State.Observations.Count > 64) child.State.Observations.RemoveAt(0);
+            if (recordInLibrary)
+            {
+                child.State.Library.AppendExperience("sense:" + targetId,
+                    $"{(infant.BeingHeld ? "While held, " : "")}noticed {targetId} ({appearance})",
+                    $"tick={TickCount}, held={infant.BeingHeld}, posture={infant.PostureMode}",
+                    0.65f, TickCount, "firsthand-sensory");
+            }
+        }
+
+        /// <summary>Restores awake energy, clears fatigue, and renews curiosity across all learners upon waking.</summary>
+        public void OnMorningWake()
+        {
+            for (int i = 0; i < Children.Count; i++)
+            {
+                SimChild child = Children[i];
+                InfantState infant = GetInfantState(child.Spec.Id);
+                infant?.OnMorningWake(child.Body, child.State.Emotions);
+                child.State.Library.NoteIdea("wake:day" + (DayIndex + 1),
+                    $"Woke energized on Day {DayIndex + 1}; ready to explore and practice from {infant?.PostureMode}",
+                    infant != null ? infant.PersistentCuriosity : 0.6f, TickCount, "library-II-morning-curiosity");
+            }
         }
 
         public InfantState GetInfantState(string learnerId)

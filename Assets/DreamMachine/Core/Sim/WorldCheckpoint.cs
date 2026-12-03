@@ -230,6 +230,8 @@ namespace DreamMachine.Sim
                 state.Emotions.ReadCheckpoint(reader);
                 child.Wetware.ReadCheckpoint(reader);
             }
+            for (int i = 0; i < world.Infants.Length; i++)
+                world.Infants[i] = i < world.Children.Count ? world.Children[i].State.Infant : new InfantState();
             int samples = reader.ReadInt32();
             if (samples < 0 || samples > MaxCheckpointBytes / 80)
                 throw new InvalidDataException("Invalid physiology log length.");

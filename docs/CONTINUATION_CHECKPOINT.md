@@ -2,6 +2,32 @@
 
 Updated December 3, 2026.
 
+## P0 Infant Safety, Sustained Vitality, Curiosity & Developmental Learning (`integration/dreamer-unified`)
+
+- **Dynamic Infant Safety Exclusion Zones & Safe Caregiving Approaches (`MentorEmbodiment.cs`, `EmbodimentDriver.cs`, `DreamMachineApp.Caregiving.cs`, `DreamMachineApp.Living.cs`):**
+  - Added live `InfantSafetyZone` computation wrapping each floor infant's actual occupied body and moving limbs (`EmbodimentDriver.GetOccupiedHorizontalZone`).
+  - Both Merlin and Marie validate planned movement segments and `UpdateFootPlant` stance targets against all active floor infant zones (including when carrying the sibling), rejecting unsafe steps and replanning smooth tangent detours (`SegmentEntersSafetyZone`, `ReplanSafeDetourDirection`).
+  - Replaced fixed mat-return spots and direct-over-body approaches with lateral side staging (`ComputeSafeStagingSpot` beside the infant's horizontal spine) and clear floor landing selection (`ComputeClearLandingSpot`), progressive 3-point support ramp-down only after confirming real floor PhysX contact (`HasGroundContact && TotalGroundReactionForceN > 3.5f`), and night-hold / morning-wake cleanup (`OnLivingMorningWake` + `hasActiveHolder` invariant in `DreamMachineApp.Living.cs`) so infants never stall or remain suspended in mid-air across day/night transitions.
+- **Continuous 3-Point Support & Active Held Infants (`EmbodimentDriver.cs`, `MentorEmbodiment.cs`, `InfantRegulation.cs`):**
+  - Extended `SetCaregiverHold` to continuous 3-point biomechanical support (pelvis/lower body, chest/upper back `InfantChestSupportWorldPos`, and head/neck support) scaled by progressive `_careSupportWeight`.
+  - While cradled (`CradledCalm`), infants stay actively expressive (head turning toward voice/face, eye gaze/blinking, hand waving/reaching, gentle kicking) and feed restores both `Hunger` (`-0.36f * dt`) and caloric `Energy` (`+0.42f * dt`).
+- **Sustained Multi-Day Vitality, Persistent Curiosity & Physical Milestone Progression (`InfantRegulation.cs`, `AgeLocomotion.cs`, `LifeCycle.cs`, `WorldSimulation.cs`, `WorldCheckpoint.cs`):**
+  - Separated `PersistentCuriosity` (floor `0.42–0.96`) from `MotorPrecision`, removed unearned `+0.04` overnight skill grants in `ApplyOvernightConsolidation`, disabled Rigidbody sleep stagnation (`WakeUpAllBodies()`), scaled `ConfigurableJoint.connectedAnchor` proportionally during multi-day growth, and added `OnMorningWake` energy/posture renewal.
+  - Added `FunctionalMilestoneState` (`HeadControl`, `ReachGrasp`, `RollToSide`, `RollToProne`, `ProneArmProp`, `QuadrupedSupport`, `Crawling`, `Sitting`, `Standing`, `Walking`) advanced strictly via real PhysX measurements (`RecordFunctionalPhysicalOutcome` → `RecordFunctionalMilestone` → `AdvanceStageFromFunctionalMilestone`) and persisted in `AgentPersistentState.Infant` JSON + rebound properly in `WorldCheckpoint.ReadCheckpoint`.
+  - Wired continuous multi-target sensory attention (`UpdateLearnerSensoryAttention` scanning caregivers, voices, siblings, toys, and own limbs even while held → `RecordSensoryObservation`) and stage-adaptive mentor teaching (`CaregivingPhase.TeachingMovement`, `SelectStageAdaptiveTeachingMode`).
+- **7-Day Uninterrupted Unity DX12 Verification, Continuity & Benchmarks (`docs/evidence/multiday-development-metrics.csv`, local gitignored footage `Logs/footage/multiday/`):**
+  - Meta/GUID gate (`verify_slice.ps1`): `0` duplicates, `0` missing, `0` orphans; JSON manifests valid.
+  - Headless Release `.NET` (`DreamMachine.Core.Tests`): **214/214 passed** (0 failed, 7 s).
+  - Unity 6000.3.19f1 EditMode: **215/215 passed** (0 failed, exit `0`).
+  - Unity 6000.3.19f1 DX12 PlayMode: **5/5 passed** (0 failed, exit `0`):
+    - `UninterruptedSevenDayDevelopmentSafetyAndContinuityPlayMode` (Days 1–7 uninterrupted, zero manual triggers/skips/grants, mid-week Day 4 & end-of-week Day 7 checkpoint round-trips + `PreservePhysicalPlacement`):
+      - Daily sustained vitality: `38.64–58.66 rad/day` (Arthur) and `42.10–53.16 rad/day` (Alice), `MaxAwakeInactivitySeconds = 0.00–0.02 s`, `PersistentCuriosity = 0.95` across all 7 days, `0` overlaps.
+      - Physical progression (earned strictly from PhysX): **Arthur** `6` milestones / `Stage = Crawl` (`maxRoll = 142.3°`, `chestLift = 0.150 m`, `motion = 469.5 rad`, `22` sensory obs, `90` Lib III records / `407` appendices, `6` care episodes); **Alice** `6` milestones / `Stage = Crawl` (`maxRoll = 150.7°`, `chestLift = 0.152 m`, `motion = 502.0 rad`, `22` sensory obs, `86` Lib III records / `402` appendices, `6` care episodes). Note CSV `total_crawl_m = 0.000` (20-tick `crawlWindowM` stayed under `0.012 m`) while quadruped hand-knee support and `Crawl` stage unlocked from real PhysX contact.
+      - Infant safety & handling: Merlin min foot clearance `0.150 m` (`406` unsafe step rejections), Marie min foot clearance `0.100 m` (`250` rejections); held active joint motion `322.99 rad` / `358.63 rad`, max held spine/neck bend `29.3°` / `29.7°`. Visually verified 8-panel DX12 contact sheet + Day 1/2/3/4/5/7 & first-person eye renders (`contact_sheet_multiday.png`) showing active floor exploration, proper two-arm cradling, and clear mentor foot separation.
+    - `CompleteParentInfantCaregivingSequencesAndContinuousFootagePlayMode` passed (`Arthur` `maxY = 1.02 m`, `disc = 0.61 -> 0.03`, `trustM = 0.50`; `Alice` `maxY = 1.21 m`, `disc = 0.60 -> 0.15`, `trustMa = 0.46`; mentor clearance `M:0.081 m, Ma:0.070 m`).
+    - `SustainedGroundedLocomotionMentorsNewbornsAndCameraPlayMode` passed (`Merlin` `48` steps `0.0000 m` slip `vrm=True`; `Marie` `43` steps `0.0000 m` slip `vrm=True`).
+  - Release `.NET` kernel benchmark (4 agents, 16×16 Laptop, 2000 ticks): **`7,127.8` ticks/s** (`356.39x` real-time) base; **`7,010.0` ticks/s** (`350.50x` real-time) `--living` (`160` records, `391,992` B allocated, `31,063` B checkpoint).
+
 ## P0 Infant Embodiment, Caregiving & Early Childhood Development (`integration/dreamer-unified`)
 
 - **Anatomical clearance & selective self-collision (`CharacterFactory.cs`, `MentorEmbodiment.cs`, `HouseholdAvatar.cs`, `EmbodimentDriver.cs`):**

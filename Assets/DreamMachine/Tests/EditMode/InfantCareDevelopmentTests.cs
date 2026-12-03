@@ -35,7 +35,7 @@ namespace DreamMachine.Tests
             {
                 float t = step * 0.1f;
                 bool kneelingNear = step >= 150 && step <= 165;
-                infant.Step(arthur.Body, arthur.State.Emotions, MotorStage.Lie, 0.05f,
+                infant.Step(arthur.Body, arthur.State.Emotions, MotorStage.Lie, 0.05f, arthur.Body.AgeDays,
                     t, 0.1f, night: false, nearestCaregiverDist: kneelingNear ? 0.65f : 2.1f,
                     nearestCaregiverSeat: 0, stimulusYawRad: 0.4f, caregiverSpeaking: kneelingNear,
                     caregiverKneelingNearby: kneelingNear, tick: step, seed: arthur.Spec.BirthSeed);
@@ -70,7 +70,7 @@ namespace DreamMachine.Tests
             Assert.LessOrEqual(infant.Discomfort, InfantState.WelfareDiscomfortCap, "Discomfort must remain welfare-capped.");
             Assert.AreEqual(0f, arthur.Body.Pain, 1e-5f, "Natural hunger must not inject artificial pain.");
 
-            infant.Step(arthur.Body, arthur.State.Emotions, MotorStage.Lie, 0.05f,
+            infant.Step(arthur.Body, arthur.State.Emotions, MotorStage.Lie, 0.05f, arthur.Body.AgeDays,
                 1.0f, 0.05f, false, 2.5f, 0, 0f, false, false, 20, arthur.Spec.BirthSeed);
             Assert.AreEqual(InfantMotorBehavior.AgitatedCryFlail, infant.CurrentBehavior);
             Assert.IsTrue(infant.MotorCommand.IsCrying, "Uncomfortable infant should cry.");
@@ -89,7 +89,7 @@ namespace DreamMachine.Tests
             {
                 infant.ApplyCareRelief(arthur.Body, arthur.State.Emotions, FamilySeats.Father,
                     feeding: true, soothing: true, speaking: true, headSupported: true, dt: 0.06f);
-                infant.Step(arthur.Body, arthur.State.Emotions, MotorStage.Lie, 0.05f,
+                infant.Step(arthur.Body, arthur.State.Emotions, MotorStage.Lie, 0.05f, arthur.Body.AgeDays,
                     1.0f + k * 0.06f, 0.06f, false, 0.2f, FamilySeats.Father, 0f, true, false, 20 + k, arthur.Spec.BirthSeed);
             }
 
@@ -117,6 +117,172 @@ namespace DreamMachine.Tests
             sim.ConsolidateNightLearning();
             Assert.IsNotNull(arthur.State.Library.GetOrNull("dream:care:day1"));
             Assert.IsNotNull(arthur.State.Library.GetOrNull("care:consolidation"));
+        }
+
+        [Test]
+        public void MultiDayWakeSleepPreservesVitalityCuriosityAndDoesNotGrantUnpracticedSkills()
+        {
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 11);
+            sim.EnableHouseholdLife();
+            sim.Skeleton.Walkers[FamilySeats.Son].UseExternalPhysicalFeedback = true;
+            sim.Skeleton.Walkers[FamilySeats.Daughter].UseExternalPhysicalFeedback = true;
+            SimChild arthur = sim.Find("son");
+            SimChild alice = sim.Find("daughter");
+            InfantState arthurInf = sim.GetInfantState("son");
+            InfantState aliceInf = sim.GetInfantState("daughter");
+
+            int tick = 0;
+            for (int day = 0; day < 10; day++)
+            {
+                sim.OnMorningWake();
+                arthur.Body.Hunger = 0.1f;
+                alice.Body.Hunger = 0.1f;
+                float arthurRange = 0f;
+                float aliceRange = 0f;
+                float prevHipA = 0f, prevHipB = 0f;
+
+                // Simulate awake daytime steps without granting physical milestones.
+                for (int s = 0; s < 120; s++)
+                {
+                    float dt = 0.1f;
+                    sim.RunTicks(2);
+                    arthurInf.Step(arthur.Body, arthur.State.Emotions, MotorStage.Lie, 0.05f, arthur.Body.AgeDays,
+                        day * 20f + s * dt, dt, night: false, 1.4f, 0, 0.35f, s % 20 == 0, false, tick, arthur.Spec.BirthSeed);
+                    aliceInf.Step(alice.Body, alice.State.Emotions, MotorStage.Lie, 0.05f, alice.Body.AgeDays,
+                        day * 20f + s * dt, dt, night: false, 1.4f, 1, -0.35f, s % 24 == 0, false, tick, alice.Spec.BirthSeed);
+
+                    if (s > 0)
+                    {
+                        arthurRange += System.Math.Abs(arthurInf.MotorCommand.LeftHipPitch - prevHipA);
+                        aliceRange += System.Math.Abs(aliceInf.MotorCommand.LeftHipPitch - prevHipB);
+                    }
+                    prevHipA = arthurInf.MotorCommand.LeftHipPitch;
+                    prevHipB = aliceInf.MotorCommand.LeftHipPitch;
+                    tick++;
+                }
+
+                Assert.Greater(arthurRange, 40f, $"Arthur lost limb vitality on Day {day + 1}.");
+                Assert.Greater(aliceRange, 40f, $"Alice lost limb vitality on Day {day + 1}.");
+                Assert.GreaterOrEqual(arthurInf.PersistentCuriosity, 0.40f, $"Arthur lost curiosity on Day {day + 1}.");
+                Assert.GreaterOrEqual(aliceInf.PersistentCuriosity, 0.40f, $"Alice lost curiosity on Day {day + 1}.");
+
+                // Overnight sleep rest & consolidation must NOT award Crawl/Walk without physical proof.
+                for (int n = 0; n < 40; n++)
+                {
+                    arthurInf.Step(arthur.Body, arthur.State.Emotions, MotorStage.Lie, 0.05f, arthur.Body.AgeDays,
+                        day * 20f + 12f + n * 0.1f, 0.1f, night: true, 2.0f, 0, 0f, false, false, tick + n, arthur.Spec.BirthSeed);
+                    aliceInf.Step(alice.Body, alice.State.Emotions, MotorStage.Lie, 0.05f, alice.Body.AgeDays,
+                        day * 20f + 12f + n * 0.1f, 0.1f, night: true, 2.0f, 1, 0f, false, false, tick + n, alice.Spec.BirthSeed);
+                }
+                sim.ConsolidateNightLearning();
+                Assert.AreEqual(MotorStage.Lie, sim.Skeleton.Walkers[FamilySeats.Son].Stage,
+                    $"Day {day + 1} night sleep must not grant unpracticed motor stages.");
+                Assert.AreEqual(MotorStage.Lie, arthurInf.Milestones.HighestDemonstratedStage());
+            }
+        }
+
+        [Test]
+        public void FunctionalMilestonesProgressStrictlyFromPhysicalOutcomesAndHeldActivityPersists()
+        {
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 23);
+            sim.EnableHouseholdLife();
+            SimChild arthur = sim.Find("son");
+            InfantState infant = sim.GetInfantState("son");
+
+            void ApplyPhysicalSample(float ageDays, float rollDeg, float chestLiftM, bool quadContact, float crawlStepM, float headDeg, float handLiftM)
+            {
+                if (infant.RecordFunctionalPhysicalOutcome(ageDays, rollDeg, chestLiftM, quadContact, crawlStepM,
+                    headDeg, handLiftM, stable: true, dayIndex: sim.DayIndex, out string unlocked))
+                {
+                    sim.RecordFunctionalMilestone("son", unlocked, "unit-physical-outcome");
+                }
+            }
+
+            // Stepping without real physical roll/lift must not unlock milestones.
+            for (int k = 0; k < 40; k++)
+                ApplyPhysicalSample(arthur.Body.AgeDays, 8f, 0.005f, false, 0f, 5f, 0.02f);
+            Assert.IsFalse(infant.Milestones.RollToSide);
+            Assert.AreEqual(MotorStage.Lie, sim.Skeleton.Walkers[FamilySeats.Son].Stage);
+
+            // Real roll outcomes unlock RollToSide -> RollToProne -> Roll stage.
+            for (int k = 0; k < 5; k++)
+                ApplyPhysicalSample(0.6f, 58f, 0.01f, false, 0f, 18f, 0.14f);
+            Assert.IsTrue(infant.Milestones.RollToSide);
+            Assert.IsTrue(infant.Milestones.ReachGrasp);
+
+            for (int k = 0; k < 4; k++)
+                ApplyPhysicalSample(0.6f, 118f, 0.02f, false, 0f, 22f, 0.12f);
+            Assert.IsTrue(infant.Milestones.RollToProne);
+            Assert.GreaterOrEqual((int)sim.Skeleton.Walkers[FamilySeats.Son].Stage, (int)MotorStage.Roll);
+
+            // Tummy-time chest lift -> Quadruped contact -> Actual crawl displacement unlocks Crawling.
+            infant.PostureMode = InfantPostureMode.ProneTummyTime;
+            for (int k = 0; k < 5; k++)
+                ApplyPhysicalSample(1.5f, 12f, 0.06f, true, 0.01f, 20f, 0.08f);
+            Assert.IsTrue(infant.Milestones.ProneArmProp);
+            Assert.IsTrue(infant.Milestones.QuadrupedSupport);
+
+            infant.PostureMode = InfantPostureMode.QuadrupedCrawl;
+            for (int k = 0; k < 5; k++)
+                ApplyPhysicalSample(1.8f, 14f, 0.07f, true, 0.05f, 24f, 0.09f);
+            Assert.IsTrue(infant.Milestones.Crawling);
+            Assert.GreaterOrEqual((int)sim.Skeleton.Walkers[FamilySeats.Son].Stage, (int)MotorStage.Crawl);
+
+            // While held, newborn must still turn head, move limbs, blink, and remain sensorially active.
+            infant.BeingHeld = true;
+            infant.HeldBySeat = FamilySeats.Mother;
+            infant.CarePhase = CaregivingPhase.SoothingRocking;
+            infant.SetSensoryAttention(0.52f, 0.15f, "Mother_voice", true);
+            sim.RecordSensoryObservation("son", "Mother_voice", "voice", "attending while held", true);
+            float heldHeadSweep = 0f;
+            float heldArmSweep = 0f;
+            float prevYaw = 0f, prevShoulder = 0f;
+            for (int k = 0; k < 60; k++)
+            {
+                infant.Step(arthur.Body, arthur.State.Emotions, MotorStage.Crawl, 0.55f, 3.0f,
+                    10f + k * 0.1f, 0.1f, night: false, 0.25f, FamilySeats.Mother, 0.52f, true, true, 500 + k, arthur.Spec.BirthSeed);
+                if (k > 0)
+                {
+                    heldHeadSweep += System.Math.Abs(infant.MotorCommand.HeadYaw - prevYaw);
+                    heldArmSweep += System.Math.Abs(infant.MotorCommand.LeftShoulderPitch - prevShoulder);
+                }
+                prevYaw = infant.MotorCommand.HeadYaw;
+                prevShoulder = infant.MotorCommand.LeftShoulderPitch;
+            }
+            Assert.Greater(heldHeadSweep, 10f, "Held infant must keep moving/orienting rather than freezing.");
+            Assert.Greater(heldArmSweep, 15f, "Held infant arms must remain naturally active.");
+            Assert.GreaterOrEqual(infant.Milestones.SensoryObservations, 1);
+        }
+
+        [Test]
+        public void CheckpointJsonPreservesInfantMilestonesPoseAndPosture()
+        {
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 31);
+            sim.EnableHouseholdLife();
+            InfantState infant = sim.GetInfantState("daughter");
+            for (int k = 0; k < 5; k++)
+            {
+                if (infant.RecordFunctionalPhysicalOutcome(0.9f, 118f, 0.06f, false, 0f, 20f, 0.14f, true, 0, out string m))
+                    sim.RecordFunctionalMilestone("daughter", m, "checkpoint-test");
+            }
+            infant.PostureMode = InfantPostureMode.ProneTummyTime;
+            infant.LastPhysicalPosX = 0.62f;
+            infant.LastPhysicalPosZ = 1.58f;
+            infant.LastPhysicalYawDeg = 42f;
+            infant.HasSavedPhysicalPose = true;
+
+            byte[] saved = sim.CaptureCheckpoint();
+            WorldSimulation restored = WorldSimulation.RestoreCheckpoint(saved);
+            InfantState restoredInf = restored.GetInfantState("daughter");
+
+            Assert.IsNotNull(restoredInf);
+            Assert.IsTrue(restoredInf.Milestones.RollToProne);
+            Assert.IsTrue(restoredInf.Milestones.ProneArmProp);
+            Assert.AreEqual(InfantPostureMode.ProneTummyTime, restoredInf.PostureMode);
+            Assert.IsTrue(restoredInf.HasSavedPhysicalPose);
+            Assert.AreEqual(0.62f, restoredInf.LastPhysicalPosX, 1e-3f);
+            Assert.AreEqual(1.58f, restoredInf.LastPhysicalPosZ, 1e-3f);
+            Assert.AreEqual(42f, restoredInf.LastPhysicalYawDeg, 1e-2f);
         }
     }
 }

@@ -324,11 +324,19 @@ namespace DreamMachine.UnityBridge
                     if (!goingToBed) gait = new Vector3(posed.OffsetX, 0f, posed.OffsetZ);
                 }
                 bool isMentor = i < FamilySeats.Son;
-                bool lyingNewborn = !isMentor && !goingToBed && (!haveGait || posed.Stage <= MotorStage.Roll);
-                Vector3 goal = lyingNewborn
-                    ? InfantMatHomePosition(i)
-                    : new Vector3(state.X, 0f, state.Z);
-                if (!isMentor && !lyingNewborn && haveGait && !goingToBed) goal += gait;
+                InfantState infant = !isMentor ? _sim.GetInfantStateBySeat(i) : null;
+                Vector3 goal;
+                if (!isMentor && !goingToBed && infant != null)
+                {
+                    var preDriver = actor.Body != null ? actor.Body.GetComponent<EmbodimentDriver>() : null;
+                    goal = GetSensoryGoalWorld(i, infant, preDriver);
+                }
+                else
+                {
+                    bool lyingNewborn = !isMentor && !goingToBed && (!haveGait || posed.Stage <= MotorStage.Roll);
+                    goal = lyingNewborn ? InfantMatHomePosition(i) : new Vector3(state.X, 0f, state.Z);
+                    if (!isMentor && !lyingNewborn && haveGait && !goingToBed) goal += gait;
+                }
                 if (goingToBed) goal = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
 
                 Vector3? attention = null;
@@ -362,11 +370,14 @@ namespace DreamMachine.UnityBridge
                     actor.Body.ApplyDevelopmentAge(HumanoidAnatomy.AdultAgeDays);
                     bool seatedNow = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && !mentorCtrl.Walking;
                     bool teaching = state.Reason == HomeReason.Teach || (acting && state.Item >= 0);
-                    if (!sleeping)
+                    bool finishingHoldBeforeBed = sleeping && mentorCtrl.IsHoldingInfant;
+                    if (!sleeping || finishingHoldBeforeBed)
                         DriveMentorCaregiving(i, mentorCtrl, dt, ref goal, ref attention, ref contact, ref teaching, ref seatedNow);
                     else
                         mentorCtrl.ClearCaregivingPose();
-                    mentorCtrl.StepMentor(goal, attention, contact, teaching, seatedNow, sleeping, bed, _sim.SimSeconds, dt);
+                    int zoneCount = BuildSafetyZonesForParent(i, out InfantSafetyZone[] safetyZones);
+                    bool effectiveSleep = sleeping && !finishingHoldBeforeBed;
+                    mentorCtrl.StepMentor(goal, attention, contact, teaching, seatedNow, effectiveSleep, bed, _sim.SimSeconds, dt, safetyZones, zoneCount);
                     actor.Pos = mentorCtrl.WorldPosition;
                     actor.Yaw = mentorCtrl.YawDegrees;
                 }
@@ -376,8 +387,28 @@ namespace DreamMachine.UnityBridge
                     if (driver == null) driver = actor.Body.gameObject.AddComponent<EmbodimentDriver>();
                     driver.SetPaused(_governor.Paused || _awaitingLifeChoice);
                     if (haveGait) driver.Offer(posed, goal, goingToBed);
-                    InfantState infant = _sim.GetInfantStateBySeat(i);
-                    if (infant != null) driver.OfferInfantCommand(infant.MotorCommand);
+                    if (infant != null)
+                    {
+                        driver.OfferInfantCommand(infant.MotorCommand);
+                        bool hasActiveHolder = infant.BeingHeld && GetActiveCaregiverSeatForInfant(life.PersonId(i)) >= 0;
+                        if (driver.IsHeldByCaregiver && !hasActiveHolder)
+                        {
+                            driver.SetCaregiverHold(false, 0f, driver.WorldPosition, driver.WorldPosition,
+                                driver.WorldPosition, driver.transform.rotation, false);
+                        }
+                        if (driver.HasRoot && !infant.BeingHeld && !goingToBed)
+                        {
+                            infant.LastPhysicalPosX = driver.WorldPosition.x;
+                            infant.LastPhysicalPosZ = driver.WorldPosition.z;
+                            infant.LastPhysicalYawDeg = driver.WorldYawDeg;
+                            infant.HasSavedPhysicalPose = true;
+                        }
+                    }
+                    else if (driver.IsHeldByCaregiver)
+                    {
+                        driver.SetCaregiverHold(false, 0f, driver.WorldPosition, driver.WorldPosition,
+                            driver.WorldPosition, driver.transform.rotation, false);
+                    }
                     float ageDays = actor.State != null ? actor.State.Physiology.AgeDays : 0f;
                     float development = BodyGrowth.DevelopmentDays(ageDays);
                     actor.Body.ApplyDevelopmentAge(development);
@@ -422,11 +453,47 @@ namespace DreamMachine.UnityBridge
                     bool succeeded = stable && measuredErr < 0.72f;
                     _sim.RecordPhysicalLearningOutcome(life.PersonId(i), skillKey, targetName,
                         measuredErr, targetDist, stable, observedMentor, succeeded, observedMentorPose);
+                    SimChild childRecord = _sim.Find(life.PersonId(i));
+                    if (infant != null && childRecord != null)
+                    {
+                        float crawlWindowM = driver.ConsumeCrawlStepDeltaM();
+                        if (infant.RecordFunctionalPhysicalOutcome(
+                            childRecord.Body.AgeDays,
+                            driver.MeasuredRollAngleDeg,
+                            driver.MeasuredChestLiftM,
+                            driver.HasQuadrupedHandKneeContact,
+                            crawlWindowM,
+                            driver.MeasuredHeadMotionDeg,
+                            driver.PeakHandLiftAbovePelvisM,
+                            stable,
+                            _sim.DayIndex,
+                            out string unlockedMilestone))
+                        {
+                            _sim.RecordFunctionalMilestone(
+                                life.PersonId(i),
+                                unlockedMilestone,
+                                $"day={_sim.DayIndex + 1}, roll={driver.MeasuredRollAngleDeg:0.0}deg, lift={driver.MeasuredChestLiftM:0.000}m, crawl={crawlWindowM:0.000}m, posture={infant.PostureMode}");
+                        }
+                    }
                 }
 
                 ShowDream(i, actor, sleeping && _showDreams, state.Replay >= 0 ? life.Experience(state.Replay) : default);
                 UpdateLocalAvatar(actor, attention, contact,
                     seated, sleeping, acting && (state.Activity == HomeActivity.Eat || state.Activity == HomeActivity.Drink), dt, mentorCtrl);
+            }
+
+            // Measure live physical foot-to-infant clearance across all floor infants for safety verification.
+            for (int p = 0; p < FamilySeats.Son; p++)
+            {
+                var mentor = _livingActors[p]?.Body?.GetComponent<MentorEmbodiment>();
+                if (mentor == null) continue;
+                for (int s = FamilySeats.Son; s <= FamilySeats.Daughter; s++)
+                {
+                    InfantState infant = _sim.GetInfantStateBySeat(s);
+                    if (infant != null && infant.BeingHeld) continue;
+                    var babyDriver = _livingActors[s]?.Body?.GetComponent<EmbodimentDriver>();
+                    if (babyDriver != null) mentor.ObserveInfantFootClearance(babyDriver);
+                }
             }
             DrawPractice();
         }
@@ -539,8 +606,10 @@ namespace DreamMachine.UnityBridge
                 InfantState infant = _sim.GetInfantState(id);
                 if (infant != null)
                 {
+                    text.AppendLine($"Posture {infant.PostureMode} · Milestone {infant.Milestones.HighestDemonstratedStage()} · Curiosity {infant.PersistentCuriosity:0.00}");
                     text.AppendLine($"Need {infant.PrimaryNeed} · Discomfort {infant.Discomfort:0.00} · Agitation {infant.Agitation:0.00} · Cry {infant.CryIntensity:0.00}");
                     text.AppendLine($"Behavior {infant.CurrentBehavior} · Care {infant.CarePhase}{(infant.BeingHeld ? $" (held by {SeatDisplayName(infant.HeldBySeat)}, headSupport={infant.HeadSupported})" : "")}");
+                    text.AppendLine($"Sensory {infant.AttentionTargetLabel} (obs={infant.Milestones.SensoryObservations}, exp={infant.Milestones.ExploratoryActions})");
                     text.AppendLine($"Earned Trust · Merlin {infant.CaregiverTrust[0]:0.00} (fam {infant.CaregiverFamiliarity[0]:0.00}) · Marie {infant.CaregiverTrust[1]:0.00} (fam {infant.CaregiverFamiliarity[1]:0.00})");
                     var intent = infant.CurrentIntention;
                     text.AppendLine($"Intention  {intent.Action} · feasible={intent.PhysicallyFeasible} (cap {intent.PhysicalCapability:P0})");

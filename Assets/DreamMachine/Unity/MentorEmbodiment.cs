@@ -5,10 +5,22 @@ using UnityEngine;
 namespace DreamMachine.UnityBridge
 {
     /// <summary>
+    /// Dynamic horizontal exclusion zone around a floor infant including all moving limbs.
+    /// Caregivers validate footsteps and path segments against every active exclusion zone before moving.
+    /// </summary>
+    public struct InfantSafetyZone
+    {
+        public Vector3 Center;
+        public float BodyRadius;
+        public float SafetyRadius;
+        public int InfantSeat;
+    }
+
+    /// <summary>
     /// Grounded adult mentor controller for Merlin and Marie.
     /// Drives competent adult locomotion (idle, breathing, walking, turning, stopping, sitting,
-    /// crouching/kneeling to teach, reaching/grasping, pointing gestures, and sleeping) with
-    /// world-locked stance foot anchors and zero foot sliding.
+    /// crouching/kneeling to teach, reaching/grasping, pointing gestures, infant safety zone avoidance,
+    /// 3-point infant handling, and sleeping) with world-locked stance foot anchors and zero foot sliding.
     /// Never attached to developing learners (Arthur/Alice), and exposes only external bone radians.
     /// </summary>
     public sealed class MentorEmbodiment : MonoBehaviour
@@ -59,13 +71,41 @@ namespace DreamMachine.UnityBridge
         public bool IsRockingInfant => _careRocking;
         public bool IsFeedingInfant => _careFeeding;
         public Vector3 InfantCradleWorldPos { get; private set; }
+        public Vector3 InfantChestSupportWorldPos { get; private set; }
         public Vector3 InfantHeadSupportWorldPos { get; private set; }
         public Quaternion InfantCradleWorldRot { get; private set; }
         public Vector3 LeftHandSupportWorld { get; private set; }
         public Vector3 RightHandSupportWorld { get; private set; }
+        public float MinInfantFootClearanceM { get; private set; } = float.PositiveInfinity;
+        public int UnsafeStepRejections { get; private set; }
         public Vector3 WorldPosition => _pos;
         public float YawDegrees => _yawDeg;
         public bool Walking { get; private set; }
+
+        public void ResetSafetyMetrics()
+        {
+            MinInfantFootClearanceM = float.PositiveInfinity;
+            UnsafeStepRejections = 0;
+        }
+
+        public void ObserveInfantFootClearance(EmbodimentDriver infantDriver)
+        {
+            if (infantDriver == null || _body == null || infantDriver.IsHeldByCaregiver) return;
+            Transform leftSole = _body.RigPivot("leftSole");
+            Transform rightSole = _body.RigPivot("rightSole");
+            if (leftSole != null)
+            {
+                float dL = infantDriver.MeasureMinDistanceToPointXZ(leftSole.position);
+                if (dL < MinInfantFootClearanceM) MinInfantFootClearanceM = dL;
+            }
+            if (rightSole != null)
+            {
+                float dR = infantDriver.MeasureMinDistanceToPointXZ(rightSole.position);
+                if (dR < MinInfantFootClearanceM) MinInfantFootClearanceM = dR;
+            }
+            float rootD = infantDriver.MeasureMinDistanceToPointXZ(_pos);
+            if (rootD < MinInfantFootClearanceM) MinInfantFootClearanceM = rootD;
+        }
 
         public void SetCaregivingPose(bool kneeling, bool holding, bool rocking, bool feeding, Vector3? infantTargetWorld)
         {
@@ -103,6 +143,7 @@ namespace DreamMachine.UnityBridge
             UnsupportedTranslationM = 0f;
             PeakAngularSpeedRad = 0f;
             TiltErrorDeg = 0f;
+            ResetSafetyMetrics();
             transform.position = _pos;
 
             float hipHalf = _body != null && _body.Dimensions.HipWidth > 0.05f ? _body.Dimensions.HipWidth * 0.5f : 0.11f;
@@ -115,7 +156,8 @@ namespace DreamMachine.UnityBridge
         }
 
         public void StepMentor(Vector3 simGoal, Vector3? attention, Vector3? contact, bool teaching,
-            bool seated, bool sleeping, BedSlot bed, float simSeconds, float dt)
+            bool seated, bool sleeping, BedSlot bed, float simSeconds, float dt,
+            InfantSafetyZone[] exclusionZones = null, int exclusionCount = 0)
         {
             if (_body == null) _body = GetComponent<SegmentedBody>();
             if (_body == null) return;
@@ -127,11 +169,28 @@ namespace DreamMachine.UnityBridge
                 ? new Vector3(bed.LieX, bed.MattressY, bed.LieZ)
                 : new Vector3(simGoal.x, groundY, simGoal.z);
 
+            if (!sleeping && exclusionZones != null && exclusionCount > 0)
+                targetPos = EnsurePointOutsideSafetyZones(targetPos, exclusionZones, exclusionCount);
+
             Vector3 delta = targetPos - _pos;
             Vector3 horiz = new Vector3(delta.x, 0f, delta.z);
             float dist = horiz.magnitude;
             float maxSpeed = sleeping ? 0.8f : 0.82f;
             float stepDist = dist > 0.008f ? Mathf.Min(dist, maxSpeed * dt) : 0f;
+
+            // Validate planned footstep/path segment against EVERY active infant safety exclusion zone!
+            Vector3 stepDir = dist > 0.0001f ? horiz / dist : Vector3.zero;
+            if (!sleeping && stepDist > 0.0005f && exclusionZones != null && exclusionCount > 0)
+            {
+                Vector3 plannedNext = _pos + stepDir * stepDist;
+                if (SegmentEntersSafetyZone(_pos, plannedNext, exclusionZones, exclusionCount))
+                {
+                    UnsafeStepRejections++;
+                    stepDir = ReplanSafeDetourDirection(_pos, targetPos, stepDir, stepDist, exclusionZones, exclusionCount, out bool canStep);
+                    if (!canStep) stepDist = 0f;
+                }
+            }
+
             Walking = !sleeping && !seated && stepDist > 0.0008f;
 
             float prevYaw = _yawDeg;
@@ -140,9 +199,9 @@ namespace DreamMachine.UnityBridge
             {
                 desiredYaw = bed.YawDegrees;
             }
-            else if (Walking)
+            else if (Walking && stepDir.sqrMagnitude > 0.0001f)
             {
-                desiredYaw = Mathf.Atan2(horiz.x, horiz.z) * Mathf.Rad2Deg;
+                desiredYaw = Mathf.Atan2(stepDir.x, stepDir.z) * Mathf.Rad2Deg;
             }
             else if (attention.HasValue)
             {
@@ -150,21 +209,33 @@ namespace DreamMachine.UnityBridge
                 if (look.x * look.x + look.z * look.z > 0.01f)
                     desiredYaw = Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg;
             }
-            float maxTurn = 140f * dt;
+            float maxTurn = 155f * dt;
             _yawDeg = Mathf.MoveTowardsAngle(_yawDeg, desiredYaw, maxTurn);
             float yawRate = Mathf.Abs(Mathf.DeltaAngle(prevYaw, _yawDeg)) * Mathf.Deg2Rad / Mathf.Max(0.005f, dt);
             PeakAngularSpeedRad = Mathf.Lerp(PeakAngularSpeedRad, yawRate, 0.35f);
 
-            if (stepDist > 0f)
+            if (stepDist > 0f && stepDir.sqrMagnitude > 0.0001f)
             {
-                Vector3 move = horiz.normalized * stepDist;
+                Vector3 move = stepDir * stepDist;
                 _pos.x += move.x;
                 _pos.z += move.z;
+                if (!sleeping && exclusionZones != null && exclusionCount > 0)
+                {
+                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount);
+                    _pos.x = safePos.x;
+                    _pos.z = safePos.z;
+                }
                 _pos.y = sleeping ? Mathf.Lerp(_pos.y, targetPos.y, 1f - Mathf.Exp(-8f * dt)) : SampleGroundY(_pos.x, _pos.z);
                 _gaitDistance += stepDist;
             }
             else
             {
+                if (!sleeping && exclusionZones != null && exclusionCount > 0)
+                {
+                    Vector3 safePos = EnsurePointOutsideSafetyZones(_pos, exclusionZones, exclusionCount);
+                    _pos.x = safePos.x;
+                    _pos.z = safePos.z;
+                }
                 _pos.y = sleeping ? Mathf.Lerp(_pos.y, targetPos.y, 1f - Mathf.Exp(-8f * dt)) : SampleGroundY(_pos.x, _pos.z);
             }
             transform.position = _pos;
@@ -179,7 +250,7 @@ namespace DreamMachine.UnityBridge
                 return;
             }
 
-            // Grounded gait with world-locked stance foot anchors.
+            // Grounded gait with world-locked stance foot anchors validated against infant safety zones.
             HumanoidDimensions dims = _body.Dimensions;
             _body.ApplyGroundedGait(_gaitDistance, stepDist, _yawDeg);
 
@@ -188,8 +259,8 @@ namespace DreamMachine.UnityBridge
             Quaternion bodyRot = Quaternion.Euler(0f, _yawDeg, 0f);
             float hipHalf = dims.HipWidth * 0.5f;
 
-            UpdateFootPlant(true, leftSample, bodyRot, -hipHalf, ref _prevLeftSupport, ref _leftPlantWorld, ref _leftPlantStart);
-            UpdateFootPlant(false, rightSample, bodyRot, hipHalf, ref _prevRightSupport, ref _rightPlantWorld, ref _rightPlantStart);
+            UpdateFootPlant(true, leftSample, bodyRot, -hipHalf, ref _prevLeftSupport, ref _leftPlantWorld, ref _leftPlantStart, exclusionZones, exclusionCount);
+            UpdateFootPlant(false, rightSample, bodyRot, hipHalf, ref _prevRightSupport, ref _rightPlantWorld, ref _rightPlantStart, exclusionZones, exclusionCount);
 
             // Crouch / kneel smoothly when demonstrating, caring for an infant on the mat, or interacting with low floor objects.
             bool lowInteraction = !Walking && !seated && ((contact.HasValue && contact.Value.y < dims.PelvisHeight * 0.65f) || _careKneeling);
@@ -277,9 +348,12 @@ namespace DreamMachine.UnityBridge
         }
 
         void UpdateFootPlant(bool isLeft, GroundedGait.Leg sample, Quaternion bodyRot, float sideOffset,
-            ref bool prevSupport, ref Vector3 plantWorld, ref Vector3 plantStart)
+            ref bool prevSupport, ref Vector3 plantWorld, ref Vector3 plantStart,
+            InfantSafetyZone[] exclusionZones, int exclusionCount)
         {
             Vector3 idealFoot = _pos + bodyRot * new Vector3(sideOffset, 0f, sample.Forward);
+            if (exclusionZones != null && exclusionCount > 0)
+                idealFoot = EnsurePointOutsideSafetyZones(idealFoot, exclusionZones, exclusionCount);
             idealFoot.y = SampleGroundY(idealFoot.x, idealFoot.z);
 
             if (sample.Supports && !prevSupport)
@@ -296,7 +370,7 @@ namespace DreamMachine.UnityBridge
             }
             else if (sample.Supports)
             {
-                // Keep stance foot world-locked while supporting; only clamp if body moved beyond reach.
+                // Keep stance foot world-locked while supporting; clamp only if beyond reach or near an infant safety zone.
                 float reach = Vector3.Distance(new Vector3(_pos.x, 0f, _pos.z), new Vector3(plantWorld.x, 0f, plantWorld.z));
                 float maxReach = _body != null ? (_body.Dimensions.Thigh + _body.Dimensions.Shin) * 0.55f : 0.42f;
                 if (reach > maxReach)
@@ -306,6 +380,8 @@ namespace DreamMachine.UnityBridge
                     if (slip > MaxStanceFootSlipM) MaxStanceFootSlipM = slip;
                     plantWorld = clamped;
                 }
+                if (exclusionZones != null && exclusionCount > 0 && SegmentEntersSafetyZone(plantWorld, plantWorld, exclusionZones, exclusionCount))
+                    plantWorld = EnsurePointOutsideSafetyZones(plantWorld, exclusionZones, exclusionCount);
             }
             else
             {
@@ -313,6 +389,71 @@ namespace DreamMachine.UnityBridge
                 plantWorld = idealFoot + Vector3.up * sample.Lift;
             }
             prevSupport = sample.Supports;
+        }
+
+        static Vector3 EnsurePointOutsideSafetyZones(Vector3 p, InfantSafetyZone[] zones, int count)
+        {
+            Vector3 result = p;
+            for (int iter = 0; iter < 2; iter++)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    Vector2 d = new Vector2(result.x - zones[i].Center.x, result.z - zones[i].Center.z);
+                    float dist = d.magnitude;
+                    float minR = zones[i].SafetyRadius;
+                    if (dist < minR)
+                    {
+                        Vector2 dir = dist > 0.0005f ? d / dist : Vector2.right;
+                        result.x = zones[i].Center.x + dir.x * (minR + 0.01f);
+                        result.z = zones[i].Center.z + dir.y * (minR + 0.01f);
+                    }
+                }
+            }
+            return result;
+        }
+
+        static bool SegmentEntersSafetyZone(Vector3 a, Vector3 b, InfantSafetyZone[] zones, int count)
+        {
+            Vector2 p0 = new Vector2(a.x, a.z);
+            Vector2 p1 = new Vector2(b.x, b.z);
+            Vector2 ab = p1 - p0;
+            float lenSq = ab.sqrMagnitude;
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 c = new Vector2(zones[i].Center.x, zones[i].Center.z);
+                float t = lenSq > 1e-8f ? Mathf.Clamp01(Vector2.Dot(c - p0, ab) / lenSq) : 0f;
+                Vector2 closest = p0 + ab * t;
+                if (Vector2.Distance(closest, c) < zones[i].SafetyRadius) return true;
+            }
+            return false;
+        }
+
+        static Vector3 ReplanSafeDetourDirection(Vector3 cur, Vector3 goal, Vector3 rawDir, float stepDist,
+            InfantSafetyZone[] zones, int count, out bool canStep)
+        {
+            // Try progressively wider tangent deflections (CW and CCW) around blocking infant safety zones.
+            float[] anglesDeg = { 35f, -35f, 65f, -65f, 95f, -95f, 125f, -125f, 155f, -155f };
+            Vector3 bestDir = Vector3.zero;
+            float bestScore = float.MaxValue;
+            for (int i = 0; i < anglesDeg.Length; i++)
+            {
+                Vector3 cand = Quaternion.Euler(0f, anglesDeg[i], 0f) * rawDir;
+                cand.y = 0f;
+                if (cand.sqrMagnitude < 0.001f) continue;
+                cand.Normalize();
+                Vector3 next = cur + cand * stepDist;
+                if (!SegmentEntersSafetyZone(cur, next, zones, count))
+                {
+                    float rem = Vector2.Distance(new Vector2(next.x, next.z), new Vector2(goal.x, goal.z));
+                    if (rem < bestScore)
+                    {
+                        bestScore = rem;
+                        bestDir = cand;
+                    }
+                }
+            }
+            canStep = bestDir.sqrMagnitude > 0.001f;
+            return bestDir;
         }
 
         void UpdateCradleAnchors(HumanoidDimensions dims, Quaternion bodyRot, float rockAngleDeg, float simSeconds)
@@ -327,9 +468,10 @@ namespace DreamMachine.UnityBridge
             if (_careFeeding) cradleForward = 0.22f;
 
             Vector3 cradleCenter = _pos + bodyRot * new Vector3(swayX, cradleY, cradleForward);
-            // Right arm supports infant pelvis/hips (+X); Left arm supports infant upper back & head/neck (-X, slightly elevated).
+            // Compute continuous 3-point biomechanical support anchors: pelvis, chest/upper back, head/neck!
             InfantCradleWorldPos = cradleCenter + bodyRot * new Vector3(0.08f, -0.01f, 0f);
             InfantHeadSupportWorldPos = cradleCenter + bodyRot * new Vector3(-0.13f, 0.05f, 0.01f);
+            InfantChestSupportWorldPos = Vector3.Lerp(InfantCradleWorldPos, InfantHeadSupportWorldPos, 0.52f);
             // +90 deg Y puts baby local +Y (head) at parent's LEFT (-X) elevated slightly (+0.27 Y) with face upward toward parent.
             Quaternion cradleBasis = bodyRot * Quaternion.Euler(0f, 90f, 0f) * Quaternion.Euler(-72f, 0f, -8f + rockAngleDeg * 0.45f);
             InfantCradleWorldRot = cradleBasis;

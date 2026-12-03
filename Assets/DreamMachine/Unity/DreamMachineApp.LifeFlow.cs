@@ -153,11 +153,23 @@ namespace DreamMachine.UnityBridge
                 {
                     bool isLearner = child != null;
                     float scale = isLearner ? BodyGrowth.HeightFraction(child.Body.AgeDays) : 1f;
-                    bool lying = _sim.IsNight || (isLearner && (_sim.Skeleton == null || _sim.Skeleton.Walkers[seat].Stage <= MotorStage.Roll));
-                    if (isLearner && lying && !_sim.IsNight)
-                        goal = InfantMatHomePosition(seat);
+                    InfantState infant = isLearner ? _sim.GetInfantState(child.Spec.Id) : null;
+                    bool lying = _sim.IsNight || (isLearner && (infant != null
+                        ? infant.PostureMode <= InfantPostureMode.ProneTummyTime
+                        : (_sim.Skeleton == null || _sim.Skeleton.Walkers[seat].Stage <= MotorStage.Roll)));
                     driver.SetPaused(false);
-                    driver.ResetToPose(goal, actor.Yaw, scale, lying);
+                    if (!resetBodiesToNewborn && infant != null && infant.HasSavedPhysicalPose && !_sim.IsNight)
+                    {
+                        driver.PreservePhysicalPlacement(
+                            new Vector3(infant.LastPhysicalPosX, 0f, infant.LastPhysicalPosZ),
+                            infant.LastPhysicalYawDeg, scale, lying, infant.PostureMode);
+                    }
+                    else
+                    {
+                        if (isLearner && lying && !_sim.IsNight)
+                            goal = InfantMatHomePosition(seat);
+                        driver.ResetToPose(goal, actor.Yaw, scale, lying);
+                    }
                 }
             }
             foreach (GameObject dream in _dreams) Destroy(dream);

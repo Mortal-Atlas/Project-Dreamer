@@ -75,6 +75,7 @@ namespace DreamMachine.Development
         public MuscleMemoryLibrary Muscles = new MuscleMemoryLibrary();
         public EmotionState Emotions = new EmotionState();
         public PhysiologyState Physiology = new PhysiologyState(1);
+        public InfantState Infant = new InfantState();
         public WalkLearner Walker;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
@@ -99,6 +100,7 @@ namespace DreamMachine.Development
                 Physiology = new PhysiologyState(person.BirthSeed),
                 Walker = new WalkLearner(person.BirthSeed)
             };
+            state.Infant.Reset();
             state.Walker.Memory = state.Muscles;
             state.Walker.Babble(new SeededRandom(person.BirthSeed ^ 0xBABB), 6);
             return state;
@@ -159,7 +161,8 @@ namespace DreamMachine.Development
                 { "energy", Physiology == null ? 0f : Physiology.Energy },
                 { "library", Library.ToData() },
                 { "muscles", Muscles.ToData() },
-                { "observations", observations }
+                { "observations", observations },
+                { "infant", Infant != null ? Infant.ToData() : null }
             };
         }
 
@@ -195,6 +198,8 @@ namespace DreamMachine.Development
             state.Physiology.SetGeneration(state.Generation);
             if (data.ContainsKey("library")) state.Library = LibraryThree.FromData(MiniJson.AsObject(data["library"]));
             if (data.ContainsKey("muscles")) state.Muscles = MuscleMemoryLibrary.FromData(MiniJson.AsArray(data["muscles"]));
+            if (data.ContainsKey("infant") && data["infant"] != null) state.Infant.LoadData(MiniJson.AsObject(data["infant"]));
+            else state.Infant.Reset();
             state.Walker = new WalkLearner(state.BirthSeed);
             state.Walker.Memory = state.Muscles;
             if (data.ContainsKey("genome"))

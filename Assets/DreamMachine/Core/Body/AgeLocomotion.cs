@@ -349,8 +349,10 @@ namespace DreamMachine.Body
         }
 
         /// <summary>
-        /// Advances motor skill strictly from a real measured Unity PhysX physical attempt.
-        /// Returns true when the attempt measurably improved skill or reduced tracking error.
+        /// Advances motor control precision strictly from a real measured Unity PhysX physical attempt.
+        /// Note: motor precision rises smoothly WITHOUT extinguishing exploratory curiosity (`ExplorationNoise >= 0.14`),
+        /// and in Unity Play Mode (`UseExternalPhysicalFeedback == true`) Crawl/Stand/Walk stages unlock ONLY
+        /// through demonstrated functional competence via `AdvanceStageFromFunctionalMilestone`.
         /// </summary>
         public bool RecordMeasuredPractice(float ageDays, float meanJointErrorRad, bool stable, bool targetProgress)
         {
@@ -363,18 +365,18 @@ namespace DreamMachine.Body
 
             float accuracy = 1f - Math.Min(1f, meanJointErrorRad / 1.15f);
             MotorStage next = Stage + 1;
-            // Newborns learn Roll naturally through repeated physical practice on the play mat,
-            // while Crawl/Stand/Walk additionally require real developmental age progression.
             float gain = next <= MotorStage.Roll
                 ? (0.05f + 0.12f * accuracy + (targetProgress ? 0.04f : 0f))
                 : (0.015f + 0.025f * accuracy + (targetProgress ? 0.008f : 0f));
             if (gain > MotorStages.PracticeStep) gain = MotorStages.PracticeStep;
 
-            bool ageAllowsNext = next <= MotorStage.Roll
-                || (next == MotorStage.Crawl && ageDays >= WorldSimulation.AgeOf(LifeStage.Toddler) * 0.5f)
-                || (next >= MotorStage.Stand && ageDays >= WorldSimulation.AgeOf(LifeStage.Toddler));
+            // Only Roll (floor posture exploration) advances directly here; Crawl/Stand/Walk require demonstrated
+            // functional milestones when physical feedback is active.
+            bool allowUnlockHere = next <= MotorStage.Roll
+                || (!UseExternalPhysicalFeedback && ((next == MotorStage.Crawl && ageDays >= WorldSimulation.AgeOf(LifeStage.Toddler) * 0.5f)
+                    || (next >= MotorStage.Stand && ageDays >= WorldSimulation.AgeOf(LifeStage.Toddler))));
 
-            if (next <= MotorStage.Walk && ageAllowsNext)
+            if (next <= MotorStage.Walk && allowUnlockHere)
             {
                 AddSkill(next, gain, ageDays);
                 Stage = MotorStages.Unlocked(new MotorSkills
@@ -389,8 +391,7 @@ namespace DreamMachine.Body
             }
             else if (next <= MotorStage.Walk)
             {
-                // Still strengthen current-stage proficiency without prematurely jumping to upright standing on Day 1.
-                AddSkill(Stage == MotorStage.Lie ? MotorStage.Roll : Stage, gain * 0.35f, ageDays);
+                AddSkill(Stage == MotorStage.Lie ? MotorStage.Roll : Stage, gain * 0.30f, ageDays);
                 Skill = Math.Max(Skill, SkillOf(Stage));
             }
             else
@@ -401,30 +402,45 @@ namespace DreamMachine.Body
             if (targetProgress || accuracy >= 0.45f)
             {
                 PhysicalSuccesses++;
-                ExplorationNoise = Math.Max(0.08f, ExplorationNoise * 0.92f);
+                // Separate precision from curiosity: preserve a generous exploration floor across days!
+                ExplorationNoise = Math.Max(0.14f, ExplorationNoise * 0.94f);
             }
             return lowerError || targetProgress || accuracy >= 0.45f;
         }
 
-        /// <summary>Applies overnight sleep consolidation: locks in practiced stability and tightens next-day noise.</summary>
+        /// <summary>
+        /// Unlocks a developmental motor stage strictly when the learner has demonstrated the corresponding
+        /// physical functional milestone (rolling, crawling, standing, walking), never merely because a night passed.
+        /// </summary>
+        public bool AdvanceStageFromFunctionalMilestone(MotorStage demonstratedStage, float ageDays)
+        {
+            if (demonstratedStage <= Stage || demonstratedStage > MotorStage.Walk) return false;
+            AddSkill(demonstratedStage, Math.Max(MotorStages.OpenAt + 0.05f, 0.70f), ageDays);
+            MotorStage updated = MotorStages.Unlocked(new MotorSkills
+            {
+                Roll = RollSkill,
+                Crawl = CrawlSkill,
+                Stand = StandSkill,
+                Walk = WalkSkill
+            });
+            if (updated > Stage)
+            {
+                Stage = updated;
+                Skill = Math.Max(Skill, SkillOf(Stage));
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Applies overnight sleep consolidation: tightens motor control precision slightly while preserving
+        /// exploratory drive (`>= 0.14f`). NEVER arbitrarily unlocks or rewards unpracticed developmental stages!
+        /// </summary>
         public void ApplyOvernightConsolidation()
         {
             ConsolidatedDays++;
             if (PracticeCount <= 0 && PhysicalAttempts <= 0) return;
-            ExplorationNoise = Math.Max(0.06f, ExplorationNoise * 0.82f);
-            MotorStage next = Stage + 1;
-            if (next <= MotorStage.Walk)
-            {
-                AddSkill(next, 0.04f, Math.Max(0f, ConsolidatedDays));
-                Stage = MotorStages.Unlocked(new MotorSkills
-                {
-                    Roll = RollSkill,
-                    Crawl = CrawlSkill,
-                    Stand = StandSkill,
-                    Walk = WalkSkill
-                });
-                Skill = Math.Max(Skill, SkillOf(Stage));
-            }
+            ExplorationNoise = Math.Max(0.14f, ExplorationNoise * 0.90f);
         }
 
         static bool contactReady(float time) => (float)Math.Sin(time * 3f) > 0.85f;
