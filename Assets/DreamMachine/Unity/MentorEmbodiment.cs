@@ -19,6 +19,13 @@ namespace DreamMachine.UnityBridge
         float _gaitDistance;
         float _crouchWeight;
         float _gestureWeight;
+        float _holdWeight;
+        float _careKneelWeight;
+        bool _careKneeling;
+        bool _careHolding;
+        bool _careRocking;
+        bool _careFeeding;
+        Vector3? _careInfantTarget;
         bool _initialized;
 
         // World-locked stance foot anchors to eliminate foot sliding.
@@ -46,9 +53,37 @@ namespace DreamMachine.UnityBridge
         public Vector3 RightPlantWorld => _rightPlantWorld;
         public float CrouchWeight => _crouchWeight;
         public float GestureWeight => _gestureWeight;
+        public float HoldWeight => _holdWeight;
+        public bool IsHoldingInfant => _careHolding && _holdWeight > 0.15f;
+        public bool IsKneelingForInfant => _careKneeling || _careKneelWeight > 0.25f;
+        public bool IsRockingInfant => _careRocking;
+        public bool IsFeedingInfant => _careFeeding;
+        public Vector3 InfantCradleWorldPos { get; private set; }
+        public Vector3 InfantHeadSupportWorldPos { get; private set; }
+        public Quaternion InfantCradleWorldRot { get; private set; }
+        public Vector3 LeftHandSupportWorld { get; private set; }
+        public Vector3 RightHandSupportWorld { get; private set; }
         public Vector3 WorldPosition => _pos;
         public float YawDegrees => _yawDeg;
         public bool Walking { get; private set; }
+
+        public void SetCaregivingPose(bool kneeling, bool holding, bool rocking, bool feeding, Vector3? infantTargetWorld)
+        {
+            _careKneeling = kneeling;
+            _careHolding = holding;
+            _careRocking = rocking;
+            _careFeeding = feeding;
+            _careInfantTarget = infantTargetWorld;
+        }
+
+        public void ClearCaregivingPose()
+        {
+            _careKneeling = false;
+            _careHolding = false;
+            _careRocking = false;
+            _careFeeding = false;
+            _careInfantTarget = null;
+        }
 
         public void ResetState(Vector3 position, float yawDeg)
         {
@@ -59,6 +94,9 @@ namespace DreamMachine.UnityBridge
             _gaitDistance = 0f;
             _crouchWeight = 0f;
             _gestureWeight = 0f;
+            _holdWeight = 0f;
+            _careKneelWeight = 0f;
+            ClearCaregivingPose();
             StepCount = 0;
             TotalStrideDistanceM = 0f;
             MaxStanceFootSlipM = 0f;
@@ -153,40 +191,73 @@ namespace DreamMachine.UnityBridge
             UpdateFootPlant(true, leftSample, bodyRot, -hipHalf, ref _prevLeftSupport, ref _leftPlantWorld, ref _leftPlantStart);
             UpdateFootPlant(false, rightSample, bodyRot, hipHalf, ref _prevRightSupport, ref _rightPlantWorld, ref _rightPlantStart);
 
-            // Crouch / kneel smoothly when demonstrating or interacting with low floor objects.
-            bool lowInteraction = !Walking && !seated && contact.HasValue && contact.Value.y < dims.PelvisHeight * 0.65f;
-            float wantCrouch = lowInteraction ? 1f : 0f;
-            _crouchWeight = Mathf.MoveTowards(_crouchWeight, wantCrouch, 3.2f * dt);
+            // Crouch / kneel smoothly when demonstrating, caring for an infant on the mat, or interacting with low floor objects.
+            bool lowInteraction = !Walking && !seated && ((contact.HasValue && contact.Value.y < dims.PelvisHeight * 0.65f) || _careKneeling);
+            float wantCrouch = _careKneeling ? 1f : (lowInteraction ? 0.85f : 0f);
+            _crouchWeight = Mathf.MoveTowards(_crouchWeight, wantCrouch, 2.8f * dt);
+            _careKneelWeight = Mathf.MoveTowards(_careKneelWeight, _careKneeling ? 1f : 0f, 2.8f * dt);
+            _holdWeight = Mathf.MoveTowards(_holdWeight, _careHolding ? 1f : 0f, 3.2f * dt);
 
-            bool wantGesture = !Walking && (teaching || (attention.HasValue && !seated));
+            bool wantGesture = !Walking && !_careHolding && (teaching || (attention.HasValue && !seated));
             _gestureWeight = Mathf.MoveTowards(_gestureWeight, wantGesture ? 1f : 0f, 3.0f * dt);
 
-            // Apply household posture (sitting, gaze, blink, right-arm reach).
-            _body.ApplyHouseholdPose(attention, contact.HasValue && !Walking, seated, false, dt, simSeconds);
+            // Apply household posture (sitting, gaze, blink, right-arm reach unless holding infant with both arms).
+            bool allowSingleReach = contact.HasValue && !Walking && !_careHolding;
+            _body.ApplyHouseholdPose(attention, allowSingleReach, seated, false, dt, simSeconds);
 
-            // Natural breathing + crouching/kneeling + teaching gesture overlay on procedural rig.
+            // Natural breathing + crouching/kneeling + cradling + teaching gesture overlay on procedural rig.
             Transform pelvis = _body.RigPivot("pelvis");
             Transform chest = _body.RigPivot("chest");
+            float rockAngleDeg = (_careHolding && _careRocking) ? Mathf.Sin(simSeconds * 2.1f) * 6.5f : 0f;
             if (chest != null)
             {
                 float breath = 1f + 0.022f * Mathf.Sin(simSeconds * 1.4f);
                 chest.localScale = new Vector3(1f, breath, 1f);
+                chest.localRotation = Quaternion.Euler(0f, 0f, rockAngleDeg * 0.45f);
             }
             if (_crouchWeight > 0.01f && pelvis != null)
             {
-                float crouchDrop = dims.Height * 0.22f * _crouchWeight;
-                pelvis.localPosition = Vector3.up * Mathf.Max(0.28f, pelvis.localPosition.y - crouchDrop);
-                _body.SetJoint("leftHip", -0.82f * _crouchWeight);
-                _body.SetJoint("rightHip", -0.82f * _crouchWeight);
-                _body.SetJoint("leftKnee", 1.38f * _crouchWeight);
-                _body.SetJoint("rightKnee", 1.38f * _crouchWeight);
-                pelvis.localRotation = Quaternion.Euler(18f * _crouchWeight, 0f, 0f);
+                float crouchDrop = dims.Height * (_careKneeling ? 0.30f : 0.22f) * _crouchWeight;
+                pelvis.localPosition = Vector3.up * Mathf.Max(0.24f, pelvis.localPosition.y - crouchDrop);
+                // Slight outward hip abduction prevents knee/thigh overlap and gives arms clear space in front.
+                Transform lHip = _body.RigPivot("leftHip");
+                Transform rHip = _body.RigPivot("rightHip");
+                if (lHip != null) lHip.localRotation = Quaternion.Euler(-52f * _crouchWeight, 0f, -8f * _crouchWeight);
+                if (rHip != null) rHip.localRotation = Quaternion.Euler(-52f * _crouchWeight, 0f, 8f * _crouchWeight);
+                _body.SetJoint("leftKnee", 1.42f * _crouchWeight);
+                _body.SetJoint("rightKnee", 1.42f * _crouchWeight);
+                pelvis.localRotation = Quaternion.Euler(16f * _crouchWeight, 0f, rockAngleDeg * 0.35f);
             }
-            if (_gestureWeight > 0.05f && !Walking && teaching)
+            else if (pelvis != null && Mathf.Abs(rockAngleDeg) > 0.01f)
             {
-                // Subtle pointing/teaching gesture with left arm so Merlin/Marie visibly guide Arthur/Alice.
+                pelvis.localRotation = Quaternion.Euler(0f, 0f, rockAngleDeg * 0.35f);
+            }
+
+            // Compute exact cradle anchor and two-arm support points (left hand supports head/neck, right supports torso/pelvis).
+            UpdateCradleAnchors(dims, bodyRot, rockAngleDeg, simSeconds);
+
+            if (_holdWeight > 0.02f)
+            {
+                // Two-arm infant cradling with generous outward shoulder abduction so elbows stay well outside chest/waist.
+                float rockArm = _careRocking ? Mathf.Sin(simSeconds * 2.1f) * 0.08f : 0f;
+                _body.SetShoulderAbducted("leftShoulder", -0.68f * _holdWeight + rockArm, -20f);
+                _body.SetShoulderAbducted("rightShoulder", -0.62f * _holdWeight - rockArm, 20f);
+                _body.SetJoint("leftElbow", -1.18f * _holdWeight);
+                _body.SetJoint("rightElbow", -1.12f * _holdWeight);
+            }
+            else if (_careKneelWeight > 0.15f && _careInfantTarget.HasValue && !Walking)
+            {
+                // Gentle kneeling check / soothing reach toward infant on the mat with elbows clear of torso/thighs.
+                _body.SetShoulderAbducted("leftShoulder", -0.68f * _careKneelWeight, -15f);
+                _body.SetShoulderAbducted("rightShoulder", -0.68f * _careKneelWeight, 15f);
+                _body.SetJoint("leftElbow", -0.62f * _careKneelWeight);
+                _body.SetJoint("rightElbow", -0.62f * _careKneelWeight);
+            }
+            else if (_gestureWeight > 0.05f && !Walking && teaching)
+            {
+                // Subtle pointing/teaching gesture with left arm cleanly abducted away from torso.
                 float wave = Mathf.Sin(simSeconds * 2.4f) * 0.12f;
-                _body.SetJoint("leftShoulder", (-0.52f + wave) * _gestureWeight);
+                _body.SetShoulderAbducted("leftShoulder", (-0.52f + wave) * _gestureWeight, -20f);
                 _body.SetJoint("leftElbow", -0.45f * _gestureWeight);
             }
 
@@ -242,6 +313,60 @@ namespace DreamMachine.UnityBridge
                 plantWorld = idealFoot + Vector3.up * sample.Lift;
             }
             prevSupport = sample.Supports;
+        }
+
+        void UpdateCradleAnchors(HumanoidDimensions dims, Quaternion bodyRot, float rockAngleDeg, float simSeconds)
+        {
+            float swayX = _careRocking ? Mathf.Sin(simSeconds * 2.1f) * 0.042f : 0f;
+            float swayY = _careRocking ? Mathf.Abs(Mathf.Sin(simSeconds * 2.1f)) * 0.015f : 0f;
+            // Standing cradle pocket sits snugly in front of parent's chest; lowers smoothly when kneeling/picking up.
+            float standCradleY = dims.PelvisHeight + dims.Torso * 0.40f;
+            float kneelCradleY = Mathf.Max(0.24f, standCradleY - dims.Height * 0.28f);
+            float cradleY = Mathf.Lerp(standCradleY, kneelCradleY, _careKneelWeight) + swayY;
+            float cradleForward = Mathf.Lerp(0.23f, 0.29f, _careKneelWeight);
+            if (_careFeeding) cradleForward = 0.22f;
+
+            Vector3 cradleCenter = _pos + bodyRot * new Vector3(swayX, cradleY, cradleForward);
+            // Right arm supports infant pelvis/hips (+X); Left arm supports infant upper back & head/neck (-X, slightly elevated).
+            InfantCradleWorldPos = cradleCenter + bodyRot * new Vector3(0.08f, -0.01f, 0f);
+            InfantHeadSupportWorldPos = cradleCenter + bodyRot * new Vector3(-0.13f, 0.05f, 0.01f);
+            // +90 deg Y puts baby local +Y (head) at parent's LEFT (-X) elevated slightly (+0.27 Y) with face upward toward parent.
+            Quaternion cradleBasis = bodyRot * Quaternion.Euler(0f, 90f, 0f) * Quaternion.Euler(-72f, 0f, -8f + rockAngleDeg * 0.45f);
+            InfantCradleWorldRot = cradleBasis;
+
+            // Left hand cups right underneath baby's head/neck (-X); right hand cups right underneath baby's pelvis/back (+X).
+            LeftHandSupportWorld = InfantHeadSupportWorldPos + bodyRot * new Vector3(0.00f, -0.02f, 0.01f);
+            RightHandSupportWorld = InfantCradleWorldPos + bodyRot * new Vector3(0.01f, -0.03f, 0.01f);
+        }
+
+        /// <summary>
+        /// Measures minimum horizontal clearance between procedural elbows/hands and the torso centerline minus torso radius.
+        /// Positive values confirm arms do not penetrate the chest or waist.
+        /// </summary>
+        public float MeasureMinArmTorsoClearanceM()
+        {
+            if (_body == null) return 0f;
+            Transform pelvis = _body.RigPivot("pelvis");
+            Transform chest = _body.RigPivot("chest");
+            if (pelvis == null || chest == null) return 0f;
+            float torsoHalf = _body.Dimensions.ShoulderWidth * 0.36f;
+            Vector3 axisA = pelvis.position;
+            Vector3 axisB = chest.position;
+            string[] armBones = { "leftElbow", "rightElbow", "leftHand", "rightHand" };
+            float minClear = float.MaxValue;
+            for (int i = 0; i < armBones.Length; i++)
+            {
+                Transform t = _body.RigPivot(armBones[i]);
+                if (t == null) continue;
+                Vector3 ab = axisB - axisA;
+                float lenSq = Mathf.Max(0.0001f, ab.sqrMagnitude);
+                float u = Mathf.Clamp01(Vector3.Dot(t.position - axisA, ab) / lenSq);
+                Vector3 closest = axisA + ab * u;
+                float dist = Vector3.Distance(t.position, closest);
+                float clear = dist - torsoHalf;
+                if (clear < minClear) minClear = clear;
+            }
+            return minClear == float.MaxValue ? 0f : minClear;
         }
 
         /// <summary>Returns purely external observed joint radians for learner visual perception (never internal weights).</summary>

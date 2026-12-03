@@ -362,11 +362,19 @@ namespace DreamMachine.Body
             if (!stable || meanJointErrorRad > 1.05f) return false;
 
             float accuracy = 1f - Math.Min(1f, meanJointErrorRad / 1.15f);
-            float gain = 0.05f + 0.14f * accuracy + (targetProgress ? 0.05f : 0f);
+            MotorStage next = Stage + 1;
+            // Newborns learn Roll naturally through repeated physical practice on the play mat,
+            // while Crawl/Stand/Walk additionally require real developmental age progression.
+            float gain = next <= MotorStage.Roll
+                ? (0.05f + 0.12f * accuracy + (targetProgress ? 0.04f : 0f))
+                : (0.015f + 0.025f * accuracy + (targetProgress ? 0.008f : 0f));
             if (gain > MotorStages.PracticeStep) gain = MotorStages.PracticeStep;
 
-            MotorStage next = Stage + 1;
-            if (next <= MotorStage.Walk)
+            bool ageAllowsNext = next <= MotorStage.Roll
+                || (next == MotorStage.Crawl && ageDays >= WorldSimulation.AgeOf(LifeStage.Toddler) * 0.5f)
+                || (next >= MotorStage.Stand && ageDays >= WorldSimulation.AgeOf(LifeStage.Toddler));
+
+            if (next <= MotorStage.Walk && ageAllowsNext)
             {
                 AddSkill(next, gain, ageDays);
                 Stage = MotorStages.Unlocked(new MotorSkills
@@ -378,6 +386,12 @@ namespace DreamMachine.Body
                 });
                 Skill = SkillOf(Stage);
                 if (Skill < gain) Skill = gain;
+            }
+            else if (next <= MotorStage.Walk)
+            {
+                // Still strengthen current-stage proficiency without prematurely jumping to upright standing on Day 1.
+                AddSkill(Stage == MotorStage.Lie ? MotorStage.Roll : Stage, gain * 0.35f, ageDays);
+                Skill = Math.Max(Skill, SkillOf(Stage));
             }
             else
             {

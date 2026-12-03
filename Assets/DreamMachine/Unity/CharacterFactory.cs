@@ -102,12 +102,14 @@ namespace DreamMachine.UnityBridge
                 float second = limb.Arm ? d.Forearm : d.Shin;
                 if (!physicsDriven)
                 {
-                    limb.Root.localPosition = Vector3.right * (limb.Side * (limb.Arm ? d.ShoulderWidth : d.HipWidth) * 0.5f);
+                    // Place shoulder pivots cleanly outside the torso capsule half-width so resting arms never clip the ribcage/waist.
+                    float lateral = limb.Arm ? d.ShoulderWidth * 0.56f : d.HipWidth * 0.52f;
+                    limb.Root.localPosition = Vector3.right * (limb.Side * lateral);
                     limb.Hinge.localPosition = Vector3.down * first;
                     limb.End.localPosition = Vector3.down * second;
                 }
-                ResizeCapsule(limb.FirstMesh, first, limb.Arm ? d.ShoulderWidth * 0.23f : d.HipWidth * 0.48f);
-                ResizeCapsule(limb.SecondMesh, second, limb.Arm ? d.ShoulderWidth * 0.18f : d.HipWidth * 0.34f);
+                ResizeCapsule(limb.FirstMesh, first, limb.Arm ? d.ShoulderWidth * 0.19f : d.HipWidth * 0.46f);
+                ResizeCapsule(limb.SecondMesh, second, limb.Arm ? d.ShoulderWidth * 0.15f : d.HipWidth * 0.32f);
                 if (limb.Arm)
                 {
                     limb.EndMesh.localPosition = Vector3.down * (d.Hand * 0.5f);
@@ -180,9 +182,28 @@ namespace DreamMachine.UnityBridge
             if (Walking)
             {
                 float stride = GroundedGait.Stride(Dimensions);
-                SetJoint("leftShoulder", left.Forward / stride * 1.1f);
-                SetJoint("rightShoulder", right.Forward / stride * 1.1f);
+                float leftSwing = Mathf.Clamp(left.Forward / stride * 0.95f, -0.75f, 0.75f);
+                float rightSwing = Mathf.Clamp(right.Forward / stride * 0.95f, -0.75f, 0.75f);
+                SetShoulderAbducted("leftShoulder", leftSwing, -14f);
+                SetShoulderAbducted("rightShoulder", rightSwing, 14f);
+                SetJoint("leftElbow", -0.22f);
+                SetJoint("rightElbow", -0.22f);
             }
+            else
+            {
+                // Natural relaxed outward shoulder clearance at idle so arms never penetrate waist or skirt.
+                SetShoulderAbducted("leftShoulder", -0.05f, -15f);
+                SetShoulderAbducted("rightShoulder", -0.05f, 15f);
+                SetJoint("leftElbow", -0.18f);
+                SetJoint("rightElbow", -0.18f);
+            }
+        }
+
+        public void SetShoulderAbducted(string joint, float pitchRad, float rollDeg, float yawDeg = 0f)
+        {
+            if (!_pivots.TryGetValue(joint, out Transform pivot) || pivot == null) return;
+            float pitchDeg = Mathf.Clamp(pitchRad * Mathf.Rad2Deg, -115f, 55f);
+            pivot.localRotation = Quaternion.Euler(pitchDeg, yawDeg, rollDeg);
         }
 
         static void SetLeg(Transform hip, Transform knee, Transform ankle, GroundedGait.Leg pose)
@@ -222,9 +243,12 @@ namespace DreamMachine.UnityBridge
                 {
                     Transform shoulder = RigPivot("rightShoulder");
                     Vector3 handAim = shoulder.parent.InverseTransformDirection(target.Value - shoulder.position);
+                    // Keep reach vector anatomically outside the torso centerline so the arm never cuts through the chest.
+                    if (handAim.x < 0.04f) handAim.x = 0.04f;
+                    if (handAim.z < 0.08f) handAim.z = 0.08f;
                     if (handAim.sqrMagnitude > .0001f)
                         shoulder.localRotation = Quaternion.Slerp(shoulder.localRotation, Quaternion.FromToRotation(Vector3.down, handAim.normalized), .72f);
-                    SetJoint("rightElbow", -.36f);
+                    SetJoint("rightElbow", -.42f);
                 }
             }
             _head.localRotation = Quaternion.Slerp(_head.localRotation, head, blend);

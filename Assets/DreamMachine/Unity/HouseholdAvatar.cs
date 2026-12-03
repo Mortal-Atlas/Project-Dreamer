@@ -69,10 +69,33 @@ namespace DreamMachine.UnityBridge
                 Mid.Target.rotation = root.rotation * Quaternion.FromToRotation(LowerDirection, lower) * Mid.Rest;
             }
 
-            public void Follow(Transform spin, Transform root)
+            public void Follow(Transform spin, Transform root, float armSideSign = 0f, float minAbductionX = 0f)
             {
-                Aim(root, spin.InverseTransformDirection(Mid.Source.position - Top.Source.position),
-                    spin.InverseTransformDirection(End.Source.position - Mid.Source.position));
+                Vector3 upper = spin.InverseTransformDirection(Mid.Source.position - Top.Source.position);
+                Vector3 lower = spin.InverseTransformDirection(End.Source.position - Mid.Source.position);
+                if (armSideSign != 0f && minAbductionX > 0f)
+                {
+                    // Enforce anatomical outward lateral clearance so VRoid upper arms and forearms never clip waist/chest/skirt.
+                    if (upper.sqrMagnitude > 0.0001f)
+                    {
+                        Vector3 u = upper.normalized;
+                        if (u.x * armSideSign < minAbductionX)
+                        {
+                            u.x = armSideSign * minAbductionX;
+                            upper = u.normalized;
+                        }
+                    }
+                    if (lower.sqrMagnitude > 0.0001f)
+                    {
+                        Vector3 l = lower.normalized;
+                        if (l.x * armSideSign < minAbductionX * 0.65f && l.z < 0.25f)
+                        {
+                            l.x = armSideSign * (minAbductionX * 0.65f);
+                            lower = l.normalized;
+                        }
+                    }
+                }
+                Aim(root, upper, lower);
                 // Preserve the avatar's bind twist relative to the rotated forearm.
                 End.Target.localRotation = _restEndLocal * End.Source.localRotation;
             }
@@ -105,20 +128,33 @@ namespace DreamMachine.UnityBridge
                 End.Rotate(spin, root);
             }
 
-            public void Reach(Transform root, Vector3 wrist, Quaternion rotation)
+            public void Reach(Transform root, Vector3 wrist, Quaternion rotation, float armSideSign = 1f, bool cradleNaturalWrist = false)
             {
                 Vector3 shoulder = root.InverseTransformPoint(Top.Target.position);
-                Vector3 target = root.InverseTransformPoint(wrist) - shoulder;
+                Vector3 localWrist = root.InverseTransformPoint(wrist);
+                // Clamp reach wrist cleanly outside torso cylinder so forearm/hand cannot cut through the chest or abdomen.
+                float minForward = 0.16f;
+                if (localWrist.z < minForward && Mathf.Abs(localWrist.x) < 0.22f)
+                {
+                    if (localWrist.z > -0.05f) localWrist.z = minForward;
+                    else localWrist.x = armSideSign * Mathf.Max(0.24f, Mathf.Abs(localWrist.x));
+                }
+                Vector3 target = localWrist - shoulder;
                 if (target.sqrMagnitude < .0001f) return;
                 Vector3 axis = target.normalized;
-                Vector3 elbowSide = root.InverseTransformPoint(Mid.Target.position) - shoulder;
-                Vector3 bend = Vector3.ProjectOnPlane(elbowSide, axis).normalized;
-                if (bend.sqrMagnitude < .01f) bend = Vector3.ProjectOnPlane(Vector3.right, axis).normalized;
+                // Anatomical outward-and-back elbow pole prevents the elbow from ever folding inward through the ribcage.
+                Vector3 preferredPole = new Vector3(armSideSign * 0.88f, -0.25f, -0.40f).normalized;
+                Vector3 bend = Vector3.ProjectOnPlane(preferredPole, axis);
+                if (bend.sqrMagnitude < .01f) bend = Vector3.ProjectOnPlane(Vector3.right * armSideSign, axis);
+                bend.Normalize();
                 float distance = Mathf.Clamp(target.magnitude, Mathf.Abs(UpperLength - LowerLength) + .001f, UpperLength + LowerLength - .002f);
                 float along = (UpperLength * UpperLength + distance * distance - LowerLength * LowerLength) / (2f * distance);
                 Vector3 elbow = axis * along + bend * Mathf.Sqrt(Mathf.Max(0f, UpperLength * UpperLength - along * along));
                 Aim(root, elbow, axis * distance - elbow);
-                End.Target.rotation = rotation;
+                if (cradleNaturalWrist)
+                    End.Target.localRotation = _restEndLocal * Quaternion.Euler(0f, armSideSign * -18f, armSideSign * 14f);
+                else
+                    End.Target.rotation = rotation;
             }
         }
 
@@ -287,18 +323,33 @@ namespace DreamMachine.UnityBridge
             bool reaching = contact.HasValue && !seated && !sleeping && !_body.Walking;
             _reachWeight = Mathf.MoveTowards(_reachWeight, reaching ? 1f : 0f, 5f * dt);
             float mentorCrouch = mentor != null ? mentor.CrouchWeight : 0f;
-            float crouch = Mathf.Max(_reachWeight * dimensions.Height * .26f, mentorCrouch * dimensions.Height * .24f) / scale;
-            // A few millimetres of flexion avoids straight-leg locking at the imported leg length.
-            _hips.Target.position = _root.TransformPoint(_restHips + Vector3.up * (lift - .004f - crouch));
+            // Avoid double-subtracting crouch drop (MentorEmbodiment already lowers _sourcePelvis, which enters lift).
+            float extraCrouch = mentor != null ? 0f : (_reachWeight * dimensions.Height * .26f) / scale;
+            float hipY = Mathf.Max(_ground + 0.34f, _restHips.y + lift - .004f - extraCrouch);
+            _hips.Target.position = _root.TransformPoint(new Vector3(_restHips.x, hipY, _restHips.z));
             _hips.Rotate(_spin, _root);
             _spine.Rotate(_spin, _root);
-            _spine.Target.rotation = Quaternion.AngleAxis(24f * Mathf.Max(_reachWeight, mentorCrouch), _root.right) * _spine.Target.rotation;
+            float leanForwardDeg = mentor != null ? 18f * mentorCrouch : 24f * _reachWeight;
+            _spine.Target.rotation = Quaternion.AngleAxis(leanForwardDeg, _root.right) * _spine.Target.rotation;
             _chest.Rotate(_spin, _root);
             _neck.Rotate(_spin, _root);
             _head.Rotate(_spin, _root);
-            _leftArm.Follow(_spin, _root);
-            _rightArm.Follow(_spin, _root);
-            if (reaching)
+            // Enforce natural lateral shoulder abduction clearance on VRoid arms so hands/forearms never clip hips/waist/chest.
+            float minAbduct = sleeping ? 0.14f : 0.24f;
+            _leftArm.Follow(_spin, _root, -1f, minAbduct);
+            _rightArm.Follow(_spin, _root, 1f, minAbduct);
+            bool holdingInfant = mentor != null && mentor.HoldWeight > 0.05f && !sleeping;
+            if (holdingInfant)
+            {
+                float hw = mentor.HoldWeight;
+                Vector3 curLeft = _leftArm.End.Target.position;
+                Vector3 curRight = _rightArm.End.Target.position;
+                Vector3 leftGoal = Vector3.Lerp(curLeft, mentor.LeftHandSupportWorld, hw);
+                Vector3 rightGoal = Vector3.Lerp(curRight, mentor.RightHandSupportWorld, hw);
+                _leftArm.Reach(_root, leftGoal, Quaternion.identity, -1f, cradleNaturalWrist: true);
+                _rightArm.Reach(_root, rightGoal, Quaternion.identity, 1f, cradleNaturalWrist: true);
+            }
+            else if (reaching)
             {
                 Transform wrist = _rightArm.End.Target;
                 Vector3 palm = wrist.TransformPoint(_rightPalm);
@@ -307,7 +358,7 @@ namespace DreamMachine.UnityBridge
                 if (_rightPalm.sqrMagnitude > .0001f && intent.sqrMagnitude > .0001f)
                     pose = Quaternion.Slerp(pose, Quaternion.FromToRotation(wrist.TransformDirection(_rightPalm), intent) * pose, _reachWeight);
                 Vector3 goal = Vector3.Lerp(palm, contact.Value, _reachWeight) - pose * (_rightPalm * scale);
-                _rightArm.Reach(_root, goal, pose);
+                _rightArm.Reach(_root, goal, pose, 1f);
             }
             if (sleeping || seated)
             {
@@ -338,8 +389,33 @@ namespace DreamMachine.UnityBridge
             _runtime.Expression.SetWeight(ExpressionKey.Blink, Mathf.Clamp01((1f - openness) / .88f));
             _runtime.Expression.SetWeight(ExpressionKey.Aa, consuming ? .18f + .12f * Mathf.Sin(14f * time) : 0f);
             if (mentor != null)
-                _runtime.Expression.SetWeight(ExpressionKey.Happy, mentor.GestureWeight * 0.25f);
+                _runtime.Expression.SetWeight(ExpressionKey.Happy, Mathf.Max(mentor.GestureWeight * 0.25f, mentor.HoldWeight * 0.45f));
             _runtime.Process();
+        }
+
+        /// <summary>
+        /// Measures actual VRoid skinned-skeleton arm clearance from the torso core (hips-to-chest segment).
+        /// Positive clearance confirms VRoid arms/elbows/hands are not penetrating the avatar's own torso.
+        /// </summary>
+        public float MeasureMinArmTorsoClearanceM()
+        {
+            if (_hips.Target == null || _chest.Target == null) return 0f;
+            Vector3 a = _hips.Target.position;
+            Vector3 b = _chest.Target.position;
+            float torsoCoreRadius = _body != null ? _body.Dimensions.ShoulderWidth * 0.28f : 0.11f;
+            Transform[] bones = { _leftArm.Mid.Target, _rightArm.Mid.Target, _leftArm.End.Target, _rightArm.End.Target };
+            float minClear = float.MaxValue;
+            for (int i = 0; i < bones.Length; i++)
+            {
+                if (bones[i] == null) continue;
+                Vector3 ab = b - a;
+                float lenSq = Mathf.Max(0.0001f, ab.sqrMagnitude);
+                float u = Mathf.Clamp01(Vector3.Dot(bones[i].position - a, ab) / lenSq);
+                Vector3 closest = a + ab * u;
+                float clear = Vector3.Distance(bones[i].position, closest) - torsoCoreRadius;
+                if (clear < minClear) minClear = clear;
+            }
+            return minClear == float.MaxValue ? 0f : minClear;
         }
     }
 }

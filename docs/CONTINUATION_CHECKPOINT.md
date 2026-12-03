@@ -1,6 +1,31 @@
 # Continuation checkpoint
 
-Updated December 2, 2026.
+Updated December 3, 2026.
+
+## P0 Infant Embodiment, Caregiving & Early Childhood Development (`integration/dreamer-unified`)
+
+- **Anatomical clearance & selective self-collision (`CharacterFactory.cs`, `MentorEmbodiment.cs`, `HouseholdAvatar.cs`, `EmbodimentDriver.cs`):**
+  - Placed procedural shoulder pivots cleanly outside the torso capsule half-width (`0.56 * ShoulderWidth`), added natural outward shoulder abduction (`±14–24°` Z clearance) across idle, walking, kneeling, and teaching poses, enforced outward-and-back elbow poles (`armSideSign`) and torso-cylinder wrist clamping inside `HouseholdAvatar.Chain.Reach`, and fixed double-subtracted kneeling crouch height.
+  - Replaced blanket `Physics.IgnoreCollision` exclusion in `EmbodimentDriver` with **selective collision filtering** (`AnatomicallyAdjacent(i, j)` ignored; all `>40` non-adjacent limb-to-torso and limb-to-limb PhysX capsule collisions remain active), corrected Unity `ConfigurableJoint` inverted angular X-limit signs, and calibrated realistic infant limb-to-trunk mass ratios (~77% head+trunk, nimble limbs).
+  - **Measured clearance:** Merlin min arm-torso clearance `+0.086 m`, Marie `+0.071 m` (zero arm/chest/waist penetration on both procedural and skinned VRM meshes); Arthur & Alice `0` self-overlaps with selective self-collision verified active.
+- **Spontaneous newborn motor development & physiological/emotional regulation (`Core/Development/InfantRegulation.cs`, `Core/Body/AgeLocomotion.cs`, `EmbodimentDriver.cs`, `DreamMachineApp.Audio.cs`):**
+  - Implemented zero-allocation `InfantState` and multi-axis `InfantJointCommand` synthesis driven directly by `PhysiologyState` (`Hunger`, `Energy`, `Cortisol`, `Oxytocin`, `Pain`, `Warmth`), `EmotionState` (`Curiosity`, `Frustration`, `Satisfaction`, `FearOfFalling`, `Fatigue`, `Arousal`), loneliness, startle, and overstimulation — bounded strictly by welfare caps (`Discomfort <= 0.78`, zero artificial pain or suffering).
+  - Awake comfortable newborns spontaneously cycle across visible supine motor exploration (`ExploreKickWave`, `GraspExplore`, `Stretch`, `RollAttempt`, `HeadTurnStimulus`, `ReachCaregiver`, `CalmRest`); uncomfortable newborns visibly cry (Pink Trombone articulatory cry contour with comfortable gain limiting) and vigorously kick/flail (`AgitatedCryFlail`, `StartleMoro`).
+  - Realistic developmental pacing in `FamilyWalker.RecordMeasuredPractice` keeps Day-1 newborns authentically at `Lie`/`Roll` while accumulating real physical attempts and skill rather than prematurely jumping to `Stand`.
+- **Functional physical parent–infant caregiving (`DreamMachineApp.Caregiving.cs`, `MentorEmbodiment.cs`, `HouseholdAvatar.cs`, `EmbodimentDriver.cs`):**
+  - Merlin and Marie detect infant distress/needs, physically walk to the play mat (`0.0000 m` foot slip), kneel beside the baby, speak softly, pick the baby up with **authentic two-hand physical support** (left hand supporting head/neck, right hand supporting pelvis/back; infant physically leaves floor from `0.021 m` to `1.01–1.21 m` cradled horizontally right-side-up across parent's forearms), rock, soothe, and feed until discomfort/hunger/crying subside, then kneel back down and safely return the baby to the play mat (`HasGroundContact == true`, `GRF = 25.7 N`), plus kneel and play/demonstrate when comfortable.
+- **Early interpersonal learning & dream consolidation (`WorldSimulation.cs`, `LibraryObservatoryWindow.cs`, `DreamMachineApp.Living.cs`):**
+  - Caregiver familiarity, trust, and cry-to-care associations start strictly at **`0.00`** at birth and grow ONLY through firsthand lived caregiving outcomes (`WorldSimulation.RecordCaregivingExperience`).
+  - Appends immutable records to **Library III** (`care:caregiver:*`, `care:relief:*`, `care:trust:*`), notes expectations in **Library II** (`hyp:care:response`), and reinforces them during overnight sleep consolidation (`dream:care:day1`, `care:consolidation`).
+- **Intention visualization cleanup & Observatory inspection (`DreamMachineApp.cs`, `DreamMachineApp.Living.cs`, `LibraryObservatoryWindow.cs`):**
+  - Yellow `"Intent"` spheres and legacy indoor `"Element"` debug spheres are **hidden by default** (`ShowIntentionMarkers = false`, `0` active spheres at startup), toggleable on demand via the Simulation tray `Intent` button, and strictly excluded from Squire `_eye` and `_seg` cameras during `CaptureVision()`.
+  - Exposed explicit `IntentionRecord` (`Action`, `Motivation`, `PredictedOutcome`, `PhysicallyFeasible` vs `PhysicalCapability`, `ActualResult`) alongside live infant physiology, caregiving state, earned trust, and Libraries I/II/III in both **Library Observatory** and the runtime **Life & experience** tray.
+- **Verified continuous DX12 caregiving sequences, tests & kernel benchmark (`docs/evidence/caregiving-sequence-metrics.csv`, `docs/evidence/grounded-locomotion-metrics.csv`, local gitignored continuous footage `Logs/footage/caregiving/` — 103 sequential frames + 8-panel contact sheet):**
+  - Meta/GUID gate: `0` duplicates, `0` missing, `0` orphans; JSON manifests valid.
+  - Headless Release `.NET`: **211/211 passed** (`InfantCareDevelopmentTests` added).
+  - Unity 6000.3.19f1 EditMode: **212/212 passed** (`0` failed, exit `0`).
+  - Unity 6000.3.19f1 DX12 PlayMode: **4/4 passed** (`0` failed, exit `0`), including sustained caregiving sequences for BOTH Arthur (hunger → crying/flailing → kneeling check → physical pickup `maxY = 1.21 m` with head support → feeding/cradling `discomfort 0.61 -> 0.09` → safe return to mat → independent exploration, earned trust `Merlin 0.32 / Marie 0.24`) and Alice (startle + loneliness → crying → physical pickup `maxY = 1.21 m` with head support → rocking/soothing `discomfort 0.60 -> 0.06` → safe return → exploration, earned trust `Merlin 0.26 / Marie 0.14`), overnight `dream:care:day1` consolidation, `95.5°–105.8°` newborn limb excursion, `0` overlaps, `0` yellow intent spheres by default, and `vrm_active = True` on Merlin & Marie.
+  - Release `.NET` kernel benchmark (4 agents, 16×16 Laptop, 2000 ticks): **`8,101.5` ticks/s** (`405.08x` real-time) base; **`8,335.2` ticks/s** (`416.76x` real-time) `--living` (`160` records, `391,992 B` allocated, `30,061 B` checkpoint — zero throughput or memory regression).
 
 ## P0 Grounded Locomotion, VRoid Restoration & Unobstructed Perception (`integration/dreamer-unified`)
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using DreamMachine.Development;
 using DreamMachine.Experiment;
 using DreamMachine.Libraries;
 using DreamMachine.Sim;
@@ -109,6 +110,26 @@ namespace DreamMachine.EditorTools
                 var w = sim.Skeleton.Walkers[seat];
                 EditorGUILayout.LabelField(
                     $"Physical stage: {w.Stage} · attempts {w.PhysicalAttempts} · successes {w.PhysicalSuccesses} · err {w.InitialAttemptError:F2} -> {w.LastAttemptError:F2} rad · consolidated days {w.ConsolidatedDays}");
+            }
+            InfantState infant = sim.GetInfantState(id);
+            if (infant != null)
+            {
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    EditorGUILayout.LabelField("Infant Physiology, Needs, Caregiving & Explicit Intention", EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField("Need & state",
+                        $"{infant.PrimaryNeed} · discomfort {infant.Discomfort:F2} · agitation {infant.Agitation:F2} · cry {infant.CryIntensity:F2} · behavior {infant.CurrentBehavior}");
+                    string heldInfo = infant.BeingHeld
+                        ? $"Held by {(infant.HeldBySeat == 0 ? "Merlin" : "Marie")} (head/neck support={infant.HeadSupported})"
+                        : "On floor/mat";
+                    EditorGUILayout.LabelField("Caregiving", $"{infant.CarePhase} · {heldInfo} · episodes {infant.CareEpisodesReceived}");
+                    EditorGUILayout.LabelField("Earned trust (0 at birth)",
+                        $"Merlin: trust {infant.CaregiverTrust[0]:F2} (fam {infant.CaregiverFamiliarity[0]:F2}) · Marie: trust {infant.CaregiverTrust[1]:F2} (fam {infant.CaregiverFamiliarity[1]:F2}) · cry->care {infant.CryToCareAssociation:F2}");
+                    var intent = infant.CurrentIntention;
+                    EditorGUILayout.LabelField("Intended action", $"{intent.Action}  [feasible={intent.PhysicallyFeasible}, capability={intent.PhysicalCapability:P0}]");
+                    EditorGUILayout.LabelField("Motivation -> predicted", $"{intent.Motivation} -> {intent.PredictedOutcome}", EditorStyles.wordWrappedMiniLabel);
+                    EditorGUILayout.LabelField("Actual outcome", intent.ActualResult ?? "—", EditorStyles.wordWrappedMiniLabel);
+                }
             }
             var beliefs = child.State.Library.All();
             _scroll = EditorGUILayout.BeginScrollView(_scroll);

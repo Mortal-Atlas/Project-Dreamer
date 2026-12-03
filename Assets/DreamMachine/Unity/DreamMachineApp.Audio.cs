@@ -1,5 +1,6 @@
 using DreamMachine.Audio;
 using DreamMachine.Body;
+using DreamMachine.Development;
 using DreamMachine.Sim;
 using DreamMachine.Social;
 using UnityEngine;
@@ -52,10 +53,13 @@ namespace DreamMachine.UnityBridge
             UpdateVocalTurnTaking(now, home);
 
             int vocalizingSeat = -1;
+            string vocalKind = "vocalizing";
             for (int i = 0; i < seats; i++)
             {
                 Vector3 point = VoicePoint(i);
                 var size = VoiceSize.FromRig(home.Motors[i].Rig);
+                InfantState infant = i >= FamilySeats.Son ? _sim.GetInfantStateBySeat(i) : null;
+                bool crying = infant != null && infant.MotorCommand.IsCrying && infant.CryIntensity > 0.18f;
                 float loud = 0f;
                 if (now >= _utteranceStart[i] && now < _utteranceEnd[i])
                 {
@@ -63,11 +67,24 @@ namespace DreamMachine.UnityBridge
                     float u = Mathf.Clamp01((now - _utteranceStart[i]) / dur);
                     // Smooth raised-cosine syllable envelope (starts and ends at exact 0).
                     float env = Mathf.Sin(u * Mathf.PI);
-                    loud = (i <= FamilySeats.Mother ? 0.34f : 0.24f) * env;
+                    loud = (i <= FamilySeats.Mother ? 0.32f : (crying ? 0.30f * Mathf.Clamp01(0.55f + 0.45f * infant.CryIntensity) : 0.22f)) * env;
                     vocalizingSeat = i;
+                    vocalKind = crying ? "crying" : (i <= FamilySeats.Mother ? "speaking gently" : "babbling");
                 }
 
                 VoiceParams frame = VoiceParams.From(home.Mouths[i], home.Voices[i].Shape, size, loud);
+                if (crying && loud > 0.02f)
+                {
+                    // Articulatory infant cry contour through the Pink Trombone tract (softly limited, never harsh).
+                    float wail = Mathf.Sin(_sim.SimSeconds * 4.5f + i);
+                    frame.Jaw = 0.84f;
+                    frame.LipOpening = 0.78f;
+                    frame.TonguePosition = 0.42f + 0.08f * wail;
+                    frame.TongueDiameter = 0.76f;
+                    frame.PitchHz = 415f + 55f * Mathf.Clamp01(infant.CryIntensity) + 22f * wail;
+                    frame.Tenseness = 0.68f;
+                    frame.Noise = 0.08f;
+                }
                 if (loud > 0.02f && rig.MusicVolume > 0.01f && home.HolidaySongId == HolidayMelody.NewYear && i == FamilySeats.Father)
                 {
                     HolidayMelody.Apply(home.HolidaySongId, _sim.SimSeconds, ref frame);
@@ -80,7 +97,7 @@ namespace DreamMachine.UnityBridge
             rig.PlayNearest(seats, ear);
 
             _audioStatusText = rig.Muted ? "Muted" :
-                vocalizingSeat >= 0 ? $"{SeatDisplayName(vocalizingSeat)} vocalizing" : "Silent (ambient only)";
+                vocalizingSeat >= 0 ? $"{SeatDisplayName(vocalizingSeat)} {vocalKind}" : "Silent (ambient only)";
 
             string place = PlaceId(home.Place);
             if (place != _audioPlace)
@@ -99,6 +116,17 @@ namespace DreamMachine.UnityBridge
             for (int i = 0; i < HouseholdSkeleton.Seats; i++)
                 if (now < _utteranceEnd[i]) currentlySpeaking++;
             if (currentlySpeaking >= 1) return; // Clean turn-taking: avoid overlapping voices.
+
+            // 0. Uncomfortable crying infant takes vocal priority with rhythmic natural cry bursts that subside as care works.
+            for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
+            {
+                InfantState infant = _sim.GetInfantStateBySeat(seat);
+                if (infant != null && infant.MotorCommand.IsCrying && infant.CryIntensity > 0.20f && now >= _utteranceCooldown[seat])
+                {
+                    StartBurst(seat, now, 0.72f, Mathf.Lerp(2.4f, 1.1f, infant.CryIntensity));
+                    return;
+                }
+            }
 
             // 1. Parent speaks briefly when a new mentor dialogue line arrives.
             if (!string.IsNullOrEmpty(home.LastLine) && home.LastLine != _lastSpokenDialogue)

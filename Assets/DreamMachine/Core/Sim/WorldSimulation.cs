@@ -66,6 +66,7 @@ namespace DreamMachine.Sim
         public HouseholdLife Home { get; private set; }
         public HouseholdSkeleton Skeleton { get; private set; }
         public readonly CaregiverNeeds Care = new CaregiverNeeds();
+        public readonly InfantState[] Infants = { new InfantState(), new InfantState() };
         readonly float[] _parentA = new float[10];
         readonly float[] _parentB = new float[10];
         readonly float[] _wetIn = new float[4];
@@ -143,6 +144,7 @@ namespace DreamMachine.Sim
                 child.Z = 0.4f;
                 world.Children.Add(child);
             }
+            for (int i = 0; i < world.Infants.Length; i++) world.Infants[i].Reset();
             world.Skeleton = HouseholdSkeleton.For(world);
             return world;
         }
@@ -179,8 +181,88 @@ namespace DreamMachine.Sim
                         child.State.Library.RecordExperience(record.Id, record.Statement, record.Appendices[0].Evidence,
                             record.Appendices[0].Timestamp, record.Source);
             child.SawParentPour = false;
+            InfantState infant = GetInfantState(id);
+            infant?.Reset();
             Home?.ReplaceLearner(child);
             return child;
+        }
+
+        public InfantState GetInfantState(string learnerId)
+        {
+            if (learnerId == "son") return Infants[0];
+            if (learnerId == "daughter") return Infants[1];
+            return null;
+        }
+
+        public InfantState GetInfantStateBySeat(int seat)
+        {
+            int idx = seat - FamilySeats.Son;
+            return (uint)idx < (uint)Infants.Length ? Infants[idx] : null;
+        }
+
+        /// <summary>
+        /// Records a firsthand lived caregiving experience in append-only Library III and Library II expectations.
+        /// Caregiver familiarity and trust are earned strictly from lived relief, never hardcoded at birth.
+        /// </summary>
+        public float RecordCaregivingExperience(string learnerId, int caregiverSeat, string caregiverName,
+            InfantNeedKind need, string careAction, float discomfortBefore, float discomfortAfter,
+            bool heardVoice, bool heldWithHeadSupport)
+        {
+            SimChild child = Find(learnerId);
+            InfantState infant = GetInfantState(learnerId);
+            if (child == null || infant == null) return 0f;
+            if (string.IsNullOrEmpty(caregiverName))
+                caregiverName = caregiverSeat == FamilySeats.Father ? "Merlin" : "Marie";
+
+            float relief = infant.CompleteCareEpisode(caregiverSeat, discomfortBefore, discomfortAfter, heardVoice, heldWithHeadSupport);
+            string cgKey = caregiverName.ToLowerInvariant();
+            float fam = (uint)caregiverSeat < 2u ? infant.CaregiverFamiliarity[caregiverSeat] : 0f;
+            float trust = (uint)caregiverSeat < 2u ? infant.CaregiverTrust[caregiverSeat] : 0f;
+            string needName = need == InfantNeedKind.None ? "comfort" : need.ToString().ToLowerInvariant();
+
+            // Library II: expectation linking distress/vocalizing -> caregiver response.
+            child.State.Library.NoteIdea("hyp:care:response",
+                $"When expressing {needName}, {caregiverName} responds with {careAction} (assoc {infant.CryToCareAssociation:0.00})",
+                Math.Min(0.95f, 0.25f + infant.CryToCareAssociation * 0.65f), TickCount, "library-II-interpersonal");
+
+            // Library III: strictly append-only firsthand interpersonal records (caregiver voice/touch/warmth, relief, trust).
+            string evidence = $"tick={TickCount}, caregiver={caregiverName}, need={needName}, action={careAction}, "
+                + $"discomfort={discomfortBefore:0.00}->{discomfortAfter:0.00}, relief={relief:0.00}, voice={heardVoice}, headSupport={heldWithHeadSupport}";
+            child.State.Library.AppendExperience("care:caregiver:" + cgKey,
+                $"{caregiverName} provided {careAction} with warmth, touch{(heardVoice ? ", and voice" : "")} (headSupport={heldWithHeadSupport})",
+                evidence, Math.Min(1f, 0.35f + fam * 0.65f), TickCount, "firsthand-caregiving");
+            child.State.Library.AppendExperience("care:relief:" + needName,
+                $"Vocal/physical {needName} signal led to {careAction} and relief ({discomfortBefore:0.00} -> {discomfortAfter:0.00})",
+                evidence, Math.Min(1f, 0.30f + relief * 1.2f), TickCount, "firsthand-caregiving");
+            child.State.Library.AppendExperience("care:trust:" + cgKey,
+                $"Earned familiarity {fam:0.00} and trust {trust:0.00} with {caregiverName} after {infant.CaregiverResponseCount[caregiverSeat]} care responses",
+                evidence, Math.Min(1f, 0.25f + trust * 0.75f), TickCount, "firsthand-caregiving");
+
+            child.State.BeliefsTried++;
+            if (relief > 0.05f && heldWithHeadSupport) child.State.BeliefsCorrect++;
+
+            if (relief > 0.04f)
+                child.State.Emotions.Excite(0.03f, -0.15f, 0.24f, -0.18f, -0.05f);
+
+            child.State.Observations.Add(new DreamMachine.Vision.VisualObservation
+            {
+                ObjectId = caregiverName,
+                Category = "caregiving:" + careAction,
+                Appearance = relief > 0.08f ? "comforted" : "attended",
+                Day = DayIndex,
+                Trial = TickCount
+            });
+            while (child.State.Observations.Count > 64) child.State.Observations.RemoveAt(0);
+
+            int seat = learnerId == "son" ? FamilySeats.Son : learnerId == "daughter" ? FamilySeats.Daughter : -1;
+            if (seat >= 0 && Skeleton != null)
+            {
+                Skeleton.Memory.Minds[seat].Record(seat, 10 + caregiverSeat, TickCount, Math.Min(1f, 0.3f + relief), (byte)(relief > 0.08f ? 1 : 0), DayIndex);
+                Skeleton.Memory.Minds[seat].Habits.Learn(20 + (int)need, relief > 0.08f ? 1 : 0, 0.25f + relief * 0.4f);
+            }
+
+            infant.CurrentIntention.ActualResult = $"{caregiverName} {careAction} (discomfort {discomfortBefore:0.00} -> {discomfortAfter:0.00})";
+            return relief;
         }
 
         public SimChild Find(string id)
@@ -294,6 +376,21 @@ namespace DreamMachine.Sim
                     $"day={DayIndex + 1}, attempts={attempts}, successes={successes}, err={lastErr:0.000}rad",
                     attempts > 0 ? Math.Min(1f, 0.4f + 0.1f * successes) : 0.2f,
                     TickCount, "overnight-consolidation");
+
+                // Reinforce earned caregiver associations during overnight dream consolidation (only when lived care occurred).
+                InfantState infant = GetInfantState(child.Spec.Id);
+                if (infant != null && infant.CareEpisodesReceived > 0)
+                {
+                    float bestTrust = Math.Max(infant.CaregiverTrust[0], infant.CaregiverTrust[1]);
+                    string trustedName = infant.CaregiverTrust[0] >= infant.CaregiverTrust[1] ? "Merlin" : "Marie";
+                    child.State.Library.NoteIdea("dream:care:day" + (DayIndex + 1),
+                        $"Dream replay reinforced {infant.CareEpisodesReceived} caregiving episodes; primary comfort from {trustedName} (trust {bestTrust:0.00})",
+                        Math.Min(0.95f, 0.35f + bestTrust * 0.6f), TickCount, "library-II-night-consolidation");
+                    child.State.Library.AppendExperience("care:consolidation",
+                        $"Overnight replay consolidated caregiving trust (Merlin={infant.CaregiverTrust[0]:0.00}, Marie={infant.CaregiverTrust[1]:0.00}, cryAssoc={infant.CryToCareAssociation:0.00})",
+                        $"day={DayIndex + 1}, episodes={infant.CareEpisodesReceived}, trustM={infant.CaregiverTrust[0]:0.00}, trustMa={infant.CaregiverTrust[1]:0.00}",
+                        Math.Min(1f, 0.35f + bestTrust * 0.65f), TickCount, "overnight-consolidation");
+                }
             }
         }
 

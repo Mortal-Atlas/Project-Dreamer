@@ -278,6 +278,8 @@ namespace DreamMachine.UnityBridge
             if (!_night && wasNight) EndNight();
             float dt = Mathf.Min(0.1f, ran * WorldSimulation.Dt);
             if (ran > 0) StepActors(dt);
+            else if (_sim.Home != null && !_governor.Paused && !_awaitingLifeChoice && (_remote == null || !_remote.Active))
+                StepActors(Mathf.Min(0.05f, real));
             OrbitCamera();
             BillboardLabels();
             _visionTimer += dt;
@@ -593,9 +595,10 @@ namespace DreamMachine.UnityBridge
             if (!TryGetViewerEyePose(baby, out Vector3 eyePos, out Quaternion eyeRot)) return;
             _eye.transform.SetPositionAndRotation(eyePos, eyeRot);
             _seg.transform.SetPositionAndRotation(eyePos, eyeRot);
-            // Hide ONLY the viewer's own head/hair meshes during first-person capture to prevent self-mesh occlusion
-            // while preserving 100% of environmental and interpersonal occlusion.
+            // Hide ONLY the viewer's own head/hair meshes AND all debug/UI markers ("Intent", "Element", "Dream")
+            // during first-person capture so Squires never perceive debug geometry while keeping world occlusion intact.
             var hidden = HideSelfHeadRenderers(baby);
+            var hiddenDebug = HideDebugMarkersForSquireVision();
             try
             {
                 _eye.Render();
@@ -603,9 +606,46 @@ namespace DreamMachine.UnityBridge
             }
             finally
             {
+                RestoreDebugMarkers(hiddenDebug);
                 RestoreRenderers(hidden, baby);
             }
             _hud.SetPreviews(_eyeRt, _segRt);
+        }
+
+        List<GameObject> HideDebugMarkersForSquireVision()
+        {
+            var hidden = new List<GameObject>();
+            foreach (Actor actor in _actors.Values)
+            {
+                if (actor?.Body == null) continue;
+                Transform intent = actor.Body.transform.Find("Intent");
+                if (intent != null && intent.gameObject.activeSelf)
+                {
+                    intent.gameObject.SetActive(false);
+                    hidden.Add(intent.gameObject);
+                }
+                Transform dream = actor.Body.transform.Find("Dream");
+                if (dream != null && dream.gameObject.activeSelf)
+                {
+                    dream.gameObject.SetActive(false);
+                    hidden.Add(dream.gameObject);
+                }
+            }
+            for (int i = 0; i < _elementMarks.Count; i++)
+            {
+                if (_elementMarks[i] != null && _elementMarks[i].activeSelf)
+                {
+                    _elementMarks[i].SetActive(false);
+                    hidden.Add(_elementMarks[i]);
+                }
+            }
+            return hidden;
+        }
+
+        static void RestoreDebugMarkers(List<GameObject> hidden)
+        {
+            for (int i = 0; i < hidden.Count; i++)
+                if (hidden[i] != null) hidden[i].SetActive(true);
         }
 
         public RenderTexture EyeRenderTexture => _eyeRt;
@@ -1176,10 +1216,11 @@ namespace DreamMachine.UnityBridge
             if (Mathf.Abs(scroll) > 0.01f) _zoom -= scroll * 0.02f;
             _orbitPitch = Mathf.Clamp(_orbitPitch, 12f, 70f);
             bool practiceView = _practiceRoot != null && _practiceRoot.gameObject.activeSelf;
-            _zoom = Mathf.Clamp(_zoom, 3.5f, 16f);
+            _zoom = Mathf.Clamp(_zoom, 2.2f, 16f);
             Transform target = _babies[_focus].Body.transform;
             Vector3 look = target.position + Vector3.up * 0.9f;
             if (_sim.Home != null && !_researchPresentation) look = new Vector3(0f, .63f, 1.27f);
+            if (_demoCameraOverride) look = _demoCameraLook;
             Quaternion orbit = Quaternion.Euler(_orbitPitch, _orbitYaw, 0f);
             if (practiceView) look = _practiceRoot.position + Vector3.up * .08f + orbit * Vector3.right * .22f;
             if (practiceView && _ballTab) look = _practiceRoot.position + new Vector3(-.13f, .23f, -.26f) + orbit * Vector3.right * .20f;
@@ -1437,17 +1478,18 @@ namespace DreamMachine.UnityBridge
             clock.anchorMin = new Vector2(0.02f, 0.50f);
             clock.anchorMax = new Vector2(0.98f, 0.98f);
             clock.offsetMin = clock.offsetMax = Vector2.zero;
-            AddTimeButton(bar, "Pause", 0.00f, 0.09f, () => _governor.Paused = true);
-            AddTimeButton(bar, "Resume", 0.09f, 0.18f, () => { _awaitingLifeChoice = false; HideLifeChoiceOverlay(); _governor.Paused = false; });
-            AddTimeButton(bar, "Step", 0.18f, 0.25f, RequestLocalStep);
-            AddTimeButton(bar, "New Life", 0.25f, 0.36f, StartNewLife);
-            AddTimeButton(bar, "Continue", 0.36f, 0.47f, () => ContinueSavedLife());
-            AddTimeButton(bar, "Slower", 0.47f, 0.56f, () => SetScale(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
-            AddTimeButton(bar, "Faster", 0.56f, 0.65f, () => SetScale(Mathf.Min(1000f, _governor.TargetScale * 10f)));
-            AddTimeButton(bar, "Save", 0.65f, 0.73f, SaveAll);
-            AddTimeButton(bar, "Restore", 0.73f, 0.82f, RestoreWorld);
-            AddTimeButton(bar, "Audio", 0.82f, 0.91f, ToggleAudioTray);
-            AddTimeButton(bar, "Close", 0.91f, 1.00f, ToggleSimulationTray);
+            AddTimeButton(bar, "Pause", 0.00f, 0.08f, () => _governor.Paused = true);
+            AddTimeButton(bar, "Resume", 0.08f, 0.16f, () => { _awaitingLifeChoice = false; HideLifeChoiceOverlay(); _governor.Paused = false; });
+            AddTimeButton(bar, "Step", 0.16f, 0.22f, RequestLocalStep);
+            AddTimeButton(bar, "New Life", 0.22f, 0.32f, StartNewLife);
+            AddTimeButton(bar, "Continue", 0.32f, 0.42f, () => ContinueSavedLife());
+            AddTimeButton(bar, "Slower", 0.42f, 0.50f, () => SetScale(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
+            AddTimeButton(bar, "Faster", 0.50f, 0.58f, () => SetScale(Mathf.Min(1000f, _governor.TargetScale * 10f)));
+            AddTimeButton(bar, "Save", 0.58f, 0.65f, SaveAll);
+            AddTimeButton(bar, "Restore", 0.65f, 0.74f, RestoreWorld);
+            AddTimeButton(bar, "Intent", 0.74f, 0.83f, () => ShowIntentionMarkers = !ShowIntentionMarkers);
+            AddTimeButton(bar, "Audio", 0.83f, 0.92f, ToggleAudioTray);
+            AddTimeButton(bar, "Close", 0.92f, 1.00f, ToggleSimulationTray);
         }
 
         Text _timeLabel;
@@ -1545,6 +1587,13 @@ namespace DreamMachine.UnityBridge
         {
             if (_sim == null || _unlit == null) return;
             if (_preset == QualityPreset.Beefy) ColorizeGrid();
+            // In indoor Living mode, keep legacy outdoor element spheres hidden by default unless debug markers are toggled on.
+            if (_sim.Home != null && !_showIntentionMarkers)
+            {
+                for (int i = 0; i < _elementMarks.Count; i++)
+                    if (_elementMarks[i] != null) _elementMarks[i].SetActive(false);
+                return;
+            }
             int shown = 0;
             int n = _sim.Elements.Temperature.Length;
             for (int i = 0; i < n && shown < 36; i++)

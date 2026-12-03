@@ -1,5 +1,6 @@
 using System.Text;
 using DreamMachine.Body;
+using DreamMachine.Development;
 using DreamMachine.Sim;
 using DreamMachine.Social;
 using UnityEngine;
@@ -44,23 +45,27 @@ namespace DreamMachine.UnityBridge
         void BuildLivingRoom()
         {
             var root = new GameObject("Household play and rest area").transform;
-            Transform floor = Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -0.04f, 1.2f), new Vector3(8.4f, 0.08f, 7.4f), "#C4A574");
+            Transform floor = Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -0.036f, 1.2f), new Vector3(8.4f, 0.08f, 7.4f), "#C4A574");
             // Keep Ground (y=0) as the single authoritative floor collider so feet never step between two offset floor planes.
             var floorCol = floor.GetComponent<Collider>();
             if (floorCol != null) Destroy(floorCol);
-            Piece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 1.2f, 4.85f), new Vector3(8.4f, 2.5f, 0.1f), "#F4E7D6");
+            // Cutaway low curb on the camera-facing North wall so the default room view never clips or hides Arthur & Alice.
+            Piece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 0.10f, 4.85f), new Vector3(8.4f, 0.20f, 0.1f), "#E8D4BE");
             Piece(root, PrimitiveType.Cube, "South wall left", new Vector3(-2.5f, 1.2f, -2.4f), new Vector3(3.3f, 2.5f, 0.1f), "#F4E7D6");
             Piece(root, PrimitiveType.Cube, "South wall right", new Vector3(2.7f, 1.2f, -2.4f), new Vector3(2.9f, 2.5f, 0.1f), "#F4E7D6");
             Piece(root, PrimitiveType.Cube, "West wall", new Vector3(-4.15f, 1.2f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
             Piece(root, PrimitiveType.Cube, "East wall", new Vector3(4.15f, 1.2f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
-            Piece(root, PrimitiveType.Cylinder, "Rug", new Vector3(0.15f, 0.01f, 1.45f), new Vector3(2.6f, 0.02f, 2.6f), "#C47B62");
+            Piece(root, PrimitiveType.Cylinder, "Rug", new Vector3(0.15f, 0.006f, 1.45f), new Vector3(2.8f, 0.005f, 2.8f), "#C47B62");
             var sofa = new GameObject("Sofa").transform;
             sofa.SetParent(root, false);
             sofa.localPosition = new Vector3(-1.7f, 0f, 3.15f);
             Piece(sofa, PrimitiveType.Capsule, "Sofa seat", new Vector3(0f, 0.28f, 0f), new Vector3(1.5f, 0.22f, 0.55f), "#8E5A4A");
             Piece(sofa, PrimitiveType.Capsule, "Sofa back", new Vector3(0f, 0.58f, -0.22f), new Vector3(1.5f, 0.36f, 0.16f), "#A56B58");
-            Piece(root, PrimitiveType.Capsule, "Terrace", new Vector3(0, -.02f, 1.45f), new Vector3(6.2f, 0.06f, 4.2f), "#D7C4A4");
-            Piece(root, PrimitiveType.Cube, "Play mat", new Vector3(0, -.004f, 1.50f), new Vector3(3.72f, .009f, 2.20f), "#688C80");
+            Piece(root, PrimitiveType.Capsule, "Terrace", new Vector3(0, -.022f, 1.45f), new Vector3(6.2f, 0.03f, 4.2f), "#D7C4A4");
+            // Keep Play mat clearly visible above the rug/terrace without altering the single authoritative Ground collider.
+            Transform playMat = Piece(root, PrimitiveType.Cube, "Play mat", new Vector3(0, .014f, 1.44f), new Vector3(2.15f, .006f, 1.32f), "#688C80");
+            var matCol = playMat.GetComponent<Collider>();
+            if (matCol != null) Destroy(matCol);
             for (int i = 0; i < _livingItems.Length; i++)
             {
                 var item = new GameObject(HouseholdLife.ItemName(i)).transform;
@@ -129,9 +134,9 @@ namespace DreamMachine.UnityBridge
             Box(_livingItems[HouseholdLife.ToyBin], .43f, .15f, "#89756A");
             _storedToys = Piece(_livingItems[HouseholdLife.ToyBin], PrimitiveType.Cube, "Blocks stored in bin", new Vector3(0, .097f, 0), new Vector3(.21f,.12f,.17f), "#BC775B");
             BuildLivingSearchProps(root);
-            _zoom = 5.5f;
-            _orbitYaw = 157f;
-            _orbitPitch = 27f;
+            _zoom = 3.9f;
+            _orbitYaw = 172f;
+            _orbitPitch = 26f;
         }
 
         void BuildLivingSearchProps(Transform root)
@@ -295,10 +300,12 @@ namespace DreamMachine.UnityBridge
             }
             _storedToys.gameObject.SetActive(life.ReadItem(HouseholdLife.ToyBin).Value > 0);
             DrawLivingSearch(life, blend);
+            for (int i = 0; i < _livingActors.Length; i++)
+                if (_livingActors[i] == null) _livingActors[i] = _actors[life.PersonId(i)];
+            UpdateInfantRegulationAndCareAssignments(dt);
             int ballActor = life.BallIntent?.Actor ?? -1;
             for (int i = 0; i < _livingActors.Length; i++)
             {
-                if (_livingActors[i] == null) _livingActors[i] = _actors[life.PersonId(i)];
                 Actor actor = _livingActors[i];
                 var state = life.ReadPerson(i);
                 bool ballPractice = ballActor == i;
@@ -319,7 +326,7 @@ namespace DreamMachine.UnityBridge
                 bool isMentor = i < FamilySeats.Son;
                 bool lyingNewborn = !isMentor && !goingToBed && (!haveGait || posed.Stage <= MotorStage.Roll);
                 Vector3 goal = lyingNewborn
-                    ? new Vector3(i == FamilySeats.Son ? -0.38f : 0.38f, 0f, 1.38f)
+                    ? InfantMatHomePosition(i)
                     : new Vector3(state.X, 0f, state.Z);
                 if (!isMentor && !lyingNewborn && haveGait && !goingToBed) goal += gait;
                 if (goingToBed) goal = new Vector3(bed.LieX, bed.MattressY, bed.LieZ);
@@ -355,6 +362,10 @@ namespace DreamMachine.UnityBridge
                     actor.Body.ApplyDevelopmentAge(HumanoidAnatomy.AdultAgeDays);
                     bool seatedNow = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && !mentorCtrl.Walking;
                     bool teaching = state.Reason == HomeReason.Teach || (acting && state.Item >= 0);
+                    if (!sleeping)
+                        DriveMentorCaregiving(i, mentorCtrl, dt, ref goal, ref attention, ref contact, ref teaching, ref seatedNow);
+                    else
+                        mentorCtrl.ClearCaregivingPose();
                     mentorCtrl.StepMentor(goal, attention, contact, teaching, seatedNow, sleeping, bed, _sim.SimSeconds, dt);
                     actor.Pos = mentorCtrl.WorldPosition;
                     actor.Yaw = mentorCtrl.YawDegrees;
@@ -365,6 +376,8 @@ namespace DreamMachine.UnityBridge
                     if (driver == null) driver = actor.Body.gameObject.AddComponent<EmbodimentDriver>();
                     driver.SetPaused(_governor.Paused || _awaitingLifeChoice);
                     if (haveGait) driver.Offer(posed, goal, goingToBed);
+                    InfantState infant = _sim.GetInfantStateBySeat(i);
+                    if (infant != null) driver.OfferInfantCommand(infant.MotorCommand);
                     float ageDays = actor.State != null ? actor.State.Physiology.AgeDays : 0f;
                     float development = BodyGrowth.DevelopmentDays(ageDays);
                     actor.Body.ApplyDevelopmentAge(development);
@@ -379,7 +392,8 @@ namespace DreamMachine.UnityBridge
                 actor.Body.ShowEarlyClothes(!_researchPresentation);
                 float moved = Vector3.Distance(previous, actor.Pos);
                 actor.GaitDistance += moved;
-                ShowIntent(actor, !isMentor && haveGait && posed.Intent && _researchPresentation, goal);
+                // Intention debug spheres are strictly hidden by default and only shown when explicitly toggled on.
+                ShowIntent(actor, _showIntentionMarkers && !isMentor && haveGait && posed.Intent, goal);
                 bool seated = practicing || state.Activity == HomeActivity.Rest && state.Item >= 0 && moved < .002f;
 
                 // Closed-loop physical learning: Arthur/Alice observe Merlin/Marie's external joint radians
@@ -404,8 +418,8 @@ namespace DreamMachine.UnityBridge
                         ? (haveGait ? posed.Stage.ToString().ToLowerInvariant() + "-posture" : "posture")
                         : state.Activity.ToString().ToLowerInvariant();
                     float measuredErr = driver.CurrentMeanJointErrorRad;
-                    bool stable = driver.IsPhysicallyStable && driver.HasGroundContact;
-                    bool succeeded = stable && measuredErr < 0.65f;
+                    bool stable = driver.IsPhysicallyStable && (driver.HasGroundContact || driver.IsHeldByCaregiver);
+                    bool succeeded = stable && measuredErr < 0.72f;
                     _sim.RecordPhysicalLearningOutcome(life.PersonId(i), skillKey, targetName,
                         measuredErr, targetDist, stable, observedMentor, succeeded, observedMentorPose);
                 }
@@ -520,7 +534,20 @@ namespace DreamMachine.UnityBridge
                 if (motor.Intent) text.AppendLine($"Intent  hesitation {motor.Hesitation:0.00}s");
             }
             if (child != null)
+            {
                 text.AppendLine($"Three Libraries · Lib III {child.State.Library.Count} records ({child.State.Library.AppendixCount} amendments) · accuracy {child.State.BeliefAccuracy:P0}");
+                InfantState infant = _sim.GetInfantState(id);
+                if (infant != null)
+                {
+                    text.AppendLine($"Need {infant.PrimaryNeed} · Discomfort {infant.Discomfort:0.00} · Agitation {infant.Agitation:0.00} · Cry {infant.CryIntensity:0.00}");
+                    text.AppendLine($"Behavior {infant.CurrentBehavior} · Care {infant.CarePhase}{(infant.BeingHeld ? $" (held by {SeatDisplayName(infant.HeldBySeat)}, headSupport={infant.HeadSupported})" : "")}");
+                    text.AppendLine($"Earned Trust · Merlin {infant.CaregiverTrust[0]:0.00} (fam {infant.CaregiverFamiliarity[0]:0.00}) · Marie {infant.CaregiverTrust[1]:0.00} (fam {infant.CaregiverFamiliarity[1]:0.00})");
+                    var intent = infant.CurrentIntention;
+                    text.AppendLine($"Intention  {intent.Action} · feasible={intent.PhysicallyFeasible} (cap {intent.PhysicalCapability:P0})");
+                    text.AppendLine($"  Why: {intent.Motivation} -> {intent.PredictedOutcome}");
+                    text.AppendLine($"  Result: {intent.ActualResult}");
+                }
+            }
             if (p.KnowledgeEvidence >= 0) text.AppendLine($"Learned affordance  {p.Knowledge}  ·  evidence {p.KnowledgeEvidence}");
             text.AppendLine($"Attempts {p.Attempts}  ·  Outcomes {p.Successes}\nWitnessed {p.Observed}  ·  Imitated {p.Imitated}");
             if (_lifeFocus == HouseholdLife.SearchActor) AppendSpatialSearch(text, home);

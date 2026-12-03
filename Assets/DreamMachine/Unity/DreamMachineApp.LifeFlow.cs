@@ -59,6 +59,7 @@ namespace DreamMachine.UnityBridge
                 _utteranceCooldown[i] = Time.unscaledTime + 1.5f;
             }
             _lastSpokenDialogue = "";
+            ResetCaregivingState();
             _governor = new TimeGovernor { Paused = false, TargetScale = 1f };
 
             RebindSceneToCurrentSimulation(resetBodiesToNewborn: true);
@@ -101,6 +102,7 @@ namespace DreamMachine.UnityBridge
                 _startedNewLife = false;
                 _awaitingLifeChoice = false;
                 for (int i = 0; i < _nextPhysicalFeedbackTick.Length; i++) _nextPhysicalFeedbackTick[i] = _sim.TickCount + 20;
+                ResetCaregivingState();
                 _governor = new TimeGovernor { Paused = false, TargetScale = 1f };
 
                 RebindSceneToCurrentSimulation(resetBodiesToNewborn: false);
@@ -153,7 +155,7 @@ namespace DreamMachine.UnityBridge
                     float scale = isLearner ? BodyGrowth.HeightFraction(child.Body.AgeDays) : 1f;
                     bool lying = _sim.IsNight || (isLearner && (_sim.Skeleton == null || _sim.Skeleton.Walkers[seat].Stage <= MotorStage.Roll));
                     if (isLearner && lying && !_sim.IsNight)
-                        goal = new Vector3(seat == FamilySeats.Son ? -0.38f : 0.38f, 0f, 1.38f);
+                        goal = InfantMatHomePosition(seat);
                     driver.SetPaused(false);
                     driver.ResetToPose(goal, actor.Yaw, scale, lying);
                 }
