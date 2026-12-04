@@ -49,16 +49,32 @@ namespace DreamMachine.Tests
             son.State.Attachment.DecayHabituation(4f);
             Assert.Less(son.State.Attachment.HabituationOf(ScentSignature.CaregiverA), habBeforeDecay);
 
-            // Lived caregiving relief while exposed to caregiver scent earns selective comfort attachment.
-            son.X = -1.1f;
-            son.Z = 1.4f;
-            float relief = sim.RecordCaregivingExperience("son", FamilySeats.Father, "Merlin",
+            // Lived caregiving relief while OUT OF SCENT RANGE must NOT earn comfort attachment.
+            son.X = 8.5f;
+            son.Z = 8.5f;
+            float reliefOutOfRange = sim.RecordCaregivingExperience("son", FamilySeats.Father, "Merlin",
                 InfantNeedKind.Lonely, "warm_hold", 0.85f, 0.15f, heardVoice: true, heldWithHeadSupport: true);
+            Assert.Greater(reliefOutOfRange, 0.20f);
+            Assert.AreEqual(0f, son.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverA), 1e-6f);
+
+            // Moving caregiver emitter shifts scent peak dynamically; relief IN RANGE earns attachment.
+            sim.SyncCaregiverScentPosition(FamilySeats.Father, 2.2f, 1.0f);
+            sim.Tick();
+            float shiftedPeak = sim.Scents.Sample(2.2f, 1.0f, ScentSignature.CaregiverA, occlusion, 0f);
+            float oldSpot = sim.Scents.Sample(-1.2f, 1.4f, ScentSignature.CaregiverA, occlusion, 0f);
+            Assert.Greater(shiftedPeak, 0.50f);
+            Assert.Less(oldSpot, 0.05f);
+
+            son.X = 8.5f;
+            son.Z = 8.5f;
+            float relief = sim.RecordCaregivingExperience("son", FamilySeats.Father, "Merlin",
+                InfantNeedKind.Lonely, "warm_hold", 0.85f, 0.15f, heardVoice: true, heldWithHeadSupport: true,
+                nativeLearnerPosition: new Vector2(2.1f, 1.0f));
             Assert.Greater(relief, 0.20f);
             float earnedA = son.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverA);
             Assert.Greater(earnedA, 0.10f);
             Assert.AreEqual(0f, son.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverB), 1e-6f);
-            Assert.Greater(son.State.Attachment.VoluntaryApproachAffinity(ScentSignature.CaregiverA, near), 0.05f);
+            Assert.Greater(son.State.Attachment.VoluntaryApproachAffinity(ScentSignature.CaregiverA, shiftedPeak), 0.05f);
         }
 
         [Test]
@@ -97,56 +113,80 @@ namespace DreamMachine.Tests
         }
 
         [Test]
-        public void AssistedStandingAndWalkingFadeSupportWithoutGrantingUnsupportedMilestones()
+        public void NativeSkinMapAdvancesOnlyOnItsOwnClock()
+        {
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 124);
+            Assert.IsTrue(sim.EnableHouseholdLife());
+            SkinPainMap skin = sim.Skeleton.UseNativeSkinSource(FamilySeats.Son);
+            int patch = (int)BodySegment.LeftFoot;
+            skin.SetPressure(patch, 0.35f);
+            sim.RunTicks(120);
+            Assert.AreEqual(0.35f, skin.PressureOf(patch), 1e-5f);
+            Assert.AreEqual(0f, skin.MaxParesthesia);
+
+            for (int n = 0; n < 120; n++) skin.Tick(WorldSimulation.Dt);
+            Assert.Greater(skin.ParesthesiaOf(patch), 0.1f);
+        }
+
+        [Test]
+        public void AssistedAndSyntheticSamplesCannotGrantIndependentLocomotion()
         {
             var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 122);
             Assert.IsTrue(sim.EnableHouseholdLife());
             SimChild daughter = sim.Find("daughter");
             InfantState infant = sim.GetInfantState("daughter");
+            var state = daughter.State.AssistedLocomotion;
 
-            daughter.State.AssistedLocomotion.BeginSupport(SupportModality.TwoHandCaregiver, 0.85f);
+            void Record(LocomotorEvidenceSource source, float hand, float root, bool loadedFoot = true)
+            {
+                sim.RecordAssistedLocomotionStep("daughter", 0.5f, loadedFoot, true, true, source, hand, root);
+            }
+
+            state.BeginSupport(SupportModality.TwoHandCaregiver, 0.85f);
+            Record(LocomotorEvidenceSource.ExternalSynthetic, 12f, 0f);
+            Record(LocomotorEvidenceSource.ControlledNativePhysics, 12f, 5f);
+            Record(LocomotorEvidenceSource.ControlledNativePhysics, 12f, 0f, loadedFoot: false);
+            Record(LocomotorEvidenceSource.ControlledNativePhysics, 0f, 0f);
+            Assert.AreEqual(0f, state.AssistedStandingSec);
+
             for (int i = 0; i < 12; i++)
-                sim.RecordAssistedLocomotionStep("daughter", 0.5f, grounded: true, balanced: true, stepDistanceM: 0.08f);
+                Record(LocomotorEvidenceSource.ControlledNativePhysics, 12f, 0f);
+            Assert.AreEqual(6f, state.AssistedStandingSec);
+            Assert.AreEqual(12, state.AssistedSteps);
+            Assert.AreEqual(0f, state.UnsupportedStandingSec);
+            Assert.AreEqual(0, state.UnsupportedSteps);
 
-            Assert.Greater(daughter.State.AssistedLocomotion.AssistedStandingSec, 4f);
-            Assert.GreaterOrEqual(daughter.State.AssistedLocomotion.AssistedSteps, 10);
-            Assert.AreEqual(0f, daughter.State.AssistedLocomotion.UnsupportedStandingSec, 1e-6f);
-            Assert.AreEqual(0, daughter.State.AssistedLocomotion.UnsupportedSteps);
+            state.FadeSupport(0.45f);
+            Assert.IsTrue(state.IsExternallyAssisted);
+            state.BeginSupport(SupportModality.OneHandCaregiver, 0.30f);
+            state.FadeSupport(0.35f);
+            Assert.AreEqual(SupportModality.None, state.ActiveSupport);
+
+            // Stored counters from older audits remain readable and cannot trigger new milestones.
+            state.UnsupportedStandingSec = 6f;
+            state.UnsupportedSteps = 6;
+            state.UnsupportedDistanceM = 0.48f;
+            Record(LocomotorEvidenceSource.ControlledNativePhysics, 12f, 0f);
             Assert.IsFalse(infant.Milestones.Standing);
             Assert.IsFalse(infant.Milestones.Walking);
+            Assert.IsNull(daughter.State.Library.GetOrNull("milestone:Standing"));
+            Assert.IsNull(daughter.State.Library.GetOrNull("milestone:Walking"));
 
-            // Assisted stepping must not accrue independent locomotor competence.
-            Assert.IsFalse(sim.RecordIndependentLocomotorTrial("daughter", 0.18f, 8f, fell: false, novelCondition: false, out float astScore));
-            Assert.AreEqual(0f, astScore, 1e-6f);
-
-            // Gradual fade through one-hand support down to zero external support.
-            daughter.State.AssistedLocomotion.FadeSupport(0.45f);
-            Assert.IsTrue(daughter.State.AssistedLocomotion.IsExternallyAssisted);
-            daughter.State.AssistedLocomotion.BeginSupport(SupportModality.OneHandCaregiver, 0.30f);
-            daughter.State.AssistedLocomotion.FadeSupport(0.35f);
-            Assert.IsFalse(daughter.State.AssistedLocomotion.IsExternallyAssisted);
-            Assert.AreEqual(SupportModality.None, daughter.State.AssistedLocomotion.ActiveSupport);
-
-            // Only genuine unsupported standing & steps earn Standing and Walking milestones.
-            for (int i = 0; i < 6; i++)
-                sim.RecordAssistedLocomotionStep("daughter", 0.5f, grounded: true, balanced: true, stepDistanceM: 0.08f);
-
-            Assert.IsTrue(infant.Milestones.Standing);
-            Assert.IsTrue(infant.Milestones.Walking);
-            Assert.IsNotNull(daughter.State.Library.GetOrNull("milestone:Standing"));
-            Assert.IsNotNull(daughter.State.Library.GetOrNull("milestone:Walking"));
+            WorldSimulation restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
+            var saved = restored.Find("daughter").State.AssistedLocomotion;
+            Assert.AreEqual(6f, saved.AssistedStandingSec);
+            Assert.AreEqual(12, saved.AssistedSteps);
+            Assert.AreEqual(6, saved.UnsupportedSteps);
+            Assert.AreEqual(0.48f, saved.UnsupportedDistanceM, 1e-5f);
         }
 
         [Test]
-        public void IndependentLocomotorExperimentationImprovesOverFrozenBaselineAndPersistsAcrossCheckpoints()
+        public void LocomotorPolicyModelAndCheckpointPreserveScoredState()
         {
-            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 123);
-            Assert.IsTrue(sim.EnableHouseholdLife());
-            SimChild son = sim.Find("son");
-            var active = son.State.LocomotorExperiment;
+            // Controlled model inputs exercise scoring and serialization.
+            var active = new LocomotorExperimentTracker();
             var frozen = new LocomotorExperimentTracker { FrozenPolicy = true };
 
-            // Early balance challenge + slow step: active learner widens stance, moderates cadence, boosts push.
             for (int i = 0; i < 3; i++)
             {
                 active.EvaluateLocomotorTrial(0f, 0.04f, 32f, fell: i == 0, novelCondition: false, out _);
@@ -157,31 +197,40 @@ namespace DreamMachine.Tests
 
             for (int i = 0; i < 3; i++)
             {
-                bool ok = sim.RecordIndependentLocomotorTrial("son", 0.16f + 0.02f * i, 14f, fell: false,
-                    novelCondition: i == 2, out float s);
-                Assert.IsTrue(ok);
-                Assert.Greater(s, 0.50f);
+                Assert.IsTrue(active.EvaluateLocomotorTrial(0f, 0.16f + 0.02f * i, 14f,
+                    fell: false, novelCondition: i == 2, out float score));
+                Assert.Greater(score, 0.50f);
             }
-            active.RecordPostSleepRetention(true, 0.72f);
+            Assert.AreEqual(0f, active.PostSleepRetention);
+            active.MarkSleepCycleCompleted(1);
+            Assert.IsTrue(active.AwaitingPostSleepVerification);
+            Assert.IsFalse(active.EvaluateLocomotorTrial(0.85f, 0.19f, 12f,
+                fell: false, novelCondition: true, out _));
+            Assert.IsTrue(active.AwaitingPostSleepVerification);
+            Assert.IsTrue(active.EvaluateLocomotorTrial(0f, 0.19f, 12f,
+                fell: false, novelCondition: true, out float postScore));
 
-            Assert.GreaterOrEqual(active.IndependentSuccesses, 3);
-            Assert.GreaterOrEqual(active.GrowthTransferSuccesses, 1);
+            Assert.GreaterOrEqual(active.IndependentSuccesses, 4);
+            Assert.GreaterOrEqual(active.GrowthTransferSuccesses, 2);
             Assert.Greater(active.RollingLocomotorCompetence, 0.40f);
-            Assert.Greater(active.PostSleepRetention, 0.55f);
+            Assert.AreEqual(postScore, active.PostSleepRetention, 1e-5f);
 
-            // Verify Attachment, AssistedLocomotion, and LocomotorExperiment survive full checkpoint serialization.
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 123);
+            Assert.IsTrue(sim.EnableHouseholdLife());
+            SimChild son = sim.Find("son");
+            Assert.AreEqual(0, son.State.LocomotorExperiment.CompletedSleepCycles);
+            Assert.AreEqual(0f, son.State.LocomotorExperiment.PostSleepRetention);
+            son.State.LocomotorExperiment.LoadData(active.ToData());
             son.State.Attachment.RecordScentComfortAssociation(ScentSignature.Bedding, 0.65f, 0.45f, 0.6f);
-            son.State.AssistedLocomotion.RecordStandingStep(1.2f, grounded: true, balanced: true, stepDistanceM: 0.09f);
 
             WorldSimulation restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
-            SimChild rSon = restored.Find("son");
+            SimChild saved = restored.Find("son");
             Assert.AreEqual(son.State.Attachment.ComfortAssociationOf(ScentSignature.Bedding),
-                rSon.State.Attachment.ComfortAssociationOf(ScentSignature.Bedding), 1e-3f);
-            Assert.AreEqual(son.State.AssistedLocomotion.UnsupportedSteps, rSon.State.AssistedLocomotion.UnsupportedSteps);
-            Assert.AreEqual(active.StanceWidthBias, rSon.State.LocomotorExperiment.StanceWidthBias, 1e-3f);
-            Assert.AreEqual(active.PushForceScale, rSon.State.LocomotorExperiment.PushForceScale, 1e-3f);
-            Assert.AreEqual(active.GrowthTransferSuccesses, rSon.State.LocomotorExperiment.GrowthTransferSuccesses);
-            Assert.AreEqual(active.PostSleepRetention, rSon.State.LocomotorExperiment.PostSleepRetention, 1e-3f);
+                saved.State.Attachment.ComfortAssociationOf(ScentSignature.Bedding), 1e-3f);
+            Assert.AreEqual(active.StanceWidthBias, saved.State.LocomotorExperiment.StanceWidthBias, 1e-3f);
+            Assert.AreEqual(active.PushForceScale, saved.State.LocomotorExperiment.PushForceScale, 1e-3f);
+            Assert.AreEqual(active.GrowthTransferSuccesses, saved.State.LocomotorExperiment.GrowthTransferSuccesses);
+            Assert.AreEqual(active.PostSleepRetention, saved.State.LocomotorExperiment.PostSleepRetention, 1e-3f);
         }
     }
 }

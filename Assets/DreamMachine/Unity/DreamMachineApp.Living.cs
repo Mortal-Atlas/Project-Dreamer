@@ -597,6 +597,7 @@ namespace DreamMachine.UnityBridge
                     }
                     actor.Pos = mentorCtrl.WorldPosition;
                     actor.Yaw = mentorCtrl.YawDegrees;
+                    _sim.SyncCaregiverScentPosition(i, actor.Pos.x, actor.Pos.z);
                 }
                 else
                 {
@@ -612,6 +613,11 @@ namespace DreamMachine.UnityBridge
                         {
                             actor.State.Development.GetEmbodiedStimMotion(out float ha, out float ta, out float fa);
                             driver.OfferStimState(ha, ta, fa);
+                            driver.BindSkinPainMap(_sim.Skeleton.UseNativeSkinSource(i));
+                            driver.OfferLocomotorPolicy(
+                                actor.State.LocomotorExperiment.StrideCadenceBias,
+                                actor.State.LocomotorExperiment.StanceWidthBias,
+                                actor.State.LocomotorExperiment.PushForceScale);
                         }
                         bool hasActiveHolder = infant.BeingHeld && GetActiveCaregiverSeatForInfant(life.PersonId(i)) >= 0;
                         if (driver.IsHeldByCaregiver && !hasActiveHolder)

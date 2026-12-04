@@ -14,6 +14,12 @@ namespace DreamMachine.Body
         RingTrainer = 5
     }
 
+    public enum LocomotorEvidenceSource : byte
+    {
+        ControlledNativePhysics = 0,
+        ExternalSynthetic = 1
+    }
+
     /// <summary>
     /// Tracks assisted standing/walking support separately from genuinely unsupported balance and propulsion.
     /// External assistance fades gradually and can never unlock independent standing or walking milestones.
@@ -55,23 +61,11 @@ namespace DreamMachine.Body
             }
         }
 
-        public void RecordStandingStep(float dt, bool grounded, bool balanced, float stepDistanceM)
+        public void RecordAssistedStep(float dt, bool loadedFoot, bool balanced, bool completedFootstep)
         {
-            if (!grounded || !balanced || dt <= 0f) return;
-            if (IsExternallyAssisted)
-            {
-                AssistedStandingSec += dt;
-                if (stepDistanceM >= 0.03f) AssistedSteps++;
-            }
-            else
-            {
-                UnsupportedStandingSec += dt;
-                if (stepDistanceM >= 0.03f)
-                {
-                    UnsupportedSteps++;
-                    UnsupportedDistanceM += stepDistanceM;
-                }
-            }
+            if (!IsExternallyAssisted || !loadedFoot || !balanced || dt <= 0f) return;
+            AssistedStandingSec += dt;
+            if (completedFootstep) AssistedSteps++;
         }
 
         public Dictionary<string, object> ToData() => new Dictionary<string, object>
@@ -110,6 +104,8 @@ namespace DreamMachine.Body
         public float PushForceScale = 1.0f;
         public float RollingLocomotorCompetence;
         public float PostSleepRetention;
+        public int CompletedSleepCycles;
+        public bool AwaitingPostSleepVerification;
         public int IndependentTrials;
         public int IndependentSuccesses;
         public int GrowthTransferSuccesses;
@@ -139,6 +135,11 @@ namespace DreamMachine.Body
 
             float alpha = IndependentTrials <= 3 ? 0.45f : 0.28f;
             RollingLocomotorCompetence = RollingLocomotorCompetence * (1f - alpha) + score * alpha;
+            if (AwaitingPostSleepVerification && CompletedSleepCycles > 0)
+            {
+                PostSleepRetention = score;
+                AwaitingPostSleepVerification = false;
+            }
 
             if (!FrozenPolicy)
             {
@@ -159,9 +160,11 @@ namespace DreamMachine.Body
             return succeeded;
         }
 
-        public void RecordPostSleepRetention(bool succeeded, float score)
+        public void MarkSleepCycleCompleted(int dayIndex)
         {
-            PostSleepRetention = succeeded ? Math.Max(0.55f, score) : score * 0.5f;
+            if (dayIndex <= 0) return;
+            CompletedSleepCycles++;
+            AwaitingPostSleepVerification = true;
         }
 
         public Dictionary<string, object> ToData() => new Dictionary<string, object>
@@ -172,6 +175,8 @@ namespace DreamMachine.Body
             { "push", PushForceScale },
             { "comp", RollingLocomotorCompetence },
             { "ret", PostSleepRetention },
+            { "sleepCycles", CompletedSleepCycles },
+            { "awaitSleep", AwaitingPostSleepVerification },
             { "tri", IndependentTrials },
             { "suc", IndependentSuccesses },
             { "trn", GrowthTransferSuccesses }
@@ -186,6 +191,8 @@ namespace DreamMachine.Body
             PushForceScale = data.TryGetValue("push", out object ps) ? MiniJson.AsFloat(ps) : 1f;
             RollingLocomotorCompetence = data.TryGetValue("comp", out object cp) ? MiniJson.AsFloat(cp) : 0f;
             PostSleepRetention = data.TryGetValue("ret", out object rt) ? MiniJson.AsFloat(rt) : 0f;
+            CompletedSleepCycles = data.TryGetValue("sleepCycles", out object scyc) ? MiniJson.AsInt(scyc) : 0;
+            AwaitingPostSleepVerification = data.TryGetValue("awaitSleep", out object aw) && MiniJson.AsBool(aw);
             IndependentTrials = data.TryGetValue("tri", out object tr) ? MiniJson.AsInt(tr) : 0;
             IndependentSuccesses = data.TryGetValue("suc", out object sc) ? MiniJson.AsInt(sc) : 0;
             GrowthTransferSuccesses = data.TryGetValue("trn", out object tn) ? MiniJson.AsInt(tn) : 0;

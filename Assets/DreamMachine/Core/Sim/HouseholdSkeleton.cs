@@ -45,6 +45,7 @@ namespace DreamMachine.Sim
         readonly float[] _level = new float[Seats];
         readonly float[] _pitch = new float[Seats];
         int _offerSeat;
+        int _nativeSkinSeats;
         int _notedDay = -1;
         bool _asked;
 
@@ -90,6 +91,12 @@ namespace DreamMachine.Sim
             VoiceRenderGate.MarkNearest(ListenerDistance, Seats, RenderMark, VoiceRenderGate.DefaultNearest);
         }
 
+        public SkinPainMap UseNativeSkinSource(int seat)
+        {
+            _nativeSkinSeats |= 1 << seat;
+            return Skin[seat];
+        }
+
         public void EndRun()
         {
             RunEnded = true;
@@ -121,8 +128,11 @@ namespace DreamMachine.Sim
                 var posed = Walkers[i].Pose;
                 posed.Overlaps = BodyClearance.CountOverlaps(Motors[i]);
                 Walkers[i].Pose = posed;
-                ApplyTouch(i);
-                Skin[i].Tick(dt);
+                if ((_nativeSkinSeats & (1 << i)) == 0)
+                {
+                    ApplyTouch(i);
+                    Skin[i].Tick(dt);
+                }
                 if (i > FamilySeats.Mother) continue;
                 Voices[i].ApplyCommand(ref Mouths[i]);
                 _offerSeat = i;

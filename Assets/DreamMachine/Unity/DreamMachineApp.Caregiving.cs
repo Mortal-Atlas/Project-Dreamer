@@ -789,6 +789,18 @@ namespace DreamMachine.UnityBridge
                 new Vector3(mentor.WorldPosition.x, 0f, mentor.WorldPosition.z),
                 new Vector3(approachSpot.x, 0f, approachSpot.z));
 
+            void RecordNativeCaregiving(string id, int seat, string name, InfantNeedKind need, string action,
+                float discomfortBefore, float discomfortAfter, bool heardVoice)
+            {
+                Vector3 caregiverPosition = mentor.WorldPosition;
+                _sim.SyncCaregiverScentPosition(seat, caregiverPosition.x, caregiverPosition.z);
+                System.Numerics.Vector2? learnerPosition = driver != null && driver.HasRoot
+                    ? new System.Numerics.Vector2(babyWorld.x, babyWorld.z)
+                    : null;
+                _sim.RecordCaregivingExperience(id, seat, name, need, action, discomfortBefore, discomfortAfter,
+                    heardVoice, heldWithHeadSupport: true, nativeLearnerPosition: learnerPosition);
+            }
+
             seatedNow = false;
             teaching = false;
             job.PhaseElapsed += dt;
@@ -953,8 +965,8 @@ namespace DreamMachine.UnityBridge
                         {
                             string caregiverName = parentSeat == FamilySeats.Father ? "Merlin" : "Marie";
                             string careAction = job.ActiveNeed == InfantNeedKind.Hungry ? "feeding-and-cradling" : "holding-and-soothing";
-                            _sim.RecordCaregivingExperience(learnerId, parentSeat, caregiverName, job.ActiveNeed, careAction,
-                                job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice, heldWithHeadSupport: true);
+                            RecordNativeCaregiving(learnerId, parentSeat, caregiverName, job.ActiveNeed, careAction,
+                                job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice);
                             infant.CarePhase = CaregivingPhase.Idle;
                             job.Phase = CaregivingPhase.Idle;
                             job.InfantSeat = -1;
@@ -1022,8 +1034,8 @@ namespace DreamMachine.UnityBridge
                     {
                         string caregiverName = parentSeat == FamilySeats.Father ? "Merlin" : "Marie";
                         string teachLabel = calmRest ? "respectful-quiet-rest-support" : "stage-adaptive-play-and-voice-" + job.TeachingMode;
-                        _sim.RecordCaregivingExperience(learnerId, parentSeat, caregiverName, InfantNeedKind.None,
-                            teachLabel, job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice, heldWithHeadSupport: true);
+                        RecordNativeCaregiving(learnerId, parentSeat, caregiverName, InfantNeedKind.None,
+                            teachLabel, job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice);
                         infant.CarePhase = CaregivingPhase.Idle;
                         job.Phase = CaregivingPhase.Idle;
                         job.InfantSeat = -1;

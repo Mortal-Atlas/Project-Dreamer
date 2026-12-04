@@ -2,6 +2,21 @@
 
 Updated December 4, 2026.
 
+## P1-C physical grounding audit checkpoint
+
+- The inherited DX12 failure at revision `59ed2b8` is in `dreamer-playverify/Logs/playmode-results.xml`. The walking assertion reported four distance-window counts, 0.231 m qualifying travel, 0.412 m total walk displacement and 91.1 degrees of tilt. Those counts came from distance windows.
+- The grounded audit uses individual foot reaction forces and contact-transition strides. It distinguishes hand-anchor force, root lift, and the upright controller's direct pelvis traction and restoring torques. A force-at-hand fixture verifies support accounting. Connecting a responsive caregiver body remains research work.
+- The independent standing/walking PlayMode acceptance remains explicit. It requires 2 continuous seconds of loaded-foot upright balance, followed by 4 measured steps, 0.35 m forward travel, and a fall-free, unassisted finish. The research test samples both phases before reporting failure. No object was moved to improve the result.
+- Removed the raw trial and milestone promotion paths from the live simulation. Legacy counters and checkpointed policy fields remain readable. The model scoring test exercises supplied inputs on isolated trackers. The physical frozen-policy comparison, wake-to-wake retention, and growth transfer remain unverified.
+- Caregiving now samples the caregiver's emitter and the learner's actual physical location when the native rig supplies it. The near/far fixture supplies care outcomes and controls exposure. Contact pressure, motor reliability and benign release recovery remain separate from that scent fixture. The native adapter owns its seat's pressure and timing while the headless proxy retains its own approximation.
+- The explicit standing/walking audit failed with 0.00 s independently balanced, 62.48 N peak foot reaction, one contact-transition stride, 0.016 m forward displacement, 89.1 degrees of final tilt and 273 frames using controller forces. This run used the original fixture dimensions.
+- The native-pressure acceptance failed after making PhysX the only pressure source and again after mapping each patch directly to its measured share of body weight. The second run peaked at 0.4757 normalized pressure, 0.0000 paresthesia and zero reposition events. Sustained per-patch load, spontaneous repositioning and physical recovery remain explicit research acceptance. The skin-map tests cover the pressure, impairment and release model under controlled inputs.
+- The accepted slice passed Release .NET 240/240, Unity 6.3 EditMode 241/241, and DX12 PlayMode 13 passed with 3 explicit research skips. The first force-only integration run failed Alice's return-to-mat regression. Pressure-driven changes to joint commands and gains are now gated to the upright trial/support controller. Native pressure measurement remains active in the ordinary household, and the complete PlayMode rerun passed.
+- The [measured fixture](evidence/p1c-grounding-audit.csv) recorded 53.79 N peak hand-anchor force, 34.05 N peak foot reaction, and 0 N direct root lift. Deliberately enabling the labeled root lift produced 17.88 N. Controlled in-range care associated scent at 0.2232. Leaving scent range produced no association.
+- The metadata and JSON gates passed. An overlapping Unity batch yielded Release benchmark medians of 4,807.4 ticks/s base and 4,542.4 ticks/s living, with 394,152 B allocated for 160 experience records in the living run.
+
+- The P1-C results recorded below describe the earlier prototype at `59ed2b8`. Its independent trial and retention scores came from supplied inputs. Use the physical audit results here for acceptance decisions. The P0-B supine stacking research blocker is still explicit.
+
 ## P1-C Olfactory Signaling, Comfort Attachment, Assisted Locomotion, Paresthesia & Independent Experimentation (`integration/dreamer-unified`)
 
 - **Olfactory & Chemical Signaling + Learned Comfort Associations (`ChemicalSenses.cs`, `LifeCycle.cs`, `WorldSimulation.cs`):**

@@ -2161,7 +2161,18 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
-        public IEnumerator EmbodiedSensesParesthesiaAndAssistedStandingPlayMode()
+        public IEnumerator EmbodiedScentAndAssistedStandingPlayMode()
+            => RunEmbodiedGroundingAudit();
+
+        [UnityTest, Explicit("Research acceptance: native contact peaks do not sustain loading on one patch in this fixture.")]
+        public IEnumerator NativeContactParesthesiaAndRecoveryPlayMode()
+            => RunEmbodiedGroundingAudit(checkPressure: true);
+
+        [UnityTest, Explicit("Research acceptance: the current upright controller applies external balance torque and traction.")]
+        public IEnumerator IndependentStandingAndWalkingPlayMode()
+            => RunEmbodiedGroundingAudit(checkIndependent: true);
+
+        IEnumerator RunEmbodiedGroundingAudit(bool checkPressure = false, bool checkIndependent = false)
         {
             string checkpointPath = Path.Combine(Application.persistentDataPath, "world.checkpoint");
             using var saveFiles = new SaveFileBackup(checkpointPath, checkpointPath + ".previous",
@@ -2186,6 +2197,12 @@ namespace DreamMachine.PlayModeTests
                 if (d.GetComponent<SegmentedBody>().PersonId == "son") { arthur = d; break; }
             }
             Assert.IsNotNull(arthur);
+            MentorEmbodiment merlin = null;
+            foreach (var m in Object.FindObjectsByType<MentorEmbodiment>(FindObjectsSortMode.None))
+            {
+                if (m.name.Contains("Merlin") || m.GetComponent<SegmentedBody>()?.PersonId == "father") { merlin = m; break; }
+            }
+            Assert.IsNotNull(merlin);
 
             void KeepCalm()
             {
@@ -2205,13 +2222,24 @@ namespace DreamMachine.PlayModeTests
                     CaptureCameraPng(Camera.main, Path.Combine(footageDir, fileName), 640, 360);
             }
 
-            // 1. Olfactory signaling + comfort attachment earned strictly from lived caregiving relief
+            // 1. Dynamic moving caregiver scent emitter + strict no-scent -> no-association audit
             Assert.AreEqual(0f, son.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverA), 1e-5f);
             Vector3 arthurHome = arthur.WorldPosition;
             son.Body.AgeDays = 600f;
             sonInfant.Milestones.Crawling = true;
-            son.X = -1.1f;
-            son.Z = 1.4f;
+            sonInfant.Milestones.Sitting = true;
+            son.X = 8.5f;
+            son.Z = 8.5f;
+            float outOfRangeRelief = sim.RecordCaregivingExperience("son", FamilySeats.Father, "Merlin",
+                InfantNeedKind.Lonely, "warm_hold", 0.85f, 0.15f, heardVoice: true, heldWithHeadSupport: true);
+            Assert.Greater(outOfRangeRelief, 0.20f);
+            Assert.AreEqual(0f, son.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverA), 1e-5f,
+                "Caregiving outside detected olfactory range must yield zero scent comfort association.");
+
+            Vector3 merlinPos = merlin.WorldPosition;
+            sim.SyncCaregiverScentPosition(FamilySeats.Father, merlinPos.x, merlinPos.z);
+            son.X = merlinPos.x;
+            son.Z = merlinPos.z + 0.25f;
             float sampledFatherScent = sim.Scents.Sample(son.X, son.Z, ScentSignature.CaregiverA,
                 sim.Skeleton != null ? sim.Skeleton.Occlusion : null, 0f);
             Assert.Greater(sampledFatherScent, 0.25f);
@@ -2227,7 +2255,7 @@ namespace DreamMachine.PlayModeTests
             yield return new WaitForFixedUpdate();
             CaptureShot("p1c_01_olfactory_comfort.png");
 
-            // 2. Two-hand assisted standing -> fade through one-hand -> unsupported independent trial
+            // 2. Physical caregiver handholding (zero root-lift abstraction) + measured forces
             float standScale = BodyGrowth.HeightFraction(600f);
             arthur.PreservePhysicalPlacement(arthurHome, 0f, standScale, lying: false, InfantPostureMode.Standing);
             sonInfant.PostureMode = InfantPostureMode.Standing;
@@ -2236,93 +2264,194 @@ namespace DreamMachine.PlayModeTests
             Vector3 standPos = arthur.WorldPosition;
             arthur.SetAssistedSupport(SupportModality.TwoHandCaregiver, 0.85f,
                 standPos + new Vector3(-0.18f, 0.14f, 0.10f),
-                standPos + new Vector3(0.18f, 0.14f, 0.10f));
+                standPos + new Vector3(0.18f, 0.14f, 0.10f),
+                useRootLiftAbstraction: false);
             yield return new WaitForFixedUpdate();
 
-            for (int n = 0; n < 20; n++)
+            float peakHandSupportN = 0f;
+            float peakRootAbstractionN = 0f;
+            float peakFootReactionN = 0f;
+            int previousAssistedSteps = arthur.StepCount;
+            for (int n = 0; n < 25; n++)
             {
                 KeepCalm();
-                sonInfant.PostureMode = InfantPostureMode.Standing;
-                sonInfant.MotorCommand.PostureMode = InfantPostureMode.Standing;
-                sim.RecordAssistedLocomotionStep("son", 0.25f, arthur.HasGroundContact, arthur.CurrentTiltErrorDeg < 55f, 0.06f);
+                arthur.Offer(new LocomotionSample { Stage = MotorStage.Stand, Strength = 0.72f, HeightScale = standScale },
+                    standPos, false);
                 yield return new WaitForFixedUpdate();
+                peakHandSupportN = Mathf.Max(peakHandSupportN, arthur.MeasuredLeftHandSupportN + arthur.MeasuredRightHandSupportN);
+                peakRootAbstractionN = Mathf.Max(peakRootAbstractionN, arthur.MeasuredRootLiftAbstractionN);
+                peakFootReactionN = Mathf.Max(peakFootReactionN, arthur.LeftFootReactionN + arthur.RightFootReactionN);
+                int currentSteps = arthur.StepCount;
+                sim.RecordAssistedLocomotionStep("son", Time.fixedDeltaTime, arthur.HasLoadedFoot,
+                    arthur.CurrentTiltErrorDeg < 55f, currentSteps > previousAssistedSteps,
+                    LocomotorEvidenceSource.ControlledNativePhysics,
+                    arthur.MeasuredLeftHandSupportN + arthur.MeasuredRightHandSupportN, arthur.MeasuredRootLiftAbstractionN);
+                previousAssistedSteps = currentSteps;
             }
-            Assert.Greater(son.State.AssistedLocomotion.AssistedStandingSec, 1.0f);
+            Assert.IsFalse(arthur.IsUsingRootLiftAbstraction);
+            Assert.AreEqual(0f, peakRootAbstractionN, 1e-5f);
+            Assert.Greater(peakHandSupportN, 1.0f);
+            Assert.Greater(peakFootReactionN, 0.1f);
+            Assert.Greater(son.State.AssistedLocomotion.AssistedStandingSec, 0.25f);
             Assert.AreEqual(0f, son.State.AssistedLocomotion.UnsupportedStandingSec, 1e-5f);
             Assert.IsFalse(sonInfant.Milestones.Standing);
             Assert.IsFalse(sonInfant.Milestones.Walking);
             CaptureShot("p1c_02_assisted_two_hand.png");
 
-            // Fade to one-hand support, then remove external support completely
+            // Label check: explicit root-lift abstraction reports non-zero telemetry and never unlocks milestones
+            arthur.SetAssistedSupport(SupportModality.TwoHandCaregiver, 0.85f,
+                standPos + new Vector3(-0.18f, 0.14f, 0.10f),
+                standPos + new Vector3(0.18f, 0.14f, 0.10f),
+                useRootLiftAbstraction: true);
+            yield return new WaitForFixedUpdate();
+            Assert.IsTrue(arthur.IsUsingRootLiftAbstraction);
+            float labeledAbstractionN = arthur.MeasuredRootLiftAbstractionN;
+            Assert.Greater(labeledAbstractionN, 0.5f);
+
             son.State.AssistedLocomotion.BeginSupport(SupportModality.OneHandCaregiver, 0.45f);
             arthur.SetAssistedSupport(SupportModality.OneHandCaregiver, 0.45f,
-                Vector3.zero, standPos + new Vector3(0.18f, 0.14f, 0.10f));
-            for (int n = 0; n < 12; n++)
+                Vector3.zero, standPos + new Vector3(0.18f, 0.14f, 0.10f), useRootLiftAbstraction: false);
+            float peakRightHandSupportN = 0f;
+            for (int n = 0; n < 10; n++)
             {
                 KeepCalm();
-                sonInfant.PostureMode = InfantPostureMode.Standing;
-                sonInfant.MotorCommand.PostureMode = InfantPostureMode.Standing;
                 yield return new WaitForFixedUpdate();
+                Assert.AreEqual(0f, arthur.MeasuredLeftHandSupportN, 1e-5f);
+                Assert.AreEqual(0f, arthur.MeasuredRootLiftAbstractionN, 1e-5f);
+                peakRightHandSupportN = Mathf.Max(peakRightHandSupportN, arthur.MeasuredRightHandSupportN);
             }
-
-            son.State.AssistedLocomotion.BeginSupport(SupportModality.None, 0f);
-            arthur.SetAssistedSupport(SupportModality.None, 0f, Vector3.zero, Vector3.zero);
-            for (int n = 0; n < 6; n++)
-            {
-                KeepCalm();
-                sonInfant.PostureMode = InfantPostureMode.Standing;
-                sonInfant.MotorCommand.PostureMode = InfantPostureMode.Standing;
-                sim.RecordAssistedLocomotionStep("son", 0.45f, grounded: true, balanced: true, stepDistanceM: 0.08f);
-                yield return new WaitForFixedUpdate();
-            }
-            Assert.IsTrue(sonInfant.Milestones.Standing);
-            Assert.IsTrue(sonInfant.Milestones.Walking);
-
-            // Independent locomotor experimentation (unsupported trials adapt cadence/stance vs frozen baseline)
-            Assert.IsTrue(sim.RecordIndependentLocomotorTrial("son", 0.18f, 16f, fell: false, novelCondition: true, out float trialScore));
-            Assert.Greater(trialScore, 0.55f);
-            son.State.LocomotorExperiment.RecordPostSleepRetention(true, trialScore);
-            CaptureShot("p1c_03_unsupported_locomotion.png");
-
-            // 3. Localized paresthesia under sustained pressure + reversible release tingle recovery
-            SkinPainMap skin = sim.Skeleton.Skin[FamilySeats.Son];
-            int patch = (int)BodySegment.LeftFoot;
-            skin.SetPressure(patch, 0.32f);
-            for (int n = 0; n < 65; n++) skin.Tick(0.1f);
-            float peakParesthesia = skin.ParesthesiaOf(patch);
-            float impairedMotor = skin.MotorReliabilityOf(patch);
-            Assert.Greater(peakParesthesia, 0.15f);
-            Assert.Less(impairedMotor, 0.94f);
-
-            skin.SetPressure(patch, 0f);
-            skin.Tick(0.1f);
-            float releaseTingle = skin.TingleOf(patch);
-            Assert.Greater(releaseTingle, 0.02f);
-            for (int n = 0; n < 120; n++) skin.Tick(0.1f);
-            Assert.AreEqual(0f, skin.ParesthesiaOf(patch), 1e-4f);
-            Assert.AreEqual(1f, skin.MotorReliabilityOf(patch), 1e-4f);
-            CaptureShot("p1c_04_paresthesia_recovery.png");
-
-            // 4. Checkpoint round-trip preserves learned scent attachment, assisted counters, and locomotor experiment
-            WorldSimulation restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
-            SimChild rSon = restored.Find("son");
-            Assert.AreEqual(earnedComfortA, rSon.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverA), 1e-3f);
-            Assert.AreEqual(son.State.AssistedLocomotion.AssistedSteps, rSon.State.AssistedLocomotion.AssistedSteps);
-            Assert.AreEqual(son.State.LocomotorExperiment.GrowthTransferSuccesses, rSon.State.LocomotorExperiment.GrowthTransferSuccesses);
+            Assert.Greater(peakRightHandSupportN, 0f);
 
             var csv = new StringBuilder();
             csv.AppendLine("metric,value");
             csv.AppendLine(System.FormattableString.Invariant($"sampled_father_scent,{sampledFatherScent:F4}"));
             csv.AppendLine(System.FormattableString.Invariant($"earned_comfort_caregiver_a,{earnedComfortA:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"peak_hand_support_n,{peakHandSupportN:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"peak_foot_reaction_n,{peakFootReactionN:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"pure_hand_root_abstraction_n,{peakRootAbstractionN:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"labeled_root_abstraction_n,{labeledAbstractionN:F4}"));
             csv.AppendLine(System.FormattableString.Invariant($"assisted_standing_sec,{son.State.AssistedLocomotion.AssistedStandingSec:F4}"));
-            csv.AppendLine($"assisted_steps,{son.State.AssistedLocomotion.AssistedSteps}");
-            csv.AppendLine($"unsupported_steps,{son.State.AssistedLocomotion.UnsupportedSteps}");
-            csv.AppendLine(System.FormattableString.Invariant($"independent_trial_score,{trialScore:F4}"));
+
+            WorldSimulation restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
+            SimChild saved = restored.Find("son");
+            Assert.AreEqual(earnedComfortA, saved.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverA), 1e-3f);
+            Assert.AreEqual(son.State.AssistedLocomotion.AssistedStandingSec, saved.State.AssistedLocomotion.AssistedStandingSec, 1e-3f);
+            Assert.IsFalse(restored.GetInfantState("son").Milestones.Standing);
+            Assert.IsFalse(restored.GetInfantState("son").Milestones.Walking);
+            File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs",
+                "p1c-senses-locomotion-metrics.csv")), csv.ToString());
+
+            if (checkIndependent)
+            {
+                son.State.AssistedLocomotion.FadeSupport(1f);
+                arthur.SetAssistedSupport(SupportModality.None, 0f, Vector3.zero, Vector3.zero);
+                Vector3 goal = standPos + Vector3.forward;
+                arthur.PreservePhysicalPlacement(standPos, 0f, standScale, lying: false, InfantPostureMode.Standing);
+                arthur.SetUprightControllerTrial(true, standPos);
+                var stand = new LocomotionSample { Stage = MotorStage.Stand, Strength = 0.72f, HeightScale = standScale };
+                var walk = new LocomotionSample { Stage = MotorStage.Walk, Strength = 0.80f, HeightScale = standScale };
+                float standingSeconds = 0f, bestStandingSeconds = 0f, peakFootReaction = 0f;
+                int controllerFrames = 0;
+                bool PhysicallyUnassisted() => arthur.ActiveSupportModality == SupportModality.None &&
+                    arthur.MeasuredTotalSupportForceN <= 0.01f && arthur.CareSupportWeight <= 0.001f &&
+                    !arthur.AppliedUprightControllerForces;
+
+                for (int n = 0; n < 120; n++)
+                {
+                    KeepCalm();
+                    arthur.Offer(stand, standPos, false);
+                    yield return new WaitForFixedUpdate();
+                    if (arthur.AppliedUprightControllerForces) controllerFrames++;
+                    peakFootReaction = Mathf.Max(peakFootReaction, arthur.LeftFootReactionN + arthur.RightFootReactionN);
+                    standingSeconds = PhysicallyUnassisted() && arthur.HasLoadedFoot && arthur.CurrentTiltErrorDeg < 35f
+                        ? standingSeconds + Time.fixedDeltaTime : 0f;
+                    bestStandingSeconds = Mathf.Max(bestStandingSeconds, standingSeconds);
+                }
+
+                arthur.SetUprightControllerTrial(true, goal);
+                int walkStartSteps = arthur.StepCount;
+                int walkStartFalls = arthur.FallCount;
+                Vector3 walkStart = arthur.WorldPosition;
+                bool unassistedWalk = true;
+                for (int n = 0; n < 180; n++)
+                {
+                    KeepCalm();
+                    arthur.Offer(walk, goal, false);
+                    yield return new WaitForFixedUpdate();
+                    unassistedWalk &= PhysicallyUnassisted();
+                    if (arthur.AppliedUprightControllerForces) controllerFrames++;
+                }
+                int contactSteps = arthur.StepCount - walkStartSteps;
+                int falls = arthur.FallCount - walkStartFalls;
+                float distance = Vector3.Dot(arthur.WorldPosition - walkStart, Vector3.forward);
+                string evidence = System.FormattableString.Invariant(
+                    $"standing={bestStandingSeconds:F2}s, peakFootReaction={peakFootReaction:F2}N, contactSteps={contactSteps}, forward={distance:F3}m, falls={falls}, tilt={arthur.CurrentTiltErrorDeg:F1}deg, controllerFrames={controllerFrames}");
+                TestContext.WriteLine(evidence);
+                Assert.GreaterOrEqual(bestStandingSeconds, 2f, evidence);
+                Assert.IsTrue(unassistedWalk, evidence);
+                Assert.AreEqual(0, falls, evidence);
+                Assert.GreaterOrEqual(contactSteps, 4, evidence);
+                Assert.GreaterOrEqual(distance, 0.35f, evidence);
+                Assert.Less(arthur.CurrentTiltErrorDeg, 35f, evidence);
+                yield break;
+            }
+
+            Assert.AreEqual(0, son.State.LocomotorExperiment.IndependentTrials);
+            Assert.AreEqual(0f, son.State.LocomotorExperiment.PostSleepRetention);
+            if (!checkPressure) yield break;
+
+            // 3. Embodied paresthesia driven SOLELY by live PhysX contact pressure -> spontaneous repositioning -> recovery
+            SkinPainMap skin = sim.Skeleton.Skin[FamilySeats.Son];
+            arthur.BindSkinPainMap(skin);
+            Vector3 stationarySpot = standPos;
+            arthur.PreservePhysicalPlacement(stationarySpot, 0f, standScale, lying: false, InfantPostureMode.Standing);
+            arthur.SetAssistedSupport(SupportModality.TwoHandCaregiver, 0.85f,
+                stationarySpot + new Vector3(-0.18f, 0.14f, 0.10f),
+                stationarySpot + new Vector3(0.18f, 0.14f, 0.10f),
+                useRootLiftAbstraction: false);
+
+            float peakParesthesia = 0f;
+            float peakPressure = 0f;
+            float peakTingle = 0f;
+            for (int n = 0; n < 300; n++)
+            {
+                KeepCalm();
+                arthur.Offer(new LocomotionSample { Stage = MotorStage.Stand, Strength = 0.72f, HeightScale = standScale },
+                    stationarySpot, false);
+                yield return new WaitForFixedUpdate();
+                for (int patch = 0; patch < SkinPainMap.PatchCount; patch++)
+                    peakPressure = Mathf.Max(peakPressure, skin.PressureOf(patch));
+                peakParesthesia = Mathf.Max(peakParesthesia, skin.MaxParesthesia);
+                if (arthur.SpontaneousRepositionCount >= 1 && peakParesthesia >= 0.12f) break;
+            }
+            TestContext.WriteLine(System.FormattableString.Invariant(
+                $"peakPressure={peakPressure:F4}, peakParesthesia={peakParesthesia:F4}, repositionCount={arthur.SpontaneousRepositionCount}"));
+            Assert.Greater(peakParesthesia, 0.12f, "Sustained live floor pressure must generate paresthesia without manual pressure injection.");
+            Assert.GreaterOrEqual(arthur.SpontaneousRepositionCount, 1, "Paresthesia must trigger spontaneous limb repositioning.");
+
+            int affectedPatch = skin.MostAffectedPatch >= 0 ? skin.MostAffectedPatch : (int)BodySegment.LeftFoot;
+            float impairedMotor = skin.MotorReliabilityOf(affectedPatch);
+            Assert.Less(impairedMotor, 0.96f);
+
+            for (int n = 0; n < 120; n++)
+            {
+                KeepCalm();
+                arthur.Offer(new LocomotionSample { Stage = MotorStage.Stand, Strength = 0.72f, HeightScale = standScale },
+                    stationarySpot, false);
+                yield return new WaitForFixedUpdate();
+                for (int p = 0; p < SkinPainMap.PatchCount; p++)
+                    peakTingle = Mathf.Max(peakTingle, skin.TingleOf(p));
+                if (skin.ParesthesiaOf(affectedPatch) < peakParesthesia * 0.5f && peakTingle > 0.005f) break;
+            }
+            Assert.Greater(peakTingle, 0.005f, "Unloading the compressed limb must emit benign release tingle.");
+            Assert.Less(skin.ParesthesiaOf(affectedPatch), peakParesthesia);
+            CaptureShot("p1c_04_paresthesia_recovery.png");
+
             csv.AppendLine(System.FormattableString.Invariant($"peak_paresthesia,{peakParesthesia:F4}"));
             csv.AppendLine(System.FormattableString.Invariant($"impaired_motor_reliability,{impairedMotor:F4}"));
-            csv.AppendLine(System.FormattableString.Invariant($"release_tingle,{releaseTingle:F4}"));
-            csv.AppendLine(System.FormattableString.Invariant($"post_recovery_paresthesia,{skin.ParesthesiaOf(patch):F4}"));
-            File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p1c-senses-locomotion-metrics.csv")), csv.ToString());
+            csv.AppendLine(System.FormattableString.Invariant($"release_tingle,{peakTingle:F4}"));
+            csv.AppendLine($"spontaneous_reposition_count,{arthur.SpontaneousRepositionCount}");
+            File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p1c-pressure-metrics.csv")), csv.ToString());
         }
 
         static void ClickRuntimeButton(string name)

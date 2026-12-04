@@ -95,7 +95,7 @@ namespace DreamMachine.Body
         public void RecordScentComfortAssociation(ScentSignature sig, float concentration,
             float comfortRelief, float oxytocinSignal)
         {
-            if (sig == ScentSignature.None || (uint)sig >= SignatureCount || concentration < 0.08f) return;
+            if (sig == ScentSignature.None || (uint)sig >= SignatureCount || concentration < OlfactoryField.DetectionThreshold) return;
             int idx = (int)sig;
             _exposures[idx]++;
             _habituation[idx] = Math.Min(0.85f, _habituation[idx] + 0.08f * concentration);
