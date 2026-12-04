@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Text;
@@ -58,9 +59,39 @@ namespace DreamMachine.Cli
             }
         }
 
-        public static int Run(string input, string ffmpeg)
+        public static int AnalyzeGenerated(string input, string manifest, string ffmpeg)
         {
-            const int width = 16, height = 12, limit = 60;
+            try
+            {
+                using var manifestStream = File.OpenRead(manifest);
+                using var document = JsonDocument.Parse(manifestStream);
+                var metadata = document.RootElement;
+                using var video = File.OpenRead(input);
+                string hash = Convert.ToHexString(SHA256.HashData(video));
+                if (metadata.GetProperty("provenance").GetString() != "generated-neural-video" ||
+                    !string.Equals(metadata.GetProperty("outputSha256").GetString(), hash,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.Error.WriteLine("The media does not match its neural generation manifest.");
+                    return 2;
+                }
+                int fps = metadata.GetProperty("framesPerSecond").GetInt32();
+                if (fps < 1 || fps > 60) return 2;
+                return Run(input, ffmpeg, fps, metadata);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or
+                                          KeyNotFoundException or InvalidOperationException or FormatException)
+            {
+                Console.Error.WriteLine(error.Message);
+                return 2;
+            }
+        }
+
+        public static int Run(string input, string ffmpeg) => Run(input, ffmpeg, 1, null);
+
+        static int Run(string input, string ffmpeg, int samplesPerSecond, JsonElement? generation)
+        {
+            const int width = 32, height = 24, limit = 60;
             if (!File.Exists(input))
             {
                 Console.Error.WriteLine("Supply a local image or video file.");
@@ -69,7 +100,7 @@ namespace DreamMachine.Cli
 
             input = Path.GetFullPath(input);
             string extension = Path.GetExtension(input).ToLowerInvariant();
-            bool still = extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".ppm" or ".webp";
+            bool still = generation == null && extension is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".ppm" or ".webp";
             using var process = new Process
             {
                 StartInfo = new ProcessStartInfo(ffmpeg)
@@ -82,7 +113,8 @@ namespace DreamMachine.Cli
             foreach (string argument in new[]
             {
                 "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-i", input,
-                "-an", "-sn", "-dn", "-vf", still ? "scale=16:12" : "fps=1:start_time=0,scale=16:12",
+                "-an", "-sn", "-dn", "-vf", (still ? "" : $"fps={samplesPerSecond}:start_time=0,") +
+                    $"scale={width}:{height}",
                 "-frames:v", still ? "1" : limit.ToString(), "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"
             })
                 process.StartInfo.ArgumentList.Add(argument);
@@ -100,6 +132,7 @@ namespace DreamMachine.Cli
                 });
                 var bytes = new byte[width * height * 4];
                 var features = new List<VisualObservation>(12);
+                var model = new CameraWorldModel();
                 var frames = new List<object>();
                 Stream output = process.StandardOutput.BaseStream;
                 int firstByte;
@@ -109,14 +142,30 @@ namespace DreamMachine.Cli
                     output.ReadExactly(bytes.AsSpan(1));
                     features.Clear();
                     DreamRecombinator.ObserveCamera(bytes, width, height, frames.Count, 0, features);
+                    model.Observe(bytes, width, height, frames.Count);
                     frames.Add(new
                     {
-                        sampleSeconds = frames.Count,
+                        sampleSeconds = (double)frames.Count / samplesPerSecond,
                         patches = features.Select(patch => new
                         {
                             x = patch.BoundX, y = patch.BoundY,
                             width = patch.BoundW, height = patch.BoundH,
                             color = patch.Color
+                        }).ToArray(),
+                        tracks = model.Tracks.Select(track => new
+                        {
+                            id = track.Id,
+                            lastSampleSeconds = (double)track.Tick / samplesPerSecond,
+                            x = track.X,
+                            y = track.Y,
+                            dxPerSecond = track.DxPerTick * samplesPerSecond,
+                            dyPerSecond = track.DyPerTick * samplesPerSecond,
+                            width = track.Width,
+                            height = track.Height,
+                            rgb = track.Rgb,
+                            confidence = track.Confidence,
+                            missedSamples = track.MissedViews,
+                            reappearances = track.Reappearances
                         }).ToArray()
                     });
                 }
@@ -128,9 +177,11 @@ namespace DreamMachine.Cli
                 }
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
-                    provenance = "researcher-supplied-media",
+                    provenance = generation == null ? "researcher-supplied-media" : "generated-neural-video",
+                    generation,
                     input = Path.GetFileName(input),
                     featureType = "mean-rgb-image-patches",
+                    trackType = "image-plane-hypotheses-inferred-from-rgb",
                     frames
                 }, new JsonSerializerOptions { WriteIndented = true }));
                 return 0;

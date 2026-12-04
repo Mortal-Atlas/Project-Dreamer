@@ -625,7 +625,7 @@ namespace DreamMachine.UnityBridge
                 return;
             if (_eye == null) return;
             Actor learner = _babies[_dreamCameraSeat++ % _babies.Count];
-            const int width = 16, height = 12;
+            const int width = 32, height = 24;
             if (_dreamKeyframe == null) _dreamKeyframe = new Texture2D(width, height, TextureFormat.RGBA32, false);
             var reduced = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
             var previous = RenderTexture.active;
@@ -639,8 +639,10 @@ namespace DreamMachine.UnityBridge
                 Vector3 forward = _eye.transform.forward;
                 float? heading = forward.x * forward.x + forward.z * forward.z >= .04f
                     ? _eye.transform.eulerAngles.y : (float?)null;
-                DreamRecombinator.ObserveCamera(_dreamKeyframe.GetRawTextureData<byte>().ToArray(),
-                    width, height, _sim.TickCount, _sim.DayIndex, learner.State.Observations, heading);
+                byte[] rgb = _dreamKeyframe.GetRawTextureData<byte>().ToArray();
+                DreamRecombinator.ObserveCamera(rgb, width, height, _sim.TickCount, _sim.DayIndex, learner.State.Observations, heading);
+                learner.State.CameraModel ??= new CameraWorldModel();
+                learner.State.CameraModel.Observe(rgb, width, height, _sim.TickCount);
                 DreamRecombinator.CompareWakingCameraViews(learner.State.Observations, learner.State.Library, _sim.DayIndex);
             }
             finally

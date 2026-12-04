@@ -1,0 +1,214 @@
+﻿using System;
+using System.Collections.Generic;
+using DreamMachine.Util;
+
+namespace DreamMachine.Vision
+{
+    /// <summary>Persistent, uncertain image-plane tracks inferred exclusively from RGB frames.</summary>
+    public sealed class CameraWorldModel
+    {
+        public const int MaxTracks = 8;
+        public const string Source = "inferred-from-learner-rgb";
+        readonly List<ImageTrack> _tracks = new List<ImageTrack>(MaxTracks);
+        int _nextId;
+        int _lastTick = -1;
+        public IReadOnlyList<ImageTrack> Tracks => _tracks;
+        public int LastObservedTick => _lastTick;
+
+        public sealed class ImageTrack
+        {
+            public int Id { get; internal set; }
+            public int Tick { get; internal set; }
+            public float X { get; internal set; }
+            public float Y { get; internal set; }
+            public float Width { get; internal set; }
+            public float Height { get; internal set; }
+            public float DxPerTick { get; internal set; }
+            public float DyPerTick { get; internal set; }
+            public int Rgb { get; internal set; }
+            public float Confidence { get; internal set; }
+            public int MissedViews { get; internal set; }
+            public int Reappearances { get; internal set; }
+        }
+
+        public void Observe(byte[] pixels, int width, int height, int tick)
+        {
+            if (tick <= _lastTick || pixels == null || width < 4 || height < 4 ||
+                (long)width * height > 4096 || pixels.LongLength != (long)width * height * 4)
+                return;
+            _lastTick = tick;
+            var regions = FindRegions(pixels, width, height);
+            int existing = _tracks.Count;
+            var matched = new bool[existing];
+            foreach (var region in regions)
+            {
+                int best = -1;
+                float bestCost = .32f;
+                float nextCost = .32f;
+                for (int i = 0; i < existing; i++)
+                {
+                    if (matched[i]) continue;
+                    var track = _tracks[i];
+                    float dt = tick - track.Tick;
+                    float predictX = track.X + LimitMotion(track.DxPerTick * dt);
+                    float predictY = track.Y + LimitMotion(track.DyPerTick * dt);
+                    int colorDistance = ColorDistance(region.Rgb, track.Rgb);
+                    if (colorDistance > 84) continue;
+                    float cost = MathF.Abs(region.X - predictX) + MathF.Abs(region.Y - predictY) +
+                        .35f * (MathF.Abs(region.Width - track.Width) + MathF.Abs(region.Height - track.Height)) +
+                        colorDistance / 900f;
+                    if (cost >= bestCost)
+                    {
+                        nextCost = MathF.Min(nextCost, cost);
+                        continue;
+                    }
+                    nextCost = bestCost;
+                    bestCost = cost;
+                    best = i;
+                }
+
+                if (best < 0)
+                {
+                    if (_tracks.Count >= MaxTracks) continue;
+                    region.Id = ++_nextId;
+                    region.Tick = tick;
+                    region.Confidence = .30f;
+                    _tracks.Add(region);
+                    continue;
+                }
+
+                matched[best] = true;
+                var previous = _tracks[best];
+                float dtSeen = tick - previous.Tick;
+                region.Id = previous.Id;
+                region.Tick = tick;
+                region.DxPerTick = (region.X - previous.X) / dtSeen;
+                region.DyPerTick = (region.Y - previous.Y) / dtSeen;
+                float separation = MathF.Min(1f, (nextCost - bestCost) / .08f);
+                region.Confidence = MathF.Min(.85f,
+                    previous.Confidence * (.8f + .2f * separation) + .12f * separation);
+                region.Reappearances = previous.Reappearances + (previous.MissedViews > 0 ? 1 : 0);
+                _tracks[best] = region;
+            }
+
+            for (int i = existing - 1; i >= 0; i--)
+            {
+                if (matched[i]) continue;
+                var missing = _tracks[i];
+                missing.MissedViews++;
+                missing.Confidence *= .7f;
+                if (missing.MissedViews > 2) _tracks.RemoveAt(i);
+            }
+        }
+
+        public bool TryImageOffset(int firstId, int secondId, out float dx, out float dy)
+        {
+            dx = dy = 0f;
+            ImageTrack first = null, second = null;
+            foreach (var track in _tracks)
+            {
+                if (track.MissedViews != 0) continue;
+                if (track.Id == firstId) first = track;
+                if (track.Id == secondId) second = track;
+            }
+            if (first == null || second == null || firstId == secondId) return false;
+            dx = second.X - first.X;
+            dy = second.Y - first.Y;
+            return true;
+        }
+
+        static float LimitMotion(float value) => Math.Max(-.18f, Math.Min(.18f, value));
+
+        static int ColorDistance(int a, int b) => Math.Abs((a >> 16) - (b >> 16)) +
+            Math.Abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.Abs((a & 255) - (b & 255));
+
+        static List<ImageTrack> FindRegions(byte[] pixels, int width, int height)
+        {
+            int area = width * height;
+            int[] colors = new int[area];
+            for (int i = 0; i < area; i++)
+                colors[i] = (pixels[i * 4] << 16) | (pixels[i * 4 + 1] << 8) | pixels[i * 4 + 2];
+
+            var seen = new bool[area];
+            var queue = new int[area];
+            var candidates = new List<(int Population, ImageTrack Track)>();
+            for (int seed = 0; seed < area; seed++)
+            {
+                if (seen[seed]) continue;
+                seen[seed] = true;
+                queue[0] = seed;
+                int count = 1, minX = width, maxX = 0, minY = height, maxY = 0;
+                int sumR = 0, sumG = 0, sumB = 0;
+                for (int read = 0; read < count; read++)
+                {
+                    int index = queue[read], x = index % width, y = index / width, color = colors[index];
+                    minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+                    minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
+                    sumR += color >> 16; sumG += (color >> 8) & 255; sumB += color & 255;
+                    if (x > 0) Add(index - 1);
+                    if (x + 1 < width) Add(index + 1);
+                    if (y > 0) Add(index - width);
+                    if (y + 1 < height) Add(index + width);
+                }
+                if (count >= 4 && count <= area / 3 && minX > 0 && minY > 0 && maxX + 1 < width && maxY + 1 < height)
+                    candidates.Add((count, new ImageTrack
+                    {
+                        X = (minX + maxX + 1f) / (2f * width),
+                        Y = (minY + maxY + 1f) / (2f * height),
+                        Width = (maxX - minX + 1f) / width,
+                        Height = (maxY - minY + 1f) / height,
+                        Rgb = ((sumR / count) << 16) | ((sumG / count) << 8) | (sumB / count)
+                    }));
+
+                void Add(int index)
+                {
+                    if (seen[index] || ColorDistance(colors[seed], colors[index]) > 64) return;
+                    seen[index] = true;
+                    queue[count++] = index;
+                }
+            }
+
+            candidates.Sort((a, b) => b.Population.CompareTo(a.Population));
+            var regions = new List<ImageTrack>(MaxTracks);
+            for (int i = 0; i < Math.Min(candidates.Count, MaxTracks); i++) regions.Add(candidates[i].Track);
+            return regions;
+        }
+
+        internal Dictionary<string, object> ToData()
+        {
+            var rows = new List<object>(_tracks.Count);
+            foreach (var track in _tracks)
+                rows.Add(new Dictionary<string, object>
+                {
+                    ["id"] = track.Id, ["tick"] = track.Tick, ["x"] = track.X, ["y"] = track.Y,
+                    ["width"] = track.Width, ["height"] = track.Height, ["rgb"] = track.Rgb,
+                    ["dx"] = track.DxPerTick, ["dy"] = track.DyPerTick, ["confidence"] = track.Confidence,
+                    ["missed"] = track.MissedViews, ["returned"] = track.Reappearances
+                });
+            return new Dictionary<string, object>
+            {
+                ["source"] = Source, ["nextId"] = _nextId, ["lastTick"] = _lastTick, ["tracks"] = rows
+            };
+        }
+
+        internal static CameraWorldModel FromData(Dictionary<string, object> data)
+        {
+            var model = new CameraWorldModel { _nextId = MiniJson.AsInt(data["nextId"]), _lastTick = MiniJson.AsInt(data["lastTick"]) };
+            foreach (object raw in MiniJson.AsArray(data["tracks"]))
+            {
+                if (model._tracks.Count == MaxTracks) break;
+                var row = MiniJson.AsObject(raw);
+                model._tracks.Add(new ImageTrack
+                {
+                    Id = MiniJson.AsInt(row["id"]), Tick = MiniJson.AsInt(row["tick"]),
+                    X = MiniJson.AsFloat(row["x"]), Y = MiniJson.AsFloat(row["y"]),
+                    Width = MiniJson.AsFloat(row["width"]), Height = MiniJson.AsFloat(row["height"]),
+                    Rgb = MiniJson.AsInt(row["rgb"]), DxPerTick = MiniJson.AsFloat(row["dx"]), DyPerTick = MiniJson.AsFloat(row["dy"]),
+                    Confidence = MiniJson.AsFloat(row["confidence"]), MissedViews = MiniJson.AsInt(row["missed"]),
+                    Reappearances = MiniJson.AsInt(row["returned"])
+                });
+            }
+            return model;
+        }
+    }
+}

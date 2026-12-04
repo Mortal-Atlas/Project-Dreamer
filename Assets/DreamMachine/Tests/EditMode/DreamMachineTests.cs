@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using DreamMachine.Affect;
@@ -1259,6 +1260,46 @@ namespace DreamMachine.Tests
             Assert.AreEqual(40, consumed);
             Assert.AreEqual(0, clock.PlanNative(100f, WorldSimulation.Dt, 0f));
             Assert.LessOrEqual(clock.Accumulator, .1f);
+        }
+
+        [Test]
+        public void RgbTracksKeepUncertainIdentityAfterBriefOcclusionAndReload()
+        {
+            const int width = 32, height = 24;
+            byte[] Frame(int redX)
+            {
+                var pixels = new byte[width * height * 4];
+                for (int y = 7; y < 12; y++)
+                {
+                    for (int x = redX; redX > 0 && x < redX + 5; x++) pixels[(y * width + x) * 4] = 200;
+                    for (int x = 22; x < 27; x++) pixels[(y * width + x) * 4 + 1] = 200;
+                }
+                return pixels;
+            }
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 5);
+            Assert.IsTrue(world.EnableHouseholdLife());
+            var model = new CameraWorldModel();
+            world.Find("son").State.CameraModel = model;
+            model.Observe(Frame(5), width, height, 20);
+            int id = model.Tracks.Single(x => x.Rgb == 0xC80000).Id;
+            model.Observe(Frame(7), width, height, 40);
+            Assert.Greater(model.Tracks.Single(x => x.Id == id).DxPerTick, 0f);
+            model.Observe(Frame(-1), width, height, 60);
+            Assert.AreEqual(1, model.Tracks.Single(x => x.Id == id).MissedViews);
+
+            var loaded = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var restored = loaded.Find("son").State.CameraModel;
+            Assert.IsNull(loaded.Find("daughter").State.CameraModel);
+            restored.Observe(Frame(11), width, height, 80);
+            var reacquired = restored.Tracks.Single(x => x.Rgb == 0xC80000);
+            Assert.AreEqual(id, reacquired.Id);
+            Assert.AreEqual(1, reacquired.Reappearances);
+            Assert.Less(reacquired.Confidence, 1f);
+            Assert.IsTrue(restored.TryImageOffset(id, restored.Tracks.Single(x => x.Rgb == 0x00C800).Id,
+                out float dx, out float dy));
+            Assert.Greater(dx, 0f);
+            Assert.AreEqual(0f, dy, 1e-5f);
+            Assert.IsFalse(loaded.GetInfantState("son").Milestones.Walking);
         }
 
         [Test]

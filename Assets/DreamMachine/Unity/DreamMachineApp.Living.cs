@@ -1131,6 +1131,10 @@ namespace DreamMachine.UnityBridge
             }
             if (child != null)
             {
+                if (_researchPresentation && child.State.CameraModel != null)
+                    foreach (var track in child.State.CameraModel.Tracks)
+                        text.AppendLine($"Image track {track.Id} ? {track.Confidence:P0} ? " +
+                            (track.MissedViews == 0 ? "visible" : $"unseen for {track.MissedViews} samples"));
                 var dream = child.State.Library.GetOrNull($"dream:camera:day{_sim.DayIndex + 1}") ??
                     child.State.Library.GetOrNull($"dream:camera:day{_sim.DayIndex}");
                 if (dream != null && dream.Appendices.Count > 0)

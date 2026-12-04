@@ -2655,11 +2655,14 @@ namespace DreamMachine.PlayModeTests
             foreach (string id in new[] { "son", "daughter" })
             {
                 var learner = sim.Find(id);
+                Assert.IsNotNull(learner.State.CameraModel, id);
+                Assert.Greater(learner.State.CameraModel.LastObservedTick, 0, id);
                 var dream = learner.State.Library.GetOrNull("dream:camera:day1");
                 Assert.IsNotNull(dream, id);
                 Assert.AreEqual("dream-rgb-reconstruction", dream.Source);
                 StringAssert.Contains("camera:0:0=#", dream.Appendices[0].Evidence);
             }
+            Assert.AreNotSame(sim.Find("son").State.CameraModel, sim.Find("daughter").State.CameraModel);
         }
 
         [UnityTest]

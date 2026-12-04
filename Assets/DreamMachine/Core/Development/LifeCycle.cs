@@ -83,6 +83,7 @@ namespace DreamMachine.Development
         public AssistedLocomotionState AssistedLocomotion = new AssistedLocomotionState();
         public LocomotorExperimentTracker LocomotorExperiment = new LocomotorExperimentTracker();
         public WalkLearner Walker;
+        public CameraWorldModel CameraModel;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -158,7 +159,7 @@ namespace DreamMachine.Development
                 if (!string.IsNullOrEmpty(o.Source)) row["source"] = o.Source;
                 if (o.CameraHeadingDeg.HasValue) row["cameraHeadingDeg"] = o.CameraHeadingDeg.Value;
             }
-            return new Dictionary<string, object>
+            var snapshot = new Dictionary<string, object>
             {
                 { "agentId", AgentId ?? "" },
                 { "displayName", DisplayName ?? "" },
@@ -186,6 +187,8 @@ namespace DreamMachine.Development
                 { "assistedLocomotion", AssistedLocomotion != null ? AssistedLocomotion.ToData() : null },
                 { "locomotorExperiment", LocomotorExperiment != null ? LocomotorExperiment.ToData() : null }
             };
+            if (CameraModel != null) snapshot["cameraModel"] = CameraModel.ToData();
+            return snapshot;
         }
 
         public static AgentPersistentState FromJson(string json, bool beginNewSession)
@@ -236,6 +239,8 @@ namespace DreamMachine.Development
                 float best = data.ContainsKey("bestDistance") ? MiniJson.AsFloat(data["bestDistance"]) : state.Walker.BestDistance;
                 state.Walker.LoadGenome(MiniJson.AsArray(data["genome"]), best);
             }
+            if (data.TryGetValue("cameraModel", out var cameraModel))
+                state.CameraModel = CameraWorldModel.FromData(MiniJson.AsObject(cameraModel));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

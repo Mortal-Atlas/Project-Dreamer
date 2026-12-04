@@ -40,6 +40,9 @@ namespace DreamMachine.Cli
                     if (args[i] == "--analyze-media")
                         return i + 1 < args.Length ? LocalMediaCommand.Run(args[i + 1],
                             i + 2 < args.Length ? args[i + 2] : "ffmpeg") : 2;
+                    if (args[i] == "--analyze-generated-video")
+                        return i + 2 < args.Length ? LocalMediaCommand.AnalyzeGenerated(args[i + 1], args[i + 2],
+                            i + 3 < args.Length ? args[i + 3] : "ffmpeg") : 2;
                     if (args[i] == "--room") return RoomExperimentCommand.Run(args);
                     if (args[i] == "--discover") return DiscoveryCommand.Run(args);
                     if (args[i] == "--lower-body") return RunLowerBodyReference();
