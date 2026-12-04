@@ -34,6 +34,9 @@ namespace DreamMachine.Cli
             {
                 for (int i = 0; i < args.Length; i++)
                 {
+                    if (args[i] == "--render-dream")
+                        return i + 4 < args.Length && int.TryParse(args[i + 3], out int day)
+                            ? LocalMediaCommand.RenderDream(args[i + 1], args[i + 2], day, args[i + 4]) : 2;
                     if (args[i] == "--analyze-media")
                         return i + 1 < args.Length ? LocalMediaCommand.Run(args[i + 1],
                             i + 2 < args.Length ? args[i + 2] : "ffmpeg") : 2;

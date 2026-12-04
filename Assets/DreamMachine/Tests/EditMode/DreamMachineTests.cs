@@ -1270,6 +1270,10 @@ namespace DreamMachine.Tests
             Assert.AreEqual("dream-hypothesis-unverified", learner.State.Library.GetOrNull("hyp:dream:camera:day1").Source);
             Assert.IsNull(restored.Find("daughter").State.Library.GetOrNull("dream:camera:day1"));
             Assert.AreEqual(24, learner.State.Observations.Count);
+            byte[] reconstructed = DreamRecombinator.RenderCameraDream(dream);
+            Assert.IsNotNull(reconstructed);
+            Assert.AreEqual(200, reconstructed[2]);
+            Assert.AreEqual(160, reconstructed[4 * 4]);
             Assert.IsFalse(restored.GetInfantState("son").Milestones.Walking);
             restored.ConsolidateNightLearning();
             Assert.AreEqual(1, dream.Appendices.Count);

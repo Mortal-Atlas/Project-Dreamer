@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using DreamMachine.Libraries;
 using DreamMachine.Util;
 using DreamMachine.World;
@@ -194,6 +195,37 @@ namespace DreamMachine.Vision
             if (changed > 0)
                 library.NoteIdea($"hyp:{episode}", "The camera appearance may change with the viewpoint.",
                     0.2f, tick, "dream-hypothesis-unverified");
+        }
+
+        public const int DreamWidth = 16, DreamHeight = 12;
+
+        public static byte[] RenderCameraDream(BeliefRecord dream)
+        {
+            if (dream?.Source != "dream-rgb-reconstruction" || dream.Appendices.Count == 0)
+                return null;
+            var pixels = new byte[DreamWidth * DreamHeight * 4];
+            string[] fragments = dream.Appendices[0].Evidence.Split(';');
+            if (fragments.Length != 12) return null;
+            for (int cell = 0; cell < fragments.Length; cell++)
+            {
+                string fragment = fragments[cell];
+                int colorStart = fragment.IndexOf('#');
+                if (colorStart < 0 || fragment.Length < colorStart + 7 ||
+                    !int.TryParse(fragment.Substring(colorStart + 1, 6), NumberStyles.HexNumber,
+                        CultureInfo.InvariantCulture, out int rgb))
+                    return null;
+                int originX = (cell % 4) * 4, originY = (cell / 4) * 4;
+                for (int y = originY; y < originY + 4; y++)
+                for (int x = originX; x < originX + 4; x++)
+                {
+                    int offset = 4 * (y * DreamWidth + x);
+                    pixels[offset] = (byte)(rgb >> 16);
+                    pixels[offset + 1] = (byte)(rgb >> 8);
+                    pixels[offset + 2] = (byte)rgb;
+                    pixels[offset + 3] = 255;
+                }
+            }
+            return pixels;
         }
 
         public List<DreamProp> Remix(IList<VisualObservation> memory, LibraryTwo library, SeededRandom rng)

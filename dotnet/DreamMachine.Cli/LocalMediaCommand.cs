@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -6,12 +6,58 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
+using System.Text;
+using DreamMachine.Sim;
 using DreamMachine.Vision;
 
 namespace DreamMachine.Cli
 {
     static class LocalMediaCommand
     {
+        public static int RenderDream(string checkpoint, string learnerId, int day, string outputPath)
+        {
+            try
+            {
+                var world = WorldSimulation.LoadPrimaryCheckpoint(checkpoint);
+                var learner = world?.Find(learnerId);
+                var dream = learner?.State.Library.GetOrNull($"dream:camera:day{day}");
+                byte[] pixels = DreamRecombinator.RenderCameraDream(dream);
+                if (pixels == null)
+                {
+                    Console.Error.WriteLine("No reconstructible RGB dream for that learner and day.");
+                    return 2;
+                }
+
+                const int width = DreamRecombinator.DreamWidth, height = DreamRecombinator.DreamHeight;
+                using (FileStream output = new FileStream(outputPath, FileMode.CreateNew))
+                {
+                    output.Write(Encoding.ASCII.GetBytes($"P6\n{width} {height}\n255\n"));
+                    for (int row = height - 1; row >= 0; row--)
+                    for (int x = 0; x < width; x++)
+                        output.Write(pixels, 4 * (row * width + x), 3);
+                }
+
+                // Analyze the rendered pixels with the same extractor as the cameras.
+                var detected = new List<VisualObservation>(12);
+                DreamRecombinator.ObserveCamera(pixels, width, height, 0, day, detected);
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    provenance = "dream-rgb-reconstruction",
+                    learner = learnerId,
+                    day,
+                    image = Path.GetFileName(outputPath),
+                    inputFragments = dream.Appendices[0].Evidence,
+                    detectedPatches = detected.Select(patch => new { x = patch.BoundX, y = patch.BoundY, color = patch.Color })
+                }, new JsonSerializerOptions { WriteIndented = true }));
+                return 0;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine(error.Message);
+                return 1;
+            }
+        }
+
         public static int Run(string input, string ffmpeg)
         {
             const int width = 16, height = 12, limit = 60;
