@@ -2885,6 +2885,47 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator MotionAuditTracksTheEmbodiedVisitorAfterArrival()
+        {
+            _appGo = new GameObject("DreamMachineVisitorMotionTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            var sim = app.Simulation;
+            sim.Find("son").Body.AgeDays = TownContract.AttachmentAgeDays;
+            sim.Find("daughter").Body.AgeDays = TownContract.AttachmentAgeDays;
+            MentorEmbodiment visitor = null;
+            for (int n = 0; visitor == null && n < 400; n++)
+            {
+                yield return new WaitForFixedUpdate();
+                foreach (var mentor in Object.FindObjectsByType<MentorEmbodiment>(FindObjectsSortMode.None))
+                    if (mentor.GetComponent<SegmentedBody>().PersonId == "neighbor-1") visitor = mentor;
+            }
+            Assert.IsNotNull(visitor);
+            yield return null;
+            yield return null;
+            for (int i = 0; i < app.NativeMotionEventCount; i++)
+            {
+                var entry = app.ReadNativeMotionEvent(i);
+                Assert.IsFalse(entry.Subject == "neighbor-1" && (entry.Change & NativeMotionChange.Position) != 0,
+                    "Initial arrival must establish a fresh motion baseline.");
+            }
+            int start = app.NativeMotionEventCount;
+            visitor.ResetState(visitor.WorldPosition + Vector3.right * 1.4f, visitor.YawDegrees);
+            yield return null;
+            yield return null;
+            bool found = false;
+            for (int i = start; i < app.NativeMotionEventCount; i++)
+            {
+                var entry = app.ReadNativeMotionEvent(i);
+                found |= entry.Subject == "neighbor-1" && entry.Context == "visitor-controller" &&
+                    (entry.Change & NativeMotionChange.Position) != 0 &&
+                    System.Numerics.Vector3.Distance(entry.After.Position, entry.Before.Position) > 1f;
+            }
+            Assert.IsTrue(found, "The injected discontinuity must appear in the visitor trace.");
+        }
+
+        [UnityTest]
         public IEnumerator MotionAuditMeasuresAnInjectedPropDiscontinuity()
         {
             _appGo = new GameObject("DreamMachineMotionAuditTest");

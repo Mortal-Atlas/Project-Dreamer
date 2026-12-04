@@ -30,7 +30,7 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 ### P1-D native motion diagnostics
 
 - The running household compares the four family root poses and registered prop poses with their preceding native samples. It records large pose and velocity changes and changes of attachment, with elapsed motion time, controller context and recent prop collision context. The bounded diagnostics are visible in the Life and experience tray. The existing morning wake placement also records its source.
-- A DX12 fixture injects an unexplained ball displacement and verifies the recorded actor, pose change and source. Ordinary collision impulses and legitimate attachment transitions can also produce records. The detector does not currently monitor each limb or visiting actors.
+- A DX12 fixture injects an unexplained ball displacement and verifies the recorded actor, pose change and source. Ordinary collision impulses and legitimate attachment transitions can also produce records. The visitor root now uses the same detector with a fresh baseline on embodied arrival. A DX12 fixture verified arrival without a position flag and detection of a deliberately injected displacement under Robin's visitor ID. The physical visit and live camera dream regressions also passed in `Logs/v74-visitor-and-camera.xml`. Limb coverage, visitor attachment and complete contact and support traces remain open.
 - Unity EditMode passed 252/252. DX12 PlayMode passed 19 with three existing explicit research skips. Bedtime research remains in the untouched local stash `2b7ce4b`.
 
 ### P1-D adult furniture detours

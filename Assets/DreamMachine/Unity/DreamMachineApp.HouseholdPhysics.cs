@@ -25,9 +25,11 @@ namespace DreamMachine.UnityBridge
         }
 
         const int MotionHistoryCapacity = 256;
+        const int VisitorMotionSlot = FamilySeats.Count + (int)HouseholdBody.Count;
         readonly NativeMotionEvent[] _motionHistory = new NativeMotionEvent[MotionHistoryCapacity];
         readonly (bool Seen, double Time, HouseholdBodyState State, int Attached)[] _motionBaseline =
-            new (bool, double, HouseholdBodyState, int)[FamilySeats.Count + (int)HouseholdBody.Count];
+            new (bool, double, HouseholdBodyState, int)[VisitorMotionSlot + 1];
+        MentorEmbodiment _motionVisitor;
         int _motionEventCount;
         public int NativeMotionEventCount => _motionEventCount;
 
@@ -56,10 +58,7 @@ namespace DreamMachine.UnityBridge
                 {
                     var mentor = body.GetComponent<MentorEmbodiment>();
                     if (mentor == null) continue;
-                    var pose = new HouseholdBodyState(ToNumerics(mentor.WorldPosition),
-                        ToNumerics(Quaternion.Euler(0f, mentor.YawDegrees, 0f)), ToNumerics(mentor.MotionVelocity),
-                        ToNumerics(mentor.MotionAngularVelocity), false, false);
-                    Observe(seat, _sim.Home.PersonId(seat), "adult-controller", pose, 0);
+                    Observe(seat, _sim.Home.PersonId(seat), "adult-controller", MentorMotionPose(mentor), 0);
                 }
                 else
                 {
@@ -71,6 +70,15 @@ namespace DreamMachine.UnityBridge
                     Observe(seat, id, context, BodyState(driver.MotionRoot, false), attached);
                 }
             }
+
+            if (_neighbor == null || !ReferenceEquals(_motionVisitor, _neighbor))
+            {
+                _motionBaseline[VisitorMotionSlot] = default;
+                _motionVisitor = _neighbor;
+            }
+            if (_neighbor != null)
+                Observe(VisitorMotionSlot, _neighbor.GetComponent<SegmentedBody>().PersonId, "visitor-controller",
+                    MentorMotionPose(_neighbor), 0);
 
             for (int i = 0; i < _householdBodies.Length; i++)
             {
@@ -97,6 +105,11 @@ namespace DreamMachine.UnityBridge
         }
 
         static readonly string[] _motionSubjectNames = System.Enum.GetNames(typeof(HouseholdBody));
+        static HouseholdBodyState MentorMotionPose(MentorEmbodiment mentor) =>
+            new HouseholdBodyState(ToNumerics(mentor.WorldPosition),
+                ToNumerics(Quaternion.Euler(0f, mentor.YawDegrees, 0f)), ToNumerics(mentor.MotionVelocity),
+                ToNumerics(mentor.MotionAngularVelocity), false, false);
+
         static Numerics.Quaternion ToNumerics(Quaternion value) => new Numerics.Quaternion(value.x, value.y, value.z, value.w);
 
         readonly Rigidbody[] _householdBodies = new Rigidbody[(int)HouseholdBody.Count];
