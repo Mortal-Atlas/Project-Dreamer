@@ -1071,12 +1071,12 @@ namespace DreamMachine.UnityBridge
                     _lifeText.resizeTextForBestFit = true;
                     _lifeText.resizeTextMinSize = 12;
                     _lifeText.resizeTextMaxSize = 20;
-                    _lifeText.rectTransform.anchorMin = new Vector2(.05f, .20f);
+                    _lifeText.rectTransform.anchorMin = new Vector2(.05f, .30f);
                     _lifeText.rectTransform.anchorMax = new Vector2(.95f, .96f);
                     _lifeText.rectTransform.offsetMin = _lifeText.rectTransform.offsetMax = Vector2.zero;
                     var controls = new GameObject("Experience controls", typeof(RectTransform)).GetComponent<RectTransform>();
                     controls.SetParent(parent, false);
-                    controls.anchorMin = new Vector2(.03f, .01f); controls.anchorMax = new Vector2(.97f, .20f);
+                    controls.anchorMin = new Vector2(.03f, .01f); controls.anchorMax = new Vector2(.97f, .15f);
                     controls.offsetMin = controls.offsetMax = Vector2.zero;
                     AddTimeButton(controls, "Next person", 0f, .28f, () => { _lifeFocus = (_lifeFocus + 1) % 4; RefreshLife(); });
                     AddTimeButton(controls, "History day", .28f, .57f, () => { _historyDaysBack = (_historyDaysBack + 1) % (_sim.DayIndex + 1); RefreshLife(); });
@@ -1087,6 +1087,20 @@ namespace DreamMachine.UnityBridge
                         RefreshLife();
                     });
                     AddTimeButton(controls, "Close", .79f, 1f, () => _workspace.Toggle(LifeTray));
+                    var eyes = new GameObject("Eye research controls", typeof(RectTransform)).GetComponent<RectTransform>();
+                    eyes.SetParent(parent, false);
+                    eyes.anchorMin = new Vector2(.03f, .16f); eyes.anchorMax = new Vector2(.97f, .30f);
+                    eyes.offsetMin = eyes.offsetMax = Vector2.zero;
+                    AddTimeButton(eyes, "Eye view", 0f, .5f, () =>
+                        SelectLearnerVisionView((LearnerVisionView)(((int)VisionView + 1) % 7)));
+                    AddTimeButton(eyes, "Eye experiment", .5f, 1f, () =>
+                    {
+                        if (_babies.Count == 0) return;
+                        var learner = _babies[_focus];
+                        int mode = (int)(learner.State.Ocular?.Mode ?? DreamMachine.Vision.OcularMode.Adaptive);
+                        SetLearnerOcularMode(learner.Spec.Id, (DreamMachine.Vision.OcularMode)((mode + 1) % 8));
+                        RefreshLife();
+                    });
                 }, () => _lifeText = null, RefreshLife);
         }
 
@@ -1103,6 +1117,17 @@ namespace DreamMachine.UnityBridge
             string id = home.PersonId(_lifeFocus);
             var child = _sim.Find(id);
             var text = new StringBuilder(600);
+            if (_researchPresentation && _babies.Count > 0 && _babies[_focus].State.Ocular is { } ocular)
+            {
+                text.AppendLine($"{VisionCaption()} | {_babies[_focus].Spec.DisplayName} | {ocular.Mode}");
+                text.AppendLine($"L {ocular.LeftYaw:F0}°, {ocular.LeftPitch:F0}°  R {ocular.RightYaw:F0}°, {ocular.RightPitch:F0}°");
+                text.AppendLine($"Focus {1f / Mathf.Max(.01f, ocular.FocusDiopters):F2} m | fixation {ocular.FixationConfidence:P0}");
+                text.AppendLine($"Fusion {ocular.FusionConfidence:P0} | unmatched {1f - ocular.FusionConfidence:P0}");
+                if (ocular.MonocularProbeEye != 0)
+                    text.AppendLine(ocular.MonocularProbeEye < 0 ? "Comparing with left eye alone" : "Comparing with right eye alone");
+                if (ocular.LastMonocularDetailChange.HasValue)
+                    text.AppendLine($"Monocular detail change {ocular.LastMonocularDetailChange.Value:+0.000;-0.000;0.000}");
+            }
             text.AppendLine($"{LivingName(_pop.Find(id))}  ·  Day {_sim.DayIndex + 1}");
             if (_researchPresentation && NativeMotionEventCount > 0)
             {

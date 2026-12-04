@@ -2677,6 +2677,108 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator BinocularViewsUseSeparateEyePosesAndRespectOcclusionCommands()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Stereo requires rendering.");
+            _appGo = new GameObject("DreamMachineBinocularFixture");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            Assert.IsTrue(app.SetLearnerOcularMode("son", DreamMachine.Vision.OcularMode.Crossed));
+            for (int i = 0; i < 35; i++) yield return new WaitForFixedUpdate();
+            app.SelectLearnerVisionView(LearnerVisionView.Fused);
+            Assert.Greater(Vector3.Distance(app.EyeCamera.transform.position, app.RightEyeCamera.transform.position), .01f);
+            Assert.Greater(Vector3.Angle(app.EyeCamera.transform.forward, app.RightEyeCamera.transform.forward), 25f);
+            var state = app.Simulation.Find("son").State.Ocular;
+            Assert.IsFalse(state.CanFuse);
+
+            Assert.IsTrue(app.SetLearnerEyeTargets("son", 19f, -7f, 6f, 11f));
+            int targetTick = app.Simulation.TickCount + 5;
+            for (int i = 0; i < 120 && app.Simulation.TickCount < targetTick; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                yield return null;
+            }
+            Assert.GreaterOrEqual(app.Simulation.TickCount, targetTick, "Ocular commands need world ticks to settle.");
+            Assert.AreEqual(19f, state.LeftYaw, .1f);
+            Assert.AreEqual(-7f, state.LeftPitch, .1f);
+            Assert.AreEqual(6f, state.RightYaw, .1f);
+            Assert.AreEqual(11f, state.RightPitch, .1f);
+            Assert.IsTrue(app.SetLearnerOcularMode("son", DreamMachine.Vision.OcularMode.LeftOnly));
+            for (int i = 0; i < 16; i++) yield return new WaitForFixedUpdate();
+            app.SelectLearnerVisionView(LearnerVisionView.RightEye);
+            var closed = app.LearnerVisionImage.GetPixels32();
+            foreach (var pixel in closed) Assert.AreEqual(0, pixel.a);
+            app.SelectLearnerVisionView(LearnerVisionView.LeftEye);
+            var open = app.LearnerVisionImage.GetPixels32();
+            int valid = 0;
+            foreach (var pixel in open) if (pixel.a == 255) valid++;
+            Assert.Greater(valid, open.Length / 3);
+        }
+
+        [UnityTest]
+        public IEnumerator NativeStereoDistinguishesNearAndFarRenderedSurfaces()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Stereo requires rendering.");
+            _appGo = new GameObject("DreamMachineNativeStereoDepth");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            Assert.IsTrue(app.SetLearnerOcularMode("son", DreamMachine.Vision.OcularMode.Fixed));
+            for (int i = 0; i < 24; i++) yield return new WaitForFixedUpdate();
+            app.PauseSimulation();
+            app.SelectLearnerVisionView(LearnerVisionView.Depth);
+            var left = app.EyeCamera;
+            var right = app.RightEyeCamera;
+            Vector3 origin = (left.transform.position + right.transform.position) * .5f;
+            Vector3 forward = left.transform.forward;
+            float span = Vector3.Distance(left.transform.position, right.transform.position);
+            float focal = DreamMachine.Vision.BinocularVision.Height / (2f * Mathf.Tan(left.fieldOfView * .5f * Mathf.Deg2Rad));
+            left.cullingMask = right.cullingMask = 1 << 31;
+            var panel = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            panel.layer = 31;
+            panel.transform.SetParent(_appGo.transform);
+            var texture = new Texture2D(64, 64, TextureFormat.RGBA32, false);
+            var material = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            try
+            {
+                var pixels = new Color32[64 * 64];
+                for (int y = 0; y < 64; y++)
+                for (int x = 0; x < 64; x++)
+                    pixels[y * 64 + x] = new Color32(
+                        (byte)(125f + 100f * Mathf.Sin(.52f * x + .16f * y)),
+                        (byte)(125f + 100f * Mathf.Sin(.31f * x - .47f * y)),
+                        (byte)(125f + 100f * Mathf.Sin(.21f * x + .68f * y)), 255);
+                texture.SetPixels32(pixels);
+                texture.Apply(false);
+                material.mainTexture = texture;
+                material.SetFloat("_Cull", 0f);
+                panel.GetComponent<Renderer>().sharedMaterial = material;
+                float last = 0f;
+                foreach (float disparity in new[] { 5f, 2f })
+                {
+                    float expected = focal * span / disparity;
+                    panel.transform.SetPositionAndRotation(origin + forward * expected,
+                        Quaternion.LookRotation(forward, left.transform.up));
+                    panel.transform.localScale = Vector3.one * expected * 1.9f;
+                    app.SelectLearnerVisionView(LearnerVisionView.Depth);
+                    Assert.IsTrue(app.TryReadPreviewDepth(.5f, .5f, out float measured, out float confidence),
+                        $"Missing stereo depth for the {expected:F3} m fixture.");
+                    Assert.Greater(confidence, .1f);
+                    Assert.AreEqual(expected, measured, expected * .28f);
+                    Assert.Greater(measured, last);
+                    Debug.Log($"[StereoDepth] distance {expected:F3} m, inferred {measured:F3} m from RGB");
+                    last = measured;
+                }
+            }
+            finally
+            {
+                Object.Destroy(material);
+                Object.Destroy(texture);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator FirstPersonRgbKeyframesFeedSeparateLearnerDreams()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("RGB capture requires a graphics device.");
@@ -2698,7 +2800,8 @@ namespace DreamMachine.PlayModeTests
                 var dream = learner.State.Library.GetOrNull("dream:camera:day1");
                 Assert.IsNotNull(dream, id);
                 Assert.AreEqual("dream-rgb-reconstruction", dream.Source);
-                StringAssert.Contains("camera:0:0=#", dream.Appendices[0].Evidence);
+                StringAssert.IsMatch(@"(?:^|;)camera:[0-3]:[0-2]=#[0-9A-F]{6}@\d+", dream.Appendices[0].Evidence,
+                    "Dream evidence must include a sampled image patch. A gaze shift can move any one patch outside both eyes.");
             }
             Assert.AreNotSame(sim.Find("son").State.CameraModel, sim.Find("daughter").State.CameraModel);
         }

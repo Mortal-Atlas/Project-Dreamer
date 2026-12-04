@@ -126,7 +126,7 @@ namespace DreamMachine.Vision
         public const string CameraSource = "learner-rgb-keyframe";
 
         public static void ObserveCamera(byte[] rgba, int width, int height, int tick, int day,
-            List<VisualObservation> observations, float? headingDeg = null)
+            List<VisualObservation> observations, float? headingDeg = null, bool respectRetinalMask = false)
         {
             const int columns = 4, rows = 3;
             if (rgba == null || width < columns || height < rows || (long)width * height * 4 != rgba.LongLength)
@@ -136,14 +136,16 @@ namespace DreamMachine.Vision
             {
                 int startX = x * width / columns, endX = (x + 1) * width / columns;
                 int startY = y * height / rows, endY = (y + 1) * height / rows;
-                int r = 0, g = 0, b = 0;
+                int r = 0, g = 0, b = 0, count = 0;
                 for (int py = startY; py < endY; py++)
                 for (int px = startX; px < endX; px++)
                 {
                     int offset = 4 * (py * width + px);
+                    if (respectRetinalMask && rgba[offset + 3] == 0) continue;
                     r += rgba[offset]; g += rgba[offset + 1]; b += rgba[offset + 2];
+                    count++;
                 }
-                int count = (endX - startX) * (endY - startY);
+                if (count == 0) continue;
                 observations.Add(new VisualObservation
                 {
                     ObjectId = $"camera:{x}:{y}", Category = "image patch", Shape = "",

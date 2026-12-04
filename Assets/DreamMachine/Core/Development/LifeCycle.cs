@@ -84,6 +84,7 @@ namespace DreamMachine.Development
         public LocomotorExperimentTracker LocomotorExperiment = new LocomotorExperimentTracker();
         public WalkLearner Walker;
         public CameraWorldModel CameraModel;
+        public OcularState Ocular;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -188,6 +189,7 @@ namespace DreamMachine.Development
                 { "locomotorExperiment", LocomotorExperiment != null ? LocomotorExperiment.ToData() : null }
             };
             if (CameraModel != null) snapshot["cameraModel"] = CameraModel.ToData();
+            if (Ocular != null) snapshot["ocular"] = Ocular.ToData();
             return snapshot;
         }
 
@@ -241,6 +243,8 @@ namespace DreamMachine.Development
             }
             if (data.TryGetValue("cameraModel", out var cameraModel))
                 state.CameraModel = CameraWorldModel.FromData(MiniJson.AsObject(cameraModel));
+            if (data.TryGetValue("ocular", out var ocular))
+                state.Ocular = OcularState.FromData(MiniJson.AsObject(ocular));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

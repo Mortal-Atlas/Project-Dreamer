@@ -31,19 +31,26 @@ namespace DreamMachine.Vision
             public int Reappearances { get; internal set; }
             public int? PredictionSourceTick { get; internal set; }
             public float? ImagePredictionError { get; internal set; }
+            public float? EstimatedDepth { get; internal set; }
+            public float DepthConfidence { get; internal set; }
         }
 
-        public void Observe(byte[] pixels, int width, int height, int tick)
+        public void Observe(byte[] pixels, int width, int height, int tick, BinocularVision stereo = null)
         {
             if (tick <= _lastTick || pixels == null || width < 4 || height < 4 ||
                 (long)width * height > 4096 || pixels.LongLength != (long)width * height * 4)
                 return;
             _lastTick = tick;
-            var regions = FindRegions(pixels, width, height);
+            var regions = FindRegions(pixels, width, height, stereo != null);
             int existing = _tracks.Count;
             var matched = new bool[existing];
             foreach (var region in regions)
             {
+                if (stereo != null && stereo.TryDepthAt(region.X, region.Y, out float depth, out float confidence))
+                {
+                    region.EstimatedDepth = depth;
+                    region.DepthConfidence = confidence;
+                }
                 int best = -1;
                 float bestCost = .32f;
                 float nextCost = .32f;
@@ -129,7 +136,7 @@ namespace DreamMachine.Vision
         static int ColorDistance(int a, int b) => Math.Abs((a >> 16) - (b >> 16)) +
             Math.Abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.Abs((a & 255) - (b & 255));
 
-        static List<ImageTrack> FindRegions(byte[] pixels, int width, int height)
+        static List<ImageTrack> FindRegions(byte[] pixels, int width, int height, bool respectRetinalMask)
         {
             int area = width * height;
             int[] colors = new int[area];
@@ -141,7 +148,7 @@ namespace DreamMachine.Vision
             var candidates = new List<(int Population, ImageTrack Track)>();
             for (int seed = 0; seed < area; seed++)
             {
-                if (seen[seed]) continue;
+                if (seen[seed] || (respectRetinalMask && pixels[seed * 4 + 3] == 0)) continue;
                 seen[seed] = true;
                 queue[0] = seed;
                 int count = 1, minX = width, maxX = 0, minY = height, maxY = 0;
@@ -169,7 +176,8 @@ namespace DreamMachine.Vision
 
                 void Add(int index)
                 {
-                    if (seen[index] || ColorDistance(colors[seed], colors[index]) > 64) return;
+                    if (seen[index] || (respectRetinalMask && pixels[index * 4 + 3] == 0) ||
+                        ColorDistance(colors[seed], colors[index]) > 64) return;
                     seen[index] = true;
                     queue[count++] = index;
                 }
@@ -197,6 +205,11 @@ namespace DreamMachine.Vision
                 {
                     row["predictionTick"] = track.PredictionSourceTick.Value;
                     row["predictionError"] = track.ImagePredictionError.Value;
+                }
+                if (track.EstimatedDepth.HasValue)
+                {
+                    row["stereoDepth"] = track.EstimatedDepth.Value;
+                    row["stereoConfidence"] = track.DepthConfidence;
                 }
                 rows.Add(row);
             }
@@ -227,6 +240,12 @@ namespace DreamMachine.Vision
                 {
                     track.PredictionSourceTick = MiniJson.AsInt(origin);
                     track.ImagePredictionError = MiniJson.AsFloat(error);
+                }
+                if (row.TryGetValue("stereoDepth", out object depth) &&
+                    row.TryGetValue("stereoConfidence", out object confidence))
+                {
+                    track.EstimatedDepth = MiniJson.AsFloat(depth);
+                    track.DepthConfidence = MiniJson.AsFloat(confidence);
                 }
                 model._tracks.Add(track);
             }

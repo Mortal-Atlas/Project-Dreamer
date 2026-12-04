@@ -1263,6 +1263,165 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void StereoMeasuresDepthAndWithholdsItForOccludedOrMisalignedViews()
+        {
+            var frame = new BinocularVision();
+            var near = StereoTexture(6);
+            frame.Observe(near.Left, near.Right, .06f, 25f, true);
+            int center = BinocularVision.Height / 2 * BinocularVision.Width + BinocularVision.Width / 2;
+            Assert.AreEqual(6f, frame.Disparity[center]);
+            Assert.AreEqual(.25f, frame.Depth[center], 1e-4);
+            Assert.Greater(frame.Confidence[center], 0);
+            var far = StereoTexture(2);
+            frame.Observe(far.Left, far.Right, .06f, 25f, true);
+            Assert.AreEqual(.75f, frame.Depth[center], 1e-4);
+            frame.Observe(near.Left, new byte[near.Right.Length], .06f, 25f, true);
+            Assert.AreEqual(0f, frame.Depth[center]);
+            Assert.AreEqual(near.Left[center * 4], frame.Fused[center * 4]);
+            frame.Observe(near.Left, near.Right, .06f, 25f, false);
+            Assert.AreEqual(0f, frame.FusionConfidence);
+            Assert.IsTrue(frame.HasUnfusedViews);
+        }
+
+        [Test]
+        public void LearnedAccommodationRetainsMoreNearImageContrastThanFixedGaze()
+        {
+            var frame = new BinocularVision();
+            var sample = StereoTexture(6);
+            frame.Observe(sample.Left, sample.Right, .06f, 25f, true);
+            var fixedGaze = new OcularState { Mode = OcularMode.Fixed };
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 5);
+            var adaptive = world.Find("son").State.Ocular = new OcularState();
+            for (int tick = 1; tick <= 40; tick++)
+            {
+                adaptive.Observe(frame, Array.Empty<CameraWorldModel.ImageTrack>());
+                adaptive.Step(tick, 7, false, 0f, 0f, 36f, 4f / 3f, .06f);
+                fixedGaze.Step(tick, 7, false, 0f, 0f, 36f, 4f / 3f, .06f);
+            }
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint()).Find("son").State.Ocular;
+            Assert.AreEqual(adaptive.FocusDiopters, restored.FocusDiopters);
+            Assert.AreEqual(adaptive.LeftYaw, restored.LeftYaw);
+            Assert.Greater(restored.LeftYaw - restored.RightYaw, 3f);
+            var blurred = new byte[frame.Fused.Length];
+            var adapted = new byte[frame.Fused.Length];
+            frame.ApplyOptics(frame.Fused, blurred, fixedGaze, .7265f);
+            frame.ApplyOptics(frame.Fused, adapted, restored, .7265f);
+            int sharpnessFixed = 0, sharpnessAdapted = 0;
+            for (int y = 13; y < 23; y++)
+            for (int x = 18; x < 30; x++)
+            {
+                int i = (y * BinocularVision.Width + x) * 4;
+                sharpnessFixed += Math.Abs(blurred[i] - blurred[i + 4]);
+                sharpnessAdapted += Math.Abs(adapted[i] - adapted[i + 4]);
+            }
+            Assert.Greater(sharpnessAdapted, sharpnessFixed);
+            float priorFocus = restored.FocusDiopters;
+            restored.Step(41, 7, true, 0f, 0f, 36f, 4f / 3f, .06f);
+            Assert.IsFalse(restored.LeftOpen);
+            Assert.IsFalse(restored.RightOpen);
+            Assert.AreEqual(priorFocus, restored.FocusDiopters);
+        }
+
+        static (byte[] Left, byte[] Right) StereoTexture(int disparity)
+        {
+            const int width = BinocularVision.Width, height = BinocularVision.Height;
+            var left = new byte[width * height * 4];
+            var right = new byte[left.Length];
+            var random = new Random(199);
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int i = (y * width + x) * 4;
+                for (int c = 0; c < 3; c++) left[i + c] = (byte)random.Next(256);
+                left[i + 3] = 255;
+                if (x >= disparity) Array.Copy(left, i, right, i - disparity * 4, 4);
+            }
+            return (left, right);
+        }
+
+        [Test]
+        public void LearnerSelectsAMonocularProbeAndComparesObservedDetailAfterReload()
+        {
+            const int width = BinocularVision.Width, height = BinocularVision.Height;
+            byte[] Scene(byte red, byte green)
+            {
+                var pixels = new byte[width * height * 4];
+                for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+                for (int y = 15; y < 21; y++)
+                for (int x = 21; x < 27; x++)
+                {
+                    int i = (y * width + x) * 4;
+                    pixels[i] = red;
+                    pixels[i + 1] = pixels[i + 2] = green;
+                }
+                return pixels;
+            }
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 5);
+            var learner = sim.Find("son").State;
+            learner.CameraModel = new CameraWorldModel();
+            learner.Ocular = new OcularState();
+            var retina = new BinocularVision();
+            var binocular = Scene(180, 0);
+            retina.Observe(binocular, binocular, .06f, 25f, false);
+            int tick = 240;
+            for (; tick <= 440 && learner.Ocular.MonocularProbeEye == 0; tick += 40)
+            {
+                learner.CameraModel.Observe(binocular, width, height, tick, retina);
+                learner.Ocular.Observe(retina, learner.CameraModel.Tracks, binocular, tick, 7);
+            }
+            int eye = learner.Ocular.MonocularProbeEye;
+            Assert.AreNotEqual(0, eye);
+            var restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint()).Find("son").State;
+            Assert.AreEqual(eye, restored.Ocular.MonocularProbeEye);
+            Assert.AreEqual(eye > 0, restored.Ocular.RightOpen);
+            Assert.AreEqual(eye < 0, restored.Ocular.LeftOpen);
+            var monocular = Scene(205, 20);
+            var shut = new byte[monocular.Length];
+            retina.Observe(eye < 0 ? monocular : shut, eye > 0 ? monocular : shut, .06f, 25f, true);
+            restored.CameraModel.Observe(monocular, width, height, tick, retina);
+            restored.Ocular.Observe(retina, restored.CameraModel.Tracks, monocular, tick, 7);
+            Assert.AreEqual(tick, restored.Ocular.LastMonocularComparisonTick);
+            Assert.Greater(restored.Ocular.LastMonocularDetailChange.Value, 0f);
+            Assert.Greater(eye * restored.Ocular.EyePreference, 0f);
+            Assert.AreEqual(0, restored.Ocular.MonocularProbeEye);
+        }
+
+        [Test]
+        public void PursuitRetainsMoreDetailOnAMovingPatternThanFixedGaze()
+        {
+            const int width = BinocularVision.Width, height = BinocularVision.Height;
+            var adaptive = new OcularState();
+            var stationary = new OcularState { Mode = OcularMode.Fixed };
+            var motion = new CameraWorldModel();
+            var retina = new BinocularVision();
+            var pixels = new byte[width * height * 4];
+            var absent = new byte[pixels.Length];
+            int tick = 0;
+            for (int center = 22; center <= 40; center += 3)
+            {
+                Array.Clear(pixels, 0, pixels.Length);
+                for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+                for (int y = 15; y < 21; y++)
+                for (int x = center - 2; x < center + 2; x++)
+                    pixels[(y * width + x) * 4] = 230;
+                tick += 20;
+                retina.Observe(pixels, absent, .06f, 25f, true);
+                motion.Observe(retina.Fused, width, height, tick, retina);
+                adaptive.Observe(retina, motion.Tracks);
+                for (int n = 1; n <= 12; n++)
+                    adaptive.Step(tick + n, 7, false, 0f, 0f, 36f, 4f / 3f, .06f);
+            }
+            Assert.Greater(adaptive.LeftYaw, 22f);
+            var nominal = new byte[pixels.Length];
+            var tracking = new byte[pixels.Length];
+            retina.ApplyOptics(retina.Fused, nominal, stationary, .7265f);
+            retina.ApplyOptics(retina.Fused, tracking, adaptive, .7265f);
+            Assert.IsTrue(BinocularVision.TryMeasureDetail(nominal, 40f / width, .5f, out float fixedDetail));
+            Assert.IsTrue(BinocularVision.TryMeasureDetail(tracking, 40f / width, .5f, out float adaptiveDetail));
+            Assert.Greater(adaptiveDetail, fixedDetail);
+        }
+
+        [Test]
         public void RgbTracksKeepUncertainIdentityAfterBriefOcclusionAndReload()
         {
             const int width = 32, height = 24;

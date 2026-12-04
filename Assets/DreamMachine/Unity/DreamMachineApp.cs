@@ -48,6 +48,9 @@ namespace DreamMachine.UnityBridge
             public float NextEncounter;
             public bool LocalAvatarChecked;
             public HouseholdAvatar LocalAvatar;
+            public OcularState EyeState;
+            public Vector3 EyeHeadAngles;
+            public int EyeTick;
             public readonly List<PoseFrame> Seen = new List<PoseFrame>();
         }
 
@@ -306,6 +309,7 @@ namespace DreamMachine.UnityBridge
             ObserveNativeMotion();
             OrbitCamera();
             BillboardLabels();
+            if (ran > 0 && _sim.Home != null) StepLearnerEyes();
             if (ran > 0 && _sim.Home != null && !_sim.IsNight && _sim.TickCount % 20 == 0)
                 CaptureDreamKeyframe();
             _visionTimer += dt;
@@ -621,49 +625,25 @@ namespace DreamMachine.UnityBridge
 
         void CaptureDreamKeyframe()
         {
-            if (_babies.Count == 0 || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
-                return;
-            if (_eye == null) return;
-            Actor learner = _babies[_dreamCameraSeat++ % _babies.Count];
-            const int width = 32, height = 24;
-            if (_dreamKeyframe == null) _dreamKeyframe = new Texture2D(width, height, TextureFormat.RGBA32, false);
-            var reduced = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
-            var previous = RenderTexture.active;
-            var previousTarget = _eye.targetTexture;
-            try
-            {
-                _eye.targetTexture = reduced;
-                if (!RenderEye(learner, showPreview: false)) return;
-                RenderTexture.active = reduced;
-                _dreamKeyframe.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
-                Vector3 forward = _eye.transform.forward;
-                float? heading = forward.x * forward.x + forward.z * forward.z >= .04f
-                    ? _eye.transform.eulerAngles.y : (float?)null;
-                byte[] rgb = _dreamKeyframe.GetRawTextureData<byte>().ToArray();
-                DreamRecombinator.ObserveCamera(rgb, width, height, _sim.TickCount, _sim.DayIndex, learner.State.Observations, heading);
-                learner.State.CameraModel ??= new CameraWorldModel();
-                learner.State.CameraModel.Observe(rgb, width, height, _sim.TickCount);
-                DreamRecombinator.CompareWakingCameraViews(learner.State.Observations, learner.State.Library, _sim.DayIndex);
-            }
-            finally
-            {
-                _eye.targetTexture = previousTarget;
-                RenderTexture.active = previous;
-                RenderTexture.ReleaseTemporary(reduced);
-            }
+            if (_babies.Count > 0) CaptureBinocular(_babies[_dreamCameraSeat++ % _babies.Count], remember: true);
         }
 
         void CaptureVision()
         {
-            if (_babies.Count > 0) RenderEye(_babies[_focus], showPreview: true);
+            if (_babies.Count == 0) return;
+            Actor learner = _babies[_focus];
+            if (!RenderEye(learner)) return;
+            Texture preview = CaptureBinocular(learner, remember: false) ? OcularPreview(learner) : _eyeRt;
+            _hud.SetPreviews(preview, _segRt, VisionCaption());
         }
 
-        bool RenderEye(Actor baby, bool showPreview)
+        bool RenderEye(Actor baby)
         {
             if (_eye == null || _seg == null) return false;
-            if (!TryGetViewerEyePose(baby, out Vector3 eyePos, out Quaternion eyeRot)) return false;
-            _eye.transform.SetPositionAndRotation(eyePos, eyeRot);
-            _seg.transform.SetPositionAndRotation(eyePos, eyeRot);
+            if (!TryEyeRig(baby, out Transform head, out Transform left, out Transform right)) return false;
+            ApplyEyes(baby.State?.Ocular, left, right);
+            AimEye(_eye, left, head);
+            _seg.transform.SetPositionAndRotation(_eye.transform.position, _eye.transform.rotation);
             // Hide ONLY the viewer's own head/hair meshes AND all debug/UI markers ("Intent", "Element", "Dream")
             // during first-person capture so Squires never perceive debug geometry while keeping world occlusion intact.
             var hidden = HideSelfHeadRenderers(baby);
@@ -671,14 +651,13 @@ namespace DreamMachine.UnityBridge
             try
             {
                 _eye.Render();
-                if (showPreview && _idShader != null) _seg.Render();
+                if (_idShader != null) _seg.Render();
             }
             finally
             {
                 RestoreDebugMarkers(hiddenDebug);
                 RestoreRenderers(hidden, baby);
             }
-            if (showPreview) _hud.SetPreviews(_eyeRt, _segRt);
             return true;
         }
 
@@ -726,31 +705,6 @@ namespace DreamMachine.UnityBridge
             if (_eye == null || _babies.Count == 0) return false;
             CaptureVision();
             return true;
-        }
-
-        static bool TryGetViewerEyePose(Actor actor, out Vector3 position, out Quaternion rotation)
-        {
-            if (actor.LocalAvatar != null && actor.LocalAvatar.IsVisible && actor.LocalAvatar.TryGetEyePose(out position, out rotation))
-                return true;
-            Transform leftEye = actor.Body.RigPivot("leftEye");
-            Transform rightEye = actor.Body.RigPivot("rightEye");
-            Transform head = actor.Body.RigPivot("head");
-            if (leftEye != null && rightEye != null && head != null)
-            {
-                rotation = head.rotation;
-                position = (leftEye.position + rightEye.position) * 0.5f + rotation * Vector3.forward * 0.03f;
-                return true;
-            }
-            Transform gaze = actor.Body.RigPivot("gaze");
-            if (gaze != null)
-            {
-                rotation = gaze.rotation;
-                position = gaze.position + rotation * Vector3.forward * 0.03f;
-                return true;
-            }
-            position = Vector3.zero;
-            rotation = Quaternion.identity;
-            return false;
         }
 
         static List<Renderer> HideSelfHeadRenderers(Actor actor)
@@ -944,6 +898,11 @@ namespace DreamMachine.UnityBridge
             _eye.fieldOfView = 72f;
             _eye.targetTexture = _eyeRt;
             _eye.enabled = false;
+            _rightEye = new GameObject("Baby Right Eye").AddComponent<Camera>();
+            _rightEye.transform.SetParent(transform, false);
+            _rightEye.CopyFrom(_eye);
+            _rightEye.targetTexture = null;
+            _rightEye.enabled = false;
             _seg = new GameObject("Baby Segmentation").AddComponent<Camera>();
             _seg.clearFlags = CameraClearFlags.SolidColor;
             _seg.backgroundColor = Color.black;
@@ -1573,6 +1532,8 @@ namespace DreamMachine.UnityBridge
         void OnDestroy()
         {
             if (_dreamKeyframe != null) Destroy(_dreamKeyframe);
+            if (_ocularPreview != null) Destroy(_ocularPreview);
+            if (_ocularDream != null) Destroy(_ocularDream);
             if (Active == this) Active = null;
             _ready = false;
             HideLifeChoiceOverlay();

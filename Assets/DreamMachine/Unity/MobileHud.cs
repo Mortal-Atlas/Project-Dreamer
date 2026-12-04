@@ -246,10 +246,11 @@ namespace DreamMachine.UnityBridge
             _result.text = text;
         }
 
-        public void SetPreviews(Texture eye, Texture seg)
+        public void SetPreviews(Texture eye, Texture seg, string caption)
         {
             _eye.texture = eye;
             _seg.texture = seg;
+            _eye.transform.Find("EyeLabel").GetComponent<Text>().text = caption;
         }
 
         public void SetEmotions(float curiosity, float frustration, float satisfaction, float fear, float fatigue, float valence, float arousal, float sleep)
