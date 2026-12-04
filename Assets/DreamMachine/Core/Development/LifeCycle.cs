@@ -154,8 +154,9 @@ namespace DreamMachine.Development
                     { "appearance", o.Appearance ?? "" },
                     { "pixelCount", o.PixelCount }
                 });
-                if (!string.IsNullOrEmpty(o.Source))
-                    ((Dictionary<string, object>)observations[observations.Count - 1])["source"] = o.Source;
+                var row = (Dictionary<string, object>)observations[observations.Count - 1];
+                if (!string.IsNullOrEmpty(o.Source)) row["source"] = o.Source;
+                if (o.CameraHeadingDeg.HasValue) row["cameraHeadingDeg"] = o.CameraHeadingDeg.Value;
             }
             return new Dictionary<string, object>
             {
@@ -258,7 +259,9 @@ namespace DreamMachine.Development
                         WorldZ = MiniJson.AsFloat(row["worldZ"]),
                         Appearance = MiniJson.AsString(row["appearance"]),
                         PixelCount = MiniJson.AsInt(row["pixelCount"]),
-                        Source = row.TryGetValue("source", out var source) ? MiniJson.AsString(source) : null
+                        Source = row.TryGetValue("source", out var source) ? MiniJson.AsString(source) : null,
+                        CameraHeadingDeg = row.TryGetValue("cameraHeadingDeg", out var heading)
+                            ? MiniJson.AsFloat(heading) : (float?)null
                     });
                 }
             }

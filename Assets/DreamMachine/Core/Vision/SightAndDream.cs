@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using DreamMachine.Libraries;
@@ -103,6 +104,7 @@ namespace DreamMachine.Vision
         public string Appearance;
         public int PixelCount;
         public string Source;
+        public float? CameraHeadingDeg;
     }
 
     public sealed class DreamProp
@@ -124,7 +126,7 @@ namespace DreamMachine.Vision
         public const string CameraSource = "learner-rgb-keyframe";
 
         public static void ObserveCamera(byte[] rgba, int width, int height, int tick, int day,
-            List<VisualObservation> observations)
+            List<VisualObservation> observations, float? headingDeg = null)
         {
             const int columns = 4, rows = 3;
             if (rgba == null || width < columns || height < rows || (long)width * height * 4 != rgba.LongLength)
@@ -146,7 +148,7 @@ namespace DreamMachine.Vision
                 {
                     ObjectId = $"camera:{x}:{y}", Category = "image patch", Shape = "",
                     Source = CameraSource, Color = $"#{r / count:X2}{g / count:X2}{b / count:X2}",
-                    Trial = tick, Day = day, PixelCount = count,
+                    Trial = tick, Day = day, PixelCount = count, CameraHeadingDeg = headingDeg,
                     BoundX = (float)x / columns, BoundY = (float)y / rows,
                     BoundW = 1f / columns, BoundH = 1f / rows
                 });
@@ -157,12 +159,22 @@ namespace DreamMachine.Vision
         public static void ReconstructAtNight(IList<VisualObservation> memory, LibraryThree library, int day, int tick)
         {
             int newest = -1, previous = -1;
+            float? newestHeading = null, previousHeading = null;
             for (int i = memory.Count - 1; i >= 0; i--)
             {
                 var sample = memory[i];
                 if (sample.Source != CameraSource) continue;
-                if (newest < 0) newest = sample.Trial;
-                else if (sample.Trial != newest) { previous = sample.Trial; break; }
+                if (newest < 0)
+                {
+                    newest = sample.Trial;
+                    newestHeading = sample.CameraHeadingDeg;
+                }
+                else if (sample.Trial != newest)
+                {
+                    previous = sample.Trial;
+                    previousHeading = sample.CameraHeadingDeg;
+                    break;
+                }
             }
             if (newest < 0) return;
             string episode = $"dream:camera:day{day}";
@@ -192,9 +204,74 @@ namespace DreamMachine.Vision
             }
             library.AppendExperience(episode, "Experienced reconstructed imagery",
                 string.Join(";", fragments), 0.35f, tick, "dream-rgb-reconstruction");
-            if (changed > 0)
-                library.NoteIdea($"hyp:{episode}", "The camera appearance may change with the viewpoint.",
+            if (changed > 0 && newestHeading.HasValue && previousHeading.HasValue &&
+                HeadingDifference(newestHeading.Value, previousHeading.Value) >= 12f)
+                library.NoteIdea($"hyp:{episode}", "A change of viewing direction may alter the camera image.",
                     0.2f, tick, "dream-hypothesis-unverified");
+        }
+
+        public static void CompareWakingCameraViews(IList<VisualObservation> memory, LibraryThree library, int day)
+        {
+            string hypothesis = $"hyp:dream:camera:day{day}";
+            string result = $"wake:camera:day{day}";
+            if (library.GetOrNull(hypothesis)?.Source != "dream-hypothesis-unverified" ||
+                library.GetOrNull(result) != null)
+                return;
+
+            int recent = -1, comparison = -1;
+            float recentHeading = 0f, angle = 0f;
+            for (int i = memory.Count - 1; i >= 0; i--)
+            {
+                var patch = memory[i];
+                if (patch.Source != CameraSource || patch.Day != day || !patch.CameraHeadingDeg.HasValue) continue;
+                if (recent < 0)
+                {
+                    recent = patch.Trial;
+                    recentHeading = patch.CameraHeadingDeg.Value;
+                }
+                else if (patch.Trial != recent)
+                {
+                    angle = HeadingDifference(recentHeading, patch.CameraHeadingDeg.Value);
+                    if (angle < 12f) continue;
+                    comparison = patch.Trial;
+                    break;
+                }
+            }
+            if (comparison < 0) return;
+
+            int count = 0, difference = 0;
+            for (int i = 0; i < memory.Count; i++)
+            {
+                var patch = memory[i];
+                if (patch.Source != CameraSource || patch.Trial != recent || patch.Day != day) continue;
+                for (int j = 0; j < i; j++)
+                {
+                    var other = memory[j];
+                    if (other.Source != CameraSource || other.Trial != comparison || other.Day != day ||
+                        other.ObjectId != patch.ObjectId || !TryReadColor(patch.Color, out int p) ||
+                        !TryReadColor(other.Color, out int q)) continue;
+                    for (int channel = 0; channel < 3; channel++)
+                        difference += Math.Abs(((p >> (channel * 8)) & 255) - ((q >> (channel * 8)) & 255));
+                    count++;
+                    break;
+                }
+            }
+            if (count != 12) return;
+            float meanChannelDelta = difference / (3f * count);
+            library.AppendExperience(result,
+                meanChannelDelta >= 12f ? "The waking views differed in color" : "The waking views had similar colors",
+                FormattableString.Invariant($"hypothesis={hypothesis}; ticks={comparison},{recent}; headingDeltaDeg={angle:F1}; meanChannelDelta={meanChannelDelta:F2}"),
+                .35f, recent, "waking-rgb-viewpoint-observation");
+        }
+
+        static float HeadingDifference(float a, float b) =>
+            Math.Abs((a - b + 540f) % 360f - 180f);
+
+        static bool TryReadColor(string hex, out int color)
+        {
+            color = 0;
+            return hex != null && hex.Length == 7 && hex[0] == '#' &&
+                int.TryParse(hex.Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out color);
         }
 
         public const int DreamWidth = 16, DreamHeight = 12;

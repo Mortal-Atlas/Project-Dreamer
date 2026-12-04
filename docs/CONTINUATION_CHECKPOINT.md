@@ -16,6 +16,11 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 - `dotnet run --project dotnet/DreamMachine.Cli -- --render-dream <checkpoint> <learner> <day> <new.ppm>` renders the saved mosaic and returns JSON with the learner identity, input fragments and pixel-derived output patches. A checkpoint fixture exported both source colors, returned all 12 output patches and re-ingested through the local decoder. The render-analysis step changes no learner record. Release .NET passed 250/250 and Unity EditMode passed 251/251 after adding the export path.
 - Object and relation recognition, neural video generation, dream-driven waking experiments, and the wider P2 imagery and job interfaces remain open.
 
+### P2 waking camera evidence
+
+- Physical keyframes now preserve measured horizontal camera heading when available. The dream forms a viewpoint hypothesis only when two retained views differ in heading and appearance. The next day's actual camera samples can produce a separate waking observation, including the two source ticks, heading difference and RGB difference. Similar colors are retained as a possible counterexample. The comparison is observational and gives no physical skill credit.
+- The checkpoint test verified this path through reload and an example with a 21? heading difference but identical colors. Release .NET passed 250/250 and Unity EditMode passed 251/251. The native RGB capture case passed in the combined run that also exposed a separate bedtime-navigation failure.
+
 ### Native clock backpressure
 
 - The living Unity household publishes at most one world tick after fresh native fixed-step progress, spending 0.05 seconds of accumulated physics time per tick. Unserved clock demand and unused physics credit each have a two-tick cap. Catch-up uses the same gate. The speed display shows requested and smoothed achieved rates.

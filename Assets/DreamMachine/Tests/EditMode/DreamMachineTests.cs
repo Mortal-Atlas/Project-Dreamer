@@ -1256,8 +1256,8 @@ namespace DreamMachine.Tests
                 first[i] = 160;
                 second[i + 2] = 200;
             }
-            DreamRecombinator.ObserveCamera(first, 16, 12, 20, 0, son.State.Observations);
-            DreamRecombinator.ObserveCamera(second, 16, 12, 40, 0, son.State.Observations);
+            DreamRecombinator.ObserveCamera(first, 16, 12, 20, 0, son.State.Observations, 12f);
+            DreamRecombinator.ObserveCamera(second, 16, 12, 40, 0, son.State.Observations, 42f);
             Assert.AreEqual(24, son.State.Observations.Count);
             var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
             var learner = restored.Find("son");
@@ -1277,6 +1277,15 @@ namespace DreamMachine.Tests
             Assert.IsFalse(restored.GetInfantState("son").Milestones.Walking);
             restored.ConsolidateNightLearning();
             Assert.AreEqual(1, dream.Appendices.Count);
+            DreamRecombinator.ObserveCamera(first, 16, 12, 1060, 1, learner.State.Observations, 15f);
+            DreamRecombinator.ObserveCamera(first, 16, 12, 1080, 1, learner.State.Observations, 36f);
+            DreamRecombinator.CompareWakingCameraViews(learner.State.Observations, learner.State.Library, 1);
+            var evidence = learner.State.Library.GetOrNull("wake:camera:day1");
+            Assert.AreEqual("The waking views had similar colors", evidence.Statement);
+            Assert.AreEqual("waking-rgb-viewpoint-observation", evidence.Source);
+            StringAssert.Contains("headingDeltaDeg=21.0", evidence.Appendices[0].Evidence);
+            Assert.AreEqual("dream-hypothesis-unverified", learner.State.Library.GetOrNull("hyp:dream:camera:day1").Source);
+            Assert.IsFalse(restored.GetInfantState("son").Milestones.Walking);
         }
 
         [Test]

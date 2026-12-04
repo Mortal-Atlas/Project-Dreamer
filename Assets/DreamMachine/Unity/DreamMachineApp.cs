@@ -635,8 +635,12 @@ namespace DreamMachine.UnityBridge
                 if (!RenderEye(learner, showPreview: false)) return;
                 RenderTexture.active = reduced;
                 _dreamKeyframe.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                Vector3 forward = _eye.transform.forward;
+                float? heading = forward.x * forward.x + forward.z * forward.z >= .04f
+                    ? _eye.transform.eulerAngles.y : (float?)null;
                 DreamRecombinator.ObserveCamera(_dreamKeyframe.GetRawTextureData<byte>().ToArray(),
-                    width, height, _sim.TickCount, _sim.DayIndex, learner.State.Observations);
+                    width, height, _sim.TickCount, _sim.DayIndex, learner.State.Observations, heading);
+                DreamRecombinator.CompareWakingCameraViews(learner.State.Observations, learner.State.Library, _sim.DayIndex);
             }
             finally
             {
