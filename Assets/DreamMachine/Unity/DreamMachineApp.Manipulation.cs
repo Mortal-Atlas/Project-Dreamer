@@ -132,11 +132,13 @@ namespace DreamMachine.UnityBridge
             }
             if (prop == null) return false;
             var marker = prop.GetComponent<HouseholdPropContact>();
-            float learned = _sim.ReadGripAdaptation(_sim.Home.PersonId(seat), marker.Id);
+            string learnerId = _sim.Home.PersonId(seat);
+            float learned = _sim.ReadGripAdaptation(learnerId, marker.Id);
+            float policyOffset = _sim.Find(learnerId)?.State.Competence.GripPressureOffset ?? 0f;
             float pressure = pressureOverride.HasValue
                 ? Mathf.Clamp(pressureOverride.Value, .05f, .95f)
-                : Mathf.Clamp(.38f + infant.MotorCommand.HandGrasp * .22f + (infant.Milestones.Crawling ? .16f : 0f) + learned,
-                    .18f, .95f);
+                : Mathf.Clamp(.38f + infant.MotorCommand.HandGrasp * .22f + (infant.Milestones.Crawling ? .16f : 0f) + learned + policyOffset,
+                    .12f, .95f);
             Vector3 direction = Vector3.ProjectOnPlane(prop.position - driver.WorldPosition, Vector3.up).normalized;
             if (direction.sqrMagnitude < .01f) direction = driver.GetSpineForwardHorizontal();
             Vector3 surface = ClosestSurface(prop, palm.PalmCentre);

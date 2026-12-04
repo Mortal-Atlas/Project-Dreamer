@@ -1784,6 +1784,203 @@ namespace DreamMachine.PlayModeTests
             yield return RunStackTrial("stack_left_rotated", rightArm: false, yawOverride: arthurYaw + 30f, blockYawDeg: 20f);
         }
 
+        [UnityTest]
+        public IEnumerator ActiveTeachingGroundedLanguageAndIndependentExplorationPlayMode()
+        {
+            string checkpointPath = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(checkpointPath, checkpointPath + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+
+            _appGo = new GameObject("DreamMachineP1AActiveTeachingTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+            for (int n = 0; n < 12; n++) yield return new WaitForFixedUpdate();
+
+            WorldSimulation sim = app.Simulation;
+            SimChild son = sim.Find("son");
+            InfantState infant = sim.GetInfantState("son");
+            EmbodimentDriver arthur = null;
+            MentorEmbodiment marie = null;
+            foreach (var d in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+                if (d.GetComponent<SegmentedBody>().PersonId == "son") arthur = d;
+            foreach (var m in Object.FindObjectsByType<MentorEmbodiment>(FindObjectsSortMode.None))
+                if (m.name == "Marie") marie = m;
+            Assert.IsNotNull(arthur);
+            Assert.IsNotNull(marie);
+            marie.ResetSafetyMetrics();
+
+            var rig = arthur.GetComponent<SegmentedBody>();
+            var blockA = GameObject.Find("Block A").GetComponent<Rigidbody>();
+            var blockB = GameObject.Find("Block B").GetComponent<Rigidbody>();
+            var roundPiece = GameObject.Find("Round piece").GetComponent<Rigidbody>();
+            var ball = GameObject.Find("Ball").GetComponent<Rigidbody>();
+
+            void PlaceProp(Rigidbody rb, Vector3 pos, Quaternion rot)
+            {
+                rb.transform.SetPositionAndRotation(pos, rot);
+                rb.position = pos;
+                rb.rotation = rot;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+
+            void KeepCalmAndPlaying()
+            {
+                son.Body.Hunger = 0f;
+                infant.Loneliness = 0f;
+                infant.TimeSinceCareSeconds = 0f;
+                infant.Discomfort = 0f;
+                infant.CryIntensity = 0f;
+                infant.PrimaryNeed = InfantNeedKind.None;
+                infant.PostureMode = InfantPostureMode.Supine;
+            }
+
+            string footageDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "footage"));
+            Directory.CreateDirectory(footageDir);
+            bool render = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+            void CaptureShot(string fileName)
+            {
+                if (render && Camera.main != null)
+                    CaptureCameraPng(Camera.main, Path.Combine(footageDir, fileName), 640, 360);
+            }
+
+            // Grow Arthur into toddler floor exploration scale on his mat home.
+            Vector3 arthurHome = arthur.WorldPosition;
+            Vector3 initSpine = Vector3.ProjectOnPlane(rig.RigPivot("head").position - rig.RigPivot("pelvis").position, Vector3.up);
+            float arthurYaw = initSpine.sqrMagnitude > .01f ? Mathf.Atan2(initSpine.x, initSpine.z) * Mathf.Rad2Deg : 0f;
+            son.Body.AgeDays = 600f;
+            infant.Milestones.Crawling = true;
+            yield return null;
+            arthur.PreservePhysicalPlacement(arthurHome, arthurYaw, BodyGrowth.HeightFraction(600f), lying: true, InfantPostureMode.Supine);
+            PlaceProp(ball, arthurHome + new Vector3(-1.3f, .125f, -.9f), Quaternion.identity);
+            Physics.SyncTransforms();
+
+            // Place Block A in Arthur's reachable ipsilateral right workspace and Round piece as nearby distractor.
+            Vector3 spine = Vector3.ProjectOnPlane(rig.RigPivot("head").position - rig.RigPivot("pelvis").position, Vector3.up).normalized;
+            if (spine.sqrMagnitude < .1f) spine = Vector3.forward;
+            Vector3 chestFlat = rig.RigPivot("chest").position; chestFlat.y = 0f;
+            Vector3 rightFlat = rig.RigPivot("rightShoulder").position; rightFlat.y = 0f;
+            Vector3 lat = (rightFlat - chestFlat).sqrMagnitude > .001f
+                ? (rightFlat - chestFlat).normalized
+                : Vector3.Cross(Vector3.up, spine).normalized;
+            Vector3 blockSpot = rightFlat + lat * .20f - spine * .31f + Vector3.up * .073f;
+            PlaceProp(blockA, blockSpot, Quaternion.identity);
+            PlaceProp(roundPiece, blockSpot + lat * .22f + Vector3.up * .02f, Quaternion.identity);
+            PlaceProp(blockB, arthurHome + new Vector3(.95f, .07f, 1.15f), Quaternion.identity);
+            Physics.SyncTransforms();
+
+            app.SetDemoCamera(arthurHome + Vector3.up * .25f, 165f, 38f, 2.35f);
+
+            // Phase 1: Audible Merlin <-> Marie conversation without leaking vocabulary to Arthur.
+            bool shotConvo = false;
+            for (int n = 0; n < 120 && sim.Conversation.MentorToMentorCount < 2; n++)
+            {
+                KeepCalmAndPlaying();
+                sim.RunTicks(3);
+                yield return new WaitForFixedUpdate();
+                if (!shotConvo && sim.Conversation.MentorToMentorCount >= 1)
+                {
+                    CaptureShot("p1a_01_mentor_convo.png");
+                    shotConvo = true;
+                }
+            }
+            if (!shotConvo) CaptureShot("p1a_01_mentor_convo.png");
+            Assert.GreaterOrEqual(sim.Conversation.MentorToMentorCount, 2, "Expected audible mentor-to-mentor turn-taking.");
+            Assert.Greater(sim.Skeleton.Ears[FamilySeats.Son].Count, 0, "Arthur should receive phoneme stream events.");
+            Assert.AreEqual(0, son.State.Lexicon.VocabularyCount, "Mentor conversation alone must never grant vocabulary.");
+
+            // Phase 2: Marie leads active lesson on Block A -> demo -> processing -> Arthur independent attempt -> feedback.
+            Assert.IsTrue(app.TryStartActiveLesson(FamilySeats.Mother, "son", HouseholdBody.BlockA, TeachingStrategy.VisualDemo));
+            var session = sim.ActiveLessons[0];
+            bool checkedSingleExposure = false;
+            bool shotDemo = false;
+            bool shotAttempt = false;
+            int vocabAfterOneUtterance = -1;
+            for (int n = 0; n < 480; n++)
+            {
+                KeepCalmAndPlaying();
+                yield return new WaitForFixedUpdate();
+                if (!checkedSingleExposure && session.DemoSpoken)
+                {
+                    vocabAfterOneUtterance = son.State.Lexicon.VocabularyCount;
+                    checkedSingleExposure = true;
+                }
+                if (!shotDemo && session.Phase == LessonPhase.Demonstrate && n % 12 == 0)
+                {
+                    CaptureShot("p1a_02_physical_demo.png");
+                    shotDemo = true;
+                }
+                if (!shotAttempt && session.Phase == LessonPhase.LearnerAttempt && session.AttemptStarted)
+                {
+                    CaptureShot("p1a_03_independent_attempt.png");
+                    shotAttempt = true;
+                }
+                if (!session.IsActive && session.CompletedLessons >= 1) break;
+            }
+            if (!shotDemo) CaptureShot("p1a_02_physical_demo.png");
+            if (!shotAttempt) CaptureShot("p1a_03_independent_attempt.png");
+
+            Assert.IsTrue(checkedSingleExposure, "Expected mentor invite utterance during lesson.");
+            Assert.AreEqual(0, vocabAfterOneUtterance, "Single spoken exposure must not grant word acquisition.");
+            Assert.GreaterOrEqual(session.CompletedLessons, 1, "Active lesson session should complete cleanly.");
+            Assert.GreaterOrEqual(son.State.Competence.IndependentAttempts, 1, "Arthur should make an independent attempt.");
+            Assert.GreaterOrEqual(sim.TeachingMemory[FamilySeats.Mother * 2 + 0].AttemptsFor(TeachingStrategy.VisualDemo), 1);
+            Assert.IsNotNull(son.State.Library.GetOrNull("learn:attempt:BlockA"));
+            Assert.Greater(marie.MinInfantFootClearanceM, 0.08f, "Marie must respect infant safety zone during demo.");
+
+            // Phase 3: Repeated co-occurrence -> overnight sleep + checkpoint restore -> novel Block B generalization.
+            var blockCue = app.BuildSensoryCueForProp(HouseholdBody.BlockA);
+            var distractor = new[] { app.BuildSensoryCueForProp(HouseholdBody.RoundPiece) };
+            for (int k = 0; k < 2 && son.State.Lexicon.VocabularyCount == 0; k++)
+            {
+                sim.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son, UtteranceKind.MentorToLearner,
+                    SpeechProsody.Descriptive, "block", blockCue, distractor, 0f, 1.8f, arthurHome.x, arthurHome.z, true);
+            }
+            Assert.GreaterOrEqual(son.State.Lexicon.VocabularyCount, 1, "Repeated grounded co-occurrence should acquire 'block'.");
+
+            sim.ConsolidateNightLearning();
+            WorldSimulation restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
+            SimChild restoredSon = restored.Find("son");
+            uint blockSig = PhonemeWordCodec.ComputeWordSignature("block");
+            var novelCandidates = new[]
+            {
+                app.BuildSensoryCueForProp(HouseholdBody.BlockB),
+                app.BuildSensoryCueForProp(HouseholdBody.RoundPiece)
+            };
+            Assert.IsTrue(restoredSon.State.Lexicon.VerifyPostSleepComprehension(blockSig, novelCandidates, expectedIndex: 0),
+                "Restored learner should generalize 'block' after sleep to novel Block B vs Round piece.");
+            Assert.GreaterOrEqual(restoredSon.State.Lexicon.RetainedVocabularyCount, 1);
+
+            // Phase 4: Respect autonomy cooldown window during independent exploration.
+            Assert.Greater(session.AutonomyCooldownSec, 4.0f);
+            Assert.IsFalse(app.TryStartActiveLesson(FamilySeats.Mother, "son", HouseholdBody.BlockB),
+                "Autonomy cooldown must block immediate back-to-back lessons.");
+            for (int n = 0; n < 30; n++)
+            {
+                KeepCalmAndPlaying();
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.IsFalse(session.IsActive);
+            CaptureShot("p1a_04_solo_exploration.png");
+
+            var p1aCsv = new StringBuilder();
+            p1aCsv.AppendLine("metric,value");
+            p1aCsv.AppendLine($"mentor_to_mentor_utterances,{sim.Conversation.MentorToMentorCount}");
+            p1aCsv.AppendLine($"mentor_to_learner_utterances,{sim.Conversation.MentorToLearnerCount}");
+            p1aCsv.AppendLine($"ear_phoneme_events,{sim.Skeleton.Ears[FamilySeats.Son].Count}");
+            p1aCsv.AppendLine($"vocab_after_1_exposure,{vocabAfterOneUtterance}");
+            p1aCsv.AppendLine($"vocab_after_lesson,{son.State.Lexicon.VocabularyCount}");
+            p1aCsv.AppendLine($"retained_post_sleep_novel,{restoredSon.State.Lexicon.RetainedVocabularyCount}");
+            p1aCsv.AppendLine($"independent_attempts,{son.State.Competence.IndependentAttempts}");
+            p1aCsv.AppendLine(System.FormattableString.Invariant($"rolling_competence,{son.State.Competence.RollingCompetence:F4}"));
+            p1aCsv.AppendLine(System.FormattableString.Invariant($"marie_min_clearance_m,{marie.MinInfantFootClearanceM:F4}"));
+            p1aCsv.AppendLine(System.FormattableString.Invariant($"autonomy_cooldown_s,{session.AutonomyCooldownSec:F2}"));
+            File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p1a-teaching-language-metrics.csv")), p1aCsv.ToString());
+        }
+
         static void ClickRuntimeButton(string name)
         {
             foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))

@@ -76,6 +76,8 @@ namespace DreamMachine.Development
         public EmotionState Emotions = new EmotionState();
         public PhysiologyState Physiology = new PhysiologyState(1);
         public InfantState Infant = new InfantState();
+        public GroundedLexicon Lexicon = new GroundedLexicon();
+        public LearnerCompetenceTracker Competence = new LearnerCompetenceTracker();
         public WalkLearner Walker;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
@@ -101,6 +103,8 @@ namespace DreamMachine.Development
                 Walker = new WalkLearner(person.BirthSeed)
             };
             state.Infant.Reset();
+            state.Lexicon = new GroundedLexicon();
+            state.Competence = new LearnerCompetenceTracker();
             state.Walker.Memory = state.Muscles;
             state.Walker.Babble(new SeededRandom(person.BirthSeed ^ 0xBABB), 6);
             return state;
@@ -162,7 +166,9 @@ namespace DreamMachine.Development
                 { "library", Library.ToData() },
                 { "muscles", Muscles.ToData() },
                 { "observations", observations },
-                { "infant", Infant != null ? Infant.ToData() : null }
+                { "infant", Infant != null ? Infant.ToData() : null },
+                { "lexicon", Lexicon != null ? Lexicon.ToData() : null },
+                { "competence", Competence != null ? Competence.ToData() : null }
             };
         }
 
@@ -200,6 +206,8 @@ namespace DreamMachine.Development
             if (data.ContainsKey("muscles")) state.Muscles = MuscleMemoryLibrary.FromData(MiniJson.AsArray(data["muscles"]));
             if (data.ContainsKey("infant") && data["infant"] != null) state.Infant.LoadData(MiniJson.AsObject(data["infant"]));
             else state.Infant.Reset();
+            if (data.ContainsKey("lexicon") && data["lexicon"] != null) state.Lexicon.LoadData(MiniJson.AsArray(data["lexicon"]));
+            if (data.ContainsKey("competence") && data["competence"] != null) state.Competence.LoadData(MiniJson.AsObject(data["competence"]));
             state.Walker = new WalkLearner(state.BirthSeed);
             state.Walker.Memory = state.Muscles;
             if (data.ContainsKey("genome"))

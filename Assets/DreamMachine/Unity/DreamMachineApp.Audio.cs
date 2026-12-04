@@ -49,11 +49,17 @@ namespace DreamMachine.UnityBridge
                 return;
             }
 
-            // Trigger brief, natural turn-taking vocalizations tied to actual teaching, dialogue, or baby babble.
-            UpdateVocalTurnTaking(now, home);
+            // Trigger brief, natural turn-taking vocalizations tied to active dialogue, teaching, or baby babble.
+            SpeechUtterance activeUtterance = default;
+            bool hasUtterance = _sim.Conversation != null &&
+                _sim.Conversation.TryGetActive(_sim.SimSeconds, out activeUtterance);
+            if (!hasUtterance)
+                UpdateVocalTurnTaking(now, home);
 
             int vocalizingSeat = -1;
             string vocalKind = "vocalizing";
+            string spokenCaption = null;
+            int listenerSeat = -1;
             for (int i = 0; i < seats; i++)
             {
                 Vector3 point = VoicePoint(i);
@@ -61,7 +67,20 @@ namespace DreamMachine.UnityBridge
                 InfantState infant = i >= FamilySeats.Son ? _sim.GetInfantStateBySeat(i) : null;
                 bool crying = infant != null && infant.MotorCommand.IsCrying && infant.CryIntensity > 0.18f;
                 float loud = 0f;
-                if (now >= _utteranceStart[i] && now < _utteranceEnd[i])
+                bool activeSpeaker = hasUtterance && activeUtterance.SpeakerSeat == i && !crying;
+                if (activeSpeaker)
+                {
+                    float dur = Mathf.Max(0.25f, activeUtterance.DurationSec);
+                    float u = Mathf.Clamp01((_sim.SimSeconds - activeUtterance.StartSimSeconds) / dur);
+                    float env = Mathf.Sin(u * Mathf.PI);
+                    loud = Mathf.Clamp01(activeUtterance.Loudness * 0.72f) * env;
+                    vocalizingSeat = i;
+                    listenerSeat = activeUtterance.ListenerSeat;
+                    vocalKind = activeUtterance.Kind == UtteranceKind.MentorToMentor ? "conversing" :
+                        activeUtterance.Kind == UtteranceKind.MentorToLearner ? "teaching aloud" : "vocalizing";
+                    spokenCaption = activeUtterance.Text;
+                }
+                else if (now >= _utteranceStart[i] && now < _utteranceEnd[i])
                 {
                     float dur = Mathf.Max(0.05f, _utteranceEnd[i] - _utteranceStart[i]);
                     float u = Mathf.Clamp01((now - _utteranceStart[i]) / dur);
@@ -73,7 +92,12 @@ namespace DreamMachine.UnityBridge
                 }
 
                 VoiceParams frame = VoiceParams.From(home.Mouths[i], home.Voices[i].Shape, size, loud);
-                if (crying && loud > 0.02f)
+                if (activeSpeaker && loud > 0.01f)
+                {
+                    float u = Mathf.Clamp01((_sim.SimSeconds - activeUtterance.StartSimSeconds) / Mathf.Max(0.25f, activeUtterance.DurationSec));
+                    ApplyPhonemeArticulation(ref frame, activeUtterance, u, size);
+                }
+                else if (crying && loud > 0.02f)
                 {
                     // Articulatory infant cry contour through the Pink Trombone tract (softly limited, never harsh).
                     float wail = Mathf.Sin(_sim.SimSeconds * 4.5f + i);
@@ -97,7 +121,10 @@ namespace DreamMachine.UnityBridge
             rig.PlayNearest(seats, ear);
 
             _audioStatusText = rig.Muted ? "Muted" :
-                vocalizingSeat >= 0 ? $"{SeatDisplayName(vocalizingSeat)} {vocalKind}" : "Silent (ambient only)";
+                vocalizingSeat < 0 ? "Silent (ambient only)" :
+                !string.IsNullOrEmpty(spokenCaption) && listenerSeat >= 0
+                    ? $"{SeatDisplayName(vocalizingSeat)} -> {SeatDisplayName(listenerSeat)}: \"{spokenCaption}\""
+                    : $"{SeatDisplayName(vocalizingSeat)} {vocalKind}";
 
             string place = PlaceId(home.Place);
             if (place != _audioPlace)
@@ -180,6 +207,73 @@ namespace DreamMachine.UnityBridge
 
         static string SeatDisplayName(int seat) =>
             seat == 0 ? "Merlin" : seat == 1 ? "Marie" : seat == 2 ? "Arthur" : "Alice";
+
+        static void ApplyPhonemeArticulation(ref VoiceParams frame, in SpeechUtterance utt, float u, in TractScale size)
+        {
+            byte[] phonemes = utt.Phonemes;
+            byte tok = phonemes != null && phonemes.Length > 0
+                ? phonemes[Mathf.Clamp((int)(u * phonemes.Length), 0, phonemes.Length - 1)]
+                : (byte)1;
+
+            float baseHz = utt.SpeakerSeat == FamilySeats.Father ? 132f :
+                utt.SpeakerSeat == FamilySeats.Mother ? 224f : size.RestPitchHz;
+            float inflection = utt.Prosody switch
+            {
+                SpeechProsody.Encouraging => Mathf.Sin(u * Mathf.PI) * 24f + u * 16f,
+                SpeechProsody.Warm => Mathf.Sin(u * Mathf.PI) * 14f,
+                SpeechProsody.Descriptive => Mathf.Cos(u * Mathf.PI * 1.5f) * 10f,
+                SpeechProsody.Calm => -8f * u,
+                _ => Mathf.Sin(u * Mathf.PI * 2f) * 12f
+            };
+            frame.PitchHz = Mathf.Clamp(baseHz + inflection, 75f, 520f);
+            frame.Tenseness = 0.64f;
+
+            if (tok == 0)
+            {
+                frame.Loudness *= 0.12f;
+                frame.LipOpening = 0.15f;
+                frame.Jaw = 0.25f;
+                return;
+            }
+            if (tok <= 5) // Vowels: a, e, i, o, u
+            {
+                frame.TonguePosition = tok == 2 || tok == 3 ? 0.85f : tok == 1 ? 0.42f : 0.18f;
+                frame.TongueDiameter = tok == 1 ? 0.84f : tok == 4 || tok == 5 ? 0.36f : 0.24f;
+                frame.LipOpening = tok == 5 || tok == 4 ? 0.18f : 0.72f;
+                frame.Jaw = tok == 1 ? 0.86f : 0.46f;
+                frame.Velum = 0.02f;
+                frame.Noise = 0.03f;
+            }
+            else if (tok <= 7) // Nasals: m, n
+            {
+                frame.TonguePosition = tok == 6 ? 0.35f : 0.82f;
+                frame.TongueDiameter = 0.15f;
+                frame.LipOpening = tok == 6 ? 0.04f : 0.38f;
+                frame.LipPressure = tok == 6 ? 0.7f : 0.1f;
+                frame.Velum = 0.82f;
+                frame.Noise = 0.02f;
+            }
+            else if (tok <= 10) // Stops: p/b, t/d, k/g
+            {
+                frame.TonguePosition = tok == 8 ? 0.4f : tok == 9 ? 0.86f : 0.22f;
+                frame.TongueDiameter = 0.10f;
+                frame.LipOpening = tok == 8 ? 0.05f : 0.45f;
+                frame.LipPressure = tok == 8 ? 0.85f : 0f;
+                frame.TongueTipPressure = tok == 9 ? 0.85f : 0f;
+                frame.TongueBodyPressure = tok == 10 ? 0.85f : 0f;
+                frame.Velum = 0f;
+                frame.Noise = 0.14f;
+            }
+            else // Fricatives & liquids
+            {
+                frame.TonguePosition = tok == 12 ? 0.78f : 0.56f;
+                frame.TongueDiameter = 0.28f;
+                frame.LipOpening = 0.42f;
+                frame.Jaw = 0.38f;
+                frame.Velum = 0.02f;
+                frame.Noise = tok == 12 ? 0.32f : 0.16f;
+            }
+        }
 
         void RegisterAudioTray()
         {

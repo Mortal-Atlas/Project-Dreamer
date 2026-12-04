@@ -349,7 +349,7 @@ namespace DreamMachine.UnityBridge
             for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
             {
                 int slot = seat - FamilySeats.Son;
-                if (_infantDemoPlayCooldown[slot] > 0f || _squireAttempts[slot] != null) continue;
+                if (_infantDemoPlayCooldown[slot] > 0f || _squireAttempts[slot] != null || _sim.ActiveLessons[slot].IsActive) continue;
                 InfantState infant = _sim.GetInfantStateBySeat(seat);
                 if (infant == null || infant.BeingHeld || infant.NeedsCaregiverAttention) continue;
                 if (IsInfantAssignedToAnyParent(seat)) continue;

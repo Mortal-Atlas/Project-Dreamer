@@ -75,8 +75,19 @@ namespace DreamMachine.Sim
         public readonly List<PhysiologySample> PhysiologyLog = new List<PhysiologySample>();
         public HouseholdLife Home { get; private set; }
         public HouseholdSkeleton Skeleton { get; private set; }
+        public readonly HouseholdConversation Conversation = new HouseholdConversation();
         public readonly CaregiverNeeds Care = new CaregiverNeeds();
         public readonly InfantState[] Infants = { new InfantState(), new InfantState() };
+        public readonly LearningProfile[] LearnerProfiles = new LearningProfile[2];
+        public readonly MentorTeachingMemory[] TeachingMemory =
+        {
+            new MentorTeachingMemory(), new MentorTeachingMemory(),
+            new MentorTeachingMemory(), new MentorTeachingMemory()
+        };
+        public readonly ActiveLessonSession[] ActiveLessons =
+        {
+            new ActiveLessonSession(), new ActiveLessonSession()
+        };
         public readonly MentorPhysicalSnapshot[] MentorSnapshots = new MentorPhysicalSnapshot[2];
         readonly float[] _parentA = new float[10];
         readonly float[] _parentB = new float[10];
@@ -156,7 +167,11 @@ namespace DreamMachine.Sim
                 world.Children.Add(child);
             }
             for (int i = 0; i < world.Infants.Length; i++)
+            {
                 world.Infants[i] = i < world.Children.Count ? world.Children[i].State.Infant : new InfantState();
+                int seed = i < world.Children.Count ? world.Children[i].Spec.BirthSeed : (101 + i);
+                world.LearnerProfiles[i] = LearningProfile.FromBirthSeed(seed);
+            }
             world.Skeleton = HouseholdSkeleton.For(world);
             return world;
         }
@@ -369,6 +384,75 @@ namespace DreamMachine.Sim
         public float ReadGripAdaptation(string learnerId, HouseholdBody objectId) =>
             Find(learnerId)?.State.Library.GetOrNull($"grip-pressure:{objectId}")?.Confidence ?? 0f;
 
+        /// <summary>
+        /// Emits a spoken utterance, routes acoustic phonemes through <see cref="GridOcclusion"/> to listeners,
+        /// and updates grounded lexicon associations strictly from perceptual feature cues under joint attention.
+        /// </summary>
+        public SpeechUtterance SpeakHouseholdUtterance(int speakerSeat, int listenerSeat, UtteranceKind kind,
+            SpeechProsody prosody, string text, SensoryFeatureCue? attendedCue = null,
+            SensoryFeatureCue[] distractors = null, float speakerX = 0f, float speakerZ = 0f,
+            float listenerX = 0f, float listenerZ = 0f, bool hasJointAttention = true, float loudness = 0.62f)
+        {
+            SpeechUtterance utt = Conversation.Emit(TickCount, SimSeconds, speakerSeat, listenerSeat, kind, prosody, text, loudness);
+            if (Skeleton != null) Skeleton.LastLine = utt.Text;
+
+            int firstLearner = listenerSeat >= FamilySeats.Son ? listenerSeat : FamilySeats.Son;
+            int lastLearner = listenerSeat >= FamilySeats.Son ? listenerSeat : FamilySeats.Daughter;
+            for (int seat = firstLearner; seat <= lastLearner; seat++)
+            {
+                if (seat < FamilySeats.Son || seat >= FamilySeats.Count) continue;
+                float lx = listenerSeat == seat ? listenerX : (seat == FamilySeats.Son ? -0.44f : 0.44f);
+                float lz = listenerSeat == seat ? listenerZ : 1.42f;
+                float heardLevel = Skeleton != null
+                    ? Conversation.DeliverToLearnerEars(utt, Skeleton.Ears[seat], Skeleton.Occlusion, speakerX, speakerZ, lx, lz)
+                    : utt.Loudness;
+
+                if (attendedCue.HasValue && hasJointAttention && seat == listenerSeat)
+                {
+                    int childIdx = seat - FamilySeats.Son;
+                    SimChild child = (uint)childIdx < (uint)Children.Count ? Children[childIdx] : Find(seat == FamilySeats.Son ? "son" : "daughter");
+                    if (child != null)
+                    {
+                        uint[] wordSigs = PhonemeWordCodec.SegmentAcousticWords(utt.Phonemes);
+                        var cue = attendedCue.Value;
+                        for (int w = 0; w < wordSigs.Length; w++)
+                        {
+                            child.State.Lexicon.ObserveGroundedUtterance(TickCount, wordSigs[w], heardLevel,
+                                cue, true, distractors, utt.Text);
+                        }
+                    }
+                }
+            }
+            return utt;
+        }
+
+        /// <summary>
+        /// Evaluates an autonomous learner attempt from sensory-grounded progress and stability cost,
+        /// adapting the learner's own bounded motor strategy without external milestone grants.
+        /// </summary>
+        public float RecordAutonomousLearnerOutcome(string learnerId, HouseholdBody objectId,
+            ManipulationOutcome outcome, float perceivedProgress, float stabilityCost, float effortCost,
+            bool isNovelObject)
+        {
+            SimChild child = Find(learnerId);
+            if (child == null) return 0f;
+            bool slipped = outcome == ManipulationOutcome.Slipped;
+            bool succeeded = outcome is ManipulationOutcome.Lifted or ManipulationOutcome.Carried or
+                ManipulationOutcome.Dropped or ManipulationOutcome.Thrown or
+                ManipulationOutcome.Stacked or ManipulationOutcome.Opened;
+            float score = child.State.Competence.EvaluateAndAdapt(TickCount, isNovelObject,
+                perceivedProgress, stabilityCost, effortCost, slipped, succeeded,
+                out _, out float predErr);
+            child.State.Library.AppendExperience($"learn:attempt:{objectId}",
+                $"Independent attempt on {objectId}: {outcome} (score={score:0.00})",
+                FormattableString.Invariant($"tick={TickCount}, novel={isNovelObject}, prog={perceivedProgress:0.00}, stab={stabilityCost:0.00}, err={predErr:0.00}"),
+                score, TickCount, "autonomous-self-evaluation");
+            child.State.Library.NoteIdea($"learn:strategy:{objectId}",
+                FormattableString.Invariant($"Policy offset grip={child.State.Competence.GripPressureOffset:+0.00;-0.00;0.00}, speed={child.State.Competence.ApproachSpeedScale:0.00}"),
+                child.State.Competence.RollingCompetence, TickCount, "library-II-policy-adaptation");
+            return score;
+        }
+
         public void RecordHouseholdManipulation(string learnerId, HouseholdBody objectId,
             HouseholdManipulation result, int contacts)
         {
@@ -521,6 +605,20 @@ namespace DreamMachine.Sim
                         $"day={DayIndex + 1}, episodes={infant.CareEpisodesReceived}, trustM={infant.CaregiverTrust[0]:0.00}, trustMa={infant.CaregiverTrust[1]:0.00}",
                         Math.Min(1f, 0.35f + bestTrust * 0.65f), TickCount, "overnight-consolidation");
                 }
+
+                // Consolidate acquired grounded words into Library II / III without granting unverified post-sleep retention.
+                var words = child.State.Lexicon.ConsolidateOvernight(TickCount);
+                for (int w = 0; w < words.Count; w++)
+                {
+                    var word = words[w];
+                    child.State.Library.NoteIdea($"hyp:word:{word.PhonemeSignature}",
+                        $"Rehearsed acoustic pattern sig={word.PhonemeSignature} ({word.DebugHint}) co={word.CoOccurrences}",
+                        word.EvidenceWeight, TickCount, "library-II-language-replay");
+                    child.State.Library.AppendExperience($"lang:grounded:{word.PhonemeSignature}",
+                        $"Grounded acoustic-feature cluster sig={word.PhonemeSignature} (co={word.CoOccurrences}, spec={word.Specificity:0.00})",
+                        FormattableString.Invariant($"day={DayIndex + 1}, hint={word.DebugHint}, round={word.Prototype.Roundness:0.00}, ev={word.EvidenceWeight:0.00}"),
+                        word.EvidenceWeight * word.Specificity, TickCount, "grounded-language-consolidation");
+                }
             }
         }
 
@@ -554,6 +652,7 @@ namespace DreamMachine.Sim
                 }
             }
             Skeleton?.Step(this, night);
+            Conversation.StepAutoConversation(this, night);
         }
 
         public int RunTicks(int count)

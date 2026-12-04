@@ -468,6 +468,7 @@ namespace DreamMachine.UnityBridge
             int ballActor = life.BallIntent?.Actor ?? -1;
             UpdateLearnerBedTransitions(life, ballActor);
             UpdateInfantRegulationAndCareAssignments(dt);
+            StepActiveTeaching(dt);
             for (int i = 0; i < _livingActors.Length; i++)
             {
                 Actor actor = _livingActors[i];
@@ -577,7 +578,10 @@ namespace DreamMachine.UnityBridge
                     if (_forcedMentorSeat[i] != -1)
                         mentorCtrl.ClearCaregivingPose();
                     else if (!sleeping || finishingHoldBeforeBed)
-                        DriveMentorCaregiving(i, mentorCtrl, dt, ref goal, ref attention, ref contact, ref teaching, ref seatedNow);
+                    {
+                        if (!DriveMentorCaregiving(i, mentorCtrl, dt, ref goal, ref attention, ref contact, ref teaching, ref seatedNow))
+                            DriveActiveTeachingMentor(i, mentorCtrl, dt, ref goal, ref attention, ref contact, ref teaching, ref seatedNow);
+                    }
                     else
                         mentorCtrl.ClearCaregivingPose();
                     if (mentorCtrl.IsHoldingInfant) seatedNow = false;
