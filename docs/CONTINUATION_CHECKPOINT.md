@@ -2,6 +2,24 @@
 
 Updated December 3, 2026.
 
+## P1-A Sensory Grounding & Autonomy Audit (`integration/dreamer-unified`)
+
+- **Real Joint-Attention Measurement & Perceptual Geometry Isolation (`DreamMachineApp.Teaching.cs`):**
+  - Replaced hardcoded `hasJointAttention: true` calls in `StepActiveTeaching` with `MeasureJointAttention(learnerRig, mentorPos, propBody, out visualSalience)` (computes real eye-to-prop distance `<= 0.95 m`, supine-capable eye-in-head FOV `Dot >= -0.35`, raycast occlusion filtering ignoring only self-body and the mentor's demonstrating `HouseholdMentorContact` hand collider, and mentor proximity `<= 2.25 m`) and waits in `LessonPhase.Invite` until the mentor walks within `1.45 m` before speaking.
+  - Replaced `HouseholdBody` enum branching in `BuildSensoryCueForProp` with pure physical/visual feature extraction `PerceivePropFeatures(Rigidbody propBody, float visualSalience)` (color from `Renderer.sharedMaterial.color`, roundness strictly from `SphereCollider` / `CapsuleCollider` / `BoxCollider`, size from `Collider.bounds.size.magnitude`, velocity/elevation motion) and `BuildVisibleDistractors(learnerRig, focusBody)` so learners never receive object IDs or classifications.
+- **Provenance Separation & Observe-Only Participation (`HouseholdManipulation.cs`, `WorldSimulation.cs`, `DreamMachineApp.Manipulation.cs`, `AdaptiveTeaching.cs`, `DreamMachineApp.Teaching.cs`):**
+  - Expanded `ManipulationInitiation` to distinguish `ControlledMotor` (`"controlled-motor-execution"`), `MentorPrompted` (`"mentor-prompted-attempt"`), and `SelfInitiated` (`"independent-learner-manipulation"`); `DreamMachineApp.Teaching.cs` now passes `ManipulationInitiation.MentorPrompted`, while `Milestones.ReachGrasp` unlocking remains gated strictly on `ManipulationInitiation.SelfInitiated`.
+  - Added `ActiveLessonSession.RecordObserveOnly()` (`LearnerObservedOnly`) and non-penalizing `MentorTeachingMemory.RecordOutcome(..., observedOnly)` handling so learners can observe demonstrations calmly when curiosity or joint attention is low without being forced to attempt.
+- **Acoustic Abstraction Documentation & Conflicting/Occluded Grounding (`GroundedLanguage.cs`, `ActiveTeachingAndLanguageTests.cs`):**
+  - Documented explicitly on `PhonemeWordCodec` and `GroundedLexicon` that the current spoken-word pipeline is a **deterministic phoneme-token acoustic abstraction**, not raw-audio speech recognition or full natural-language comprehension.
+  - Tightened `ObserveGroundedUtterance` referent-conflict handling (`Prototype.Similarity < 0.68f` increments `DistractorExposures`, decays `EvidenceWeight` & `Specificity`, and clears `Acquired` if below thresholds).
+- **Verified Audit Results (`ActiveTeachingAndLanguageTests.cs`, `RuntimeRecoveryPlayModeTests.cs`, `docs/evidence/p1a-teaching-language-metrics.csv`):**
+  - Headless Release `.NET` (`DreamMachine.Core.Tests`): **229/229 passed** (`0` failed, `0` skipped, `9/9` in `ActiveTeachingAndLanguageTests`, including conflicting-label rejection, `GridOcclusion` wall muffling, multi-speaker generalization to unfamiliar objects, overnight unacquired decay/no-free-grant check, `ControlledMotor` vs `MentorPrompted` vs `SelfInitiated` provenance, and `RecordObserveOnly`).
+  - CLI Release benchmarks: `--benchmark` = `5,175.0 ticks/s` (`258.75x`, under desktop Unity Editor concurrency); `--benchmark --living` = `5,197.7 ticks/s` (`259.88x`, `160` records, `394,152 B` allocated, `31,621 B` checkpoint — zero allocation increase over `ed94c40`).
+  - Meta/GUID & JSON gates: `0` duplicates, `0` missing, `0` orphans; JSON valid.
+  - Unity 6000.3.19f1 EditMode: **230/230 passed** (`0` failed, `0` skipped, exit `0`).
+  - Unity 6000.3.19f1 DX12 PlayMode: **11 passed, 0 failed, 1 skipped (`[Explicit] SquireMultiConfigStackingBlockerPlayMode`)** (exit `0`), with `ActiveTeachingGroundedLanguageAndIndependentExplorationPlayMode` (`5.597 s`, `marie_min_clearance_m = 0.3097 m`, `vocab_after_1_exposure = 0`, `vocab_after_lesson = 1`, `retained_post_sleep_novel = 1`, `autonomy_cooldown_s = 8.20 s`) and all 10 prior regression tests passing.
+
 ## P1-A Active Teaching, Grounded Language & Adaptive Education (`integration/dreamer-unified`)
 
 - **Audible Mentor Conversations & Formant Speech (`HouseholdConversation.cs`, `DreamMachineApp.Audio.cs`, `GroundedLanguage.cs`):**

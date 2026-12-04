@@ -186,5 +186,130 @@ namespace DreamMachine.Tests
             sim.RecordHouseholdManipulation("son", HouseholdBody.BlockA, controlled, 3);
             Assert.IsFalse(infant.Milestones.ReachGrasp);
         }
+
+        [Test]
+        public void GroundedLanguageResistsMisleadingAssociationsOcclusionAndConflictingLabels()
+        {
+            var sim = CreateWorld(103);
+            var son = sim.Find("son");
+            var redCube = new SensoryFeatureCue(0.80f, 0.22f, 0.20f, 0.35f, 0.12f);
+            var blueSphere = new SensoryFeatureCue(0.18f, 0.38f, 0.85f, 0.28f, 0.95f);
+
+            // 1. Conflicting labels ("zav" applied alternately to opposite perceptual cues) fail specificity/evidence gates
+            uint conflictSig = PhonemeWordCodec.ComputeWordSignature("zav");
+            for (int i = 0; i < 6; i++)
+            {
+                var cue = (i % 2 == 0) ? redCube : blueSphere;
+                sim.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son, UtteranceKind.MentorToLearner,
+                    SpeechProsody.Descriptive, "zav", cue, null, 0f, 1.5f, -0.4f, 1.4f, true);
+            }
+            var conflictEntry = son.State.Lexicon.FindBySignature(conflictSig);
+            Assert.IsNotNull(conflictEntry);
+            Assert.IsFalse(conflictEntry.Acquired, "Conflicting referent shapes must not falsely acquire word.");
+            Assert.Greater(conflictEntry.DistractorExposures, 0);
+
+            // 2. Occluded speech across stone grid wall fails acoustic threshold (<0.25f) and does not acquire
+            int wallRow = sim.GridSize / 2;
+            for (int gx = 0; gx < sim.GridSize; gx++)
+                sim.Elements.Material[sim.Elements.Index(gx, wallRow)] = DreamMachine.Elements.ElementGrid.Stone;
+            uint muffleSig = PhonemeWordCodec.ComputeWordSignature("stone");
+            for (int i = 0; i < 4; i++)
+            {
+                sim.SpeakHouseholdUtterance(FamilySeats.Father, FamilySeats.Son, UtteranceKind.MentorToLearner,
+                    SpeechProsody.Calm, "stone", redCube, null,
+                    speakerX: 0f, speakerZ: -3.0f, listenerX: 0f, listenerZ: 3.0f, hasJointAttention: true, loudness: 0.45f);
+            }
+            Assert.IsNull(son.State.Lexicon.FindBySignature(muffleSig), "Sub-threshold occluded/distant speech must not bind words.");
+        }
+
+        [Test]
+        public void GroundedLanguageGeneralizesAcrossVaryingSpeakersAndUnfamiliarObjects()
+        {
+            var sim = CreateWorld(209);
+            var son = sim.Find("son");
+            var cueRound = new SensoryFeatureCue(0.92f, 0.78f, 0.32f, 0.24f, 0.94f);
+            var distractors = new[] { new SensoryFeatureCue(0.25f, 0.35f, 0.80f, 0.40f, 0.12f) };
+
+            // Varying speakers (Merlin + Marie) alternate teaching "orb"
+            sim.SpeakHouseholdUtterance(FamilySeats.Father, FamilySeats.Son, UtteranceKind.MentorToLearner,
+                SpeechProsody.Conversational, "orb", cueRound, distractors, -0.2f, 1.6f, -0.44f, 1.42f, true);
+            sim.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son, UtteranceKind.MentorToLearner,
+                SpeechProsody.Warm, "orb", cueRound, distractors, 0.1f, 1.7f, -0.44f, 1.42f, true);
+            sim.SpeakHouseholdUtterance(FamilySeats.Father, FamilySeats.Son, UtteranceKind.MentorToLearner,
+                SpeechProsody.Encouraging, "orb", cueRound, distractors, -0.2f, 1.6f, -0.44f, 1.42f, true);
+
+            uint orbSig = PhonemeWordCodec.ComputeWordSignature("orb");
+            var unfamiliarRound = new SensoryFeatureCue(0.88f, 0.74f, 0.36f, 0.26f, 0.90f);
+            var unfamiliarCube = new SensoryFeatureCue(0.20f, 0.32f, 0.78f, 0.42f, 0.12f);
+            Assert.IsTrue(son.State.Lexicon.EvaluateComprehension(orbSig, new[] { unfamiliarCube, unfamiliarRound }, out int chosen, out float conf));
+            Assert.AreEqual(1, chosen);
+            Assert.Greater(conf, 0.55f);
+        }
+
+        [Test]
+        public void SleepConsolidationNeverGrantsUnacquiredWordsOrUnverifiedRetention()
+        {
+            var sim = CreateWorld(311);
+            var son = sim.Find("son");
+            var cue = new SensoryFeatureCue(0.75f, 0.28f, 0.22f, 0.35f, 0.12f);
+
+            // 2 exposures -> unacquired before sleep
+            sim.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son, UtteranceKind.MentorToLearner,
+                SpeechProsody.Descriptive, "brick", cue, null, 0f, 1.5f, -0.4f, 1.4f, true);
+            sim.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son, UtteranceKind.MentorToLearner,
+                SpeechProsody.Descriptive, "brick", cue, null, 0f, 1.5f, -0.4f, 1.4f, true);
+            uint brickSig = PhonemeWordCodec.ComputeWordSignature("brick");
+            var pre = son.State.Lexicon.FindBySignature(brickSig);
+            Assert.IsNotNull(pre);
+            Assert.IsFalse(pre.Acquired);
+            float preWeight = pre.EvidenceWeight;
+
+            sim.ConsolidateNightLearning();
+            Assert.IsFalse(pre.Acquired, "Sleep must never upgrade unacquired words.");
+            Assert.Less(pre.EvidenceWeight, preWeight, "Unacquired candidate should mildly decay overnight.");
+            Assert.AreEqual(0, son.State.Lexicon.RetainedVocabularyCount);
+        }
+
+        [Test]
+        public void DistinguishesControlledMentorPromptedAndSelfInitiatedActionsAndObserveOnlyLessons()
+        {
+            var sim = CreateWorld(412);
+            var infant = sim.GetInfantState("son");
+            var son = sim.Find("son");
+
+            // MentorPrompted records mentor-prompted provenance & does NOT unlock independent ReachGrasp
+            for (int i = 0; i < 6; i++)
+            {
+                var prompted = new HouseholdManipulation(ManipulationIntent.Drop, ManipulationInitiation.MentorPrompted);
+                prompted.Advance(.02f, true, 0f, 0f, 0f, false, false, false, false, false);
+                prompted.Advance(.10f, true, .05f, 0f, .04f, false, false, false, false, false);
+                prompted.Advance(.20f, false, 0f, 0f, 0f, true, true, false, false, false);
+                sim.RecordHouseholdManipulation("son", HouseholdBody.BlockA, prompted, 2);
+            }
+            Assert.AreEqual("mentor-prompted-attempt", son.State.Library.GetOrNull($"grasp:{HouseholdBody.BlockA}")?.Source);
+            Assert.IsFalse(infant.Milestones.ReachGrasp, "Mentor-prompted attempts must not unlock self-initiated ReachGrasp milestone.");
+
+            // SelfInitiated DOES unlock ReachGrasp after sufficient physical successes
+            for (int i = 0; i < 6; i++)
+            {
+                var self = new HouseholdManipulation(ManipulationIntent.Drop, ManipulationInitiation.SelfInitiated);
+                self.Advance(.02f, true, 0f, 0f, 0f, false, false, false, false, false);
+                self.Advance(.10f, true, .05f, 0f, .04f, false, false, false, false, false);
+                self.Advance(.20f, false, 0f, 0f, 0f, true, true, false, false, false);
+                sim.RecordHouseholdManipulation("son", HouseholdBody.BlockB, self, 2);
+            }
+            Assert.AreEqual("independent-learner-manipulation", son.State.Library.GetOrNull($"grasp:{HouseholdBody.BlockB}")?.Source);
+            Assert.IsTrue(infant.Milestones.ReachGrasp);
+
+            // Observe-only lesson path works calmly without forcing an attempt or recording refusal
+            var session = sim.ActiveLessons[0];
+            session.AutonomyCooldownSec = 0f;
+            Assert.IsTrue(session.BeginLesson(FamilySeats.Mother, FamilySeats.Son, TeachingStrategy.VisualDemo, HouseholdBody.BlockA, "block"));
+            session.RecordObserveOnly();
+            Assert.IsTrue(session.LearnerObservedOnly);
+            Assert.IsFalse(session.LearnerDeclined);
+            sim.TeachingMemory[FamilySeats.Mother * 2 + 0].RecordOutcome(TeachingStrategy.VisualDemo, false, false, false, observedOnly: true);
+            Assert.AreEqual(0, sim.TeachingMemory[FamilySeats.Mother * 2 + 0].DeclinesFor(TeachingStrategy.VisualDemo));
+        }
     }
 }

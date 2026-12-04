@@ -5,7 +5,13 @@ namespace DreamMachine.Body
     public enum ManipulationIntent : byte { Explore, Carry, Drop, Throw, Stack, Open }
     public enum ManipulationPhase : byte { Reach, Lift, Carry, Swing, Settle, Finished }
     public enum ManipulationOutcome : byte { None, Miss, Slipped, Lifted, Carried, Dropped, Thrown, Stacked, Misplaced, Opened }
-    public enum ManipulationInitiation : byte { ControlledMotor, IndependentLearner }
+    public enum ManipulationInitiation : byte
+    {
+        ControlledMotor = 0,
+        MentorPrompted = 1,
+        SelfInitiated = 2,
+        IndependentLearner = SelfInitiated
+    }
 
     // The controller receives only measured contact, motion and support. A request to
     // perform an action cannot declare that it succeeded.

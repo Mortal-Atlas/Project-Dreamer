@@ -59,7 +59,8 @@ namespace DreamMachine.Development
 
     /// <summary>
     /// Maps spoken English utterances deterministically into articulatory phoneme tokens and acoustic signatures.
-    /// Learners only receive phoneme bytes and acoustic signatures, never text strings.
+    /// NOTE: This is a deterministic acoustic-token abstraction (segmenting phoneme tokens on rest pauses),
+    /// not raw-audio waveform recognition or general natural-language comprehension.
     /// </summary>
     public static class PhonemeWordCodec
     {
@@ -177,7 +178,8 @@ namespace DreamMachine.Development
     }
 
     /// <summary>
-    /// Learner-owned grounded lexicon mapping heard acoustic phoneme signatures onto sensory perceptual prototypes.
+    /// Learner-owned grounded lexicon mapping heard acoustic phoneme-token signatures onto sensory perceptual prototypes.
+    /// This models acoustic-to-perceptual grounding abstraction rather than raw-audio phoneme decoding or fluent grammar.
     /// Acquisition requires repeated grounded co-occurrence with joint attention, never a single lesson or label.
     /// </summary>
     public sealed class GroundedLexicon
@@ -244,13 +246,23 @@ namespace DreamMachine.Development
                 entry.DebugHint = debugHint;
             }
 
-            float alpha = 1f / (entry.CoOccurrences + 1f);
-            entry.Prototype = BlendCue(entry.Prototype, attendedCue, Math.Max(0.20f, alpha));
+            bool conflictingReferent = entry.CoOccurrences > 0 && entry.Prototype.Similarity(attendedCue) < 0.68f;
+            float alpha = conflictingReferent ? 0.12f : 1f / (entry.CoOccurrences + 1f);
+            entry.Prototype = BlendCue(entry.Prototype, attendedCue, Math.Max(0.12f, alpha));
             entry.CoOccurrences++;
             entry.LastSeenTick = tick;
 
             float levelGain = 0.30f * Math.Min(1f, acousticLevel);
-            entry.EvidenceWeight = Math.Min(1f, entry.EvidenceWeight + levelGain);
+            if (conflictingReferent)
+            {
+                entry.DistractorExposures++;
+                entry.EvidenceWeight = Math.Max(0f, entry.EvidenceWeight * 0.65f);
+                entry.Specificity = Math.Max(0.15f, entry.Specificity - 0.18f);
+            }
+            else
+            {
+                entry.EvidenceWeight = Math.Min(1f, entry.EvidenceWeight + levelGain);
+            }
 
             float maxDistractorSim = 0f;
             if (distractors != null)
@@ -266,17 +278,14 @@ namespace DreamMachine.Development
                 entry.DistractorExposures++;
                 entry.Specificity = Math.Max(0.25f, entry.Specificity - 0.12f);
             }
-            else
+            else if (!conflictingReferent)
             {
                 entry.Specificity = Math.Min(1f, entry.Specificity + 0.08f);
             }
 
-            if (entry.CoOccurrences >= MinCoOccurrences &&
+            entry.Acquired = entry.CoOccurrences >= MinCoOccurrences &&
                 entry.EvidenceWeight >= MinEvidenceWeight &&
-                entry.Specificity >= MinSpecificity)
-            {
-                entry.Acquired = true;
-            }
+                entry.Specificity >= MinSpecificity;
             return true;
         }
 

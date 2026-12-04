@@ -1,11 +1,11 @@
 metric,value
 mentor_to_mentor_utterances,2
-mentor_to_learner_utterances,4
+mentor_to_learner_utterances,5
 ear_phoneme_events,32
 vocab_after_1_exposure,0
 vocab_after_lesson,1
 retained_post_sleep_novel,1
 independent_attempts,1
-rolling_competence,0.3879
-marie_min_clearance_m,0.2739
+rolling_competence,0.3878
+marie_min_clearance_m,0.3097
 autonomy_cooldown_s,8.20

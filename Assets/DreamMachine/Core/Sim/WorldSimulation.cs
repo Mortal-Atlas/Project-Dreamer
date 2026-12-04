@@ -459,9 +459,11 @@ namespace DreamMachine.Sim
             var child = Find(learnerId);
             if (child == null || result == null || !result.Completed) return;
             var library = child.State.Library;
-            string provenance = result.Initiation == ManipulationInitiation.IndependentLearner
+            string provenance = result.Initiation == ManipulationInitiation.SelfInitiated
                 ? "independent-learner-manipulation"
-                : "controlled-motor-execution";
+                : result.Initiation == ManipulationInitiation.MentorPrompted
+                    ? "mentor-prompted-attempt"
+                    : "controlled-motor-execution";
             library.AppendExperience($"grasp:{objectId}", $"{result.Intent}: {result.Outcome}",
                 FormattableString.Invariant($"initiation={result.Initiation}, touches={contacts}, grasp={result.Grasped}, lift={result.LiftMetres:F3}m, carried={result.CarryMetres:F3}m, release={result.ReleaseSpeed:F3}m/s, impact={result.HadImpact}"),
                 result.Grasped && result.LiftMetres >= HouseholdManipulation.LiftClearanceMetres ? .68f : .28f, TickCount, provenance);
@@ -479,7 +481,7 @@ namespace DreamMachine.Sim
                 if (infant != null)
                 {
                     infant.MotorPrecision = Math.Min(1f, infant.MotorPrecision + .015f);
-                    if (result.Initiation == ManipulationInitiation.IndependentLearner)
+                    if (result.Initiation == ManipulationInitiation.SelfInitiated)
                     {
                         infant.Milestones.ReachGraspProgress = Math.Min(1f, infant.Milestones.ReachGraspProgress + .15f);
                         if (!infant.Milestones.ReachGrasp && infant.Milestones.ReachGraspProgress >= .85f)

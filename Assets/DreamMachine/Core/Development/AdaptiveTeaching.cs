@@ -114,12 +114,12 @@ namespace DreamMachine.Development
             return best;
         }
 
-        public void RecordOutcome(TeachingStrategy strategy, bool engaged, bool succeeded, bool declined)
+        public void RecordOutcome(TeachingStrategy strategy, bool engaged, bool succeeded, bool declined, bool observedOnly = false)
         {
             int idx = (int)strategy;
             _attempts[idx]++;
             if (declined) _declines[idx]++;
-            float target = declined ? 0.05f : succeeded ? 0.95f : engaged ? 0.65f : 0.25f;
+            float target = declined ? 0.05f : succeeded ? 0.95f : engaged ? 0.65f : observedOnly ? 0.52f : 0.25f;
             _effectiveness[idx] = _effectiveness[idx] * 0.65f + target * 0.35f;
         }
     }
@@ -239,6 +239,7 @@ namespace DreamMachine.Development
         public bool DemoContactedProp;
         public bool DemoSpoken;
         public bool LearnerDeclined;
+        public bool LearnerObservedOnly;
         public bool AttemptStarted;
         public bool OutcomeObserved;
         public bool FeedbackSpoken;
@@ -262,6 +263,7 @@ namespace DreamMachine.Development
             DemoContactedProp = false;
             DemoSpoken = false;
             LearnerDeclined = false;
+            LearnerObservedOnly = false;
             AttemptStarted = false;
             OutcomeObserved = false;
             FeedbackSpoken = false;
@@ -275,6 +277,13 @@ namespace DreamMachine.Development
         public void RecordLearnerDecline()
         {
             LearnerDeclined = true;
+            Phase = LessonPhase.ObserveFeedback;
+            PhaseElapsed = 0f;
+        }
+
+        public void RecordObserveOnly()
+        {
+            LearnerObservedOnly = true;
             Phase = LessonPhase.ObserveFeedback;
             PhaseElapsed = 0f;
         }

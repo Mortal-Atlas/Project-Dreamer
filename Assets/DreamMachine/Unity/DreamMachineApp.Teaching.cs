@@ -126,18 +126,23 @@ namespace DreamMachine.UnityBridge
                             session.RecordLearnerDecline();
                             break;
                         }
-                        if (session.PhaseElapsed >= 0.45f)
+                        float mentorDistToLearner = Vector3.Distance(
+                            new Vector3(mentorPos.x, 0f, mentorPos.z),
+                            new Vector3(babyPos.x, 0f, babyPos.z));
+                        if ((mentorDistToLearner < 1.45f && session.PhaseElapsed >= 0.35f) || session.PhaseElapsed >= 2.2f)
                         {
                             if (!session.DemoSpoken)
                             {
-                                SensoryFeatureCue cue = BuildSensoryCueForProp(session.TargetProp);
-                                SensoryFeatureCue[] distractors = BuildDistractorsForProp(session.TargetProp);
+                                var learnerRig = babyActor.Body.GetComponent<SegmentedBody>();
+                                bool joint = MeasureJointAttention(learnerRig, mentorPos, propBody, out float salience);
+                                SensoryFeatureCue cue = PerceivePropFeatures(propBody, salience);
+                                SensoryFeatureCue[] distractors = BuildVisibleDistractors(learnerRig, propBody);
                                 string line = session.Strategy == TeachingStrategy.QuietIndependentSpace
                                     ? $"Take your time exploring the {session.SpokenConcept}."
                                     : $"Watch how this {session.SpokenConcept} moves.";
                                 _sim.SpeakHouseholdUtterance(session.MentorSeat, seat, UtteranceKind.MentorToLearner,
                                     SpeechProsody.Warm, line, cue, distractors,
-                                    mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: true);
+                                    mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: joint);
                                 session.DemoSpoken = true;
                             }
                             session.Phase = session.Strategy == TeachingStrategy.QuietIndependentSpace
@@ -156,11 +161,13 @@ namespace DreamMachine.UnityBridge
                         float demoLen = session.Strategy == TeachingStrategy.VisualDemo ? 1.5f : 1.0f;
                         if (session.PhaseElapsed >= demoLen)
                         {
-                            SensoryFeatureCue cue = BuildSensoryCueForProp(session.TargetProp);
-                            SensoryFeatureCue[] distractors = BuildDistractorsForProp(session.TargetProp);
+                            var learnerRig = babyActor.Body.GetComponent<SegmentedBody>();
+                            bool joint = MeasureJointAttention(learnerRig, mentorPos, propBody, out float salience);
+                            SensoryFeatureCue cue = PerceivePropFeatures(propBody, salience);
+                            SensoryFeatureCue[] distractors = BuildVisibleDistractors(learnerRig, propBody);
                             _sim.SpeakHouseholdUtterance(session.MentorSeat, seat, UtteranceKind.MentorToLearner,
                                 SpeechProsody.Descriptive, session.SpokenConcept, cue, distractors,
-                                mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: true);
+                                mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: joint);
                             session.Phase = LessonPhase.WaitForProcessing;
                             session.PhaseElapsed = 0f;
                         }
@@ -174,6 +181,10 @@ namespace DreamMachine.UnityBridge
                             if (infant.Discomfort > 0.45f)
                             {
                                 session.RecordLearnerDecline();
+                            }
+                            else if (infant.PersistentCuriosity < 0.52f || !MeasureJointAttention(babyActor.Body.GetComponent<SegmentedBody>(), mentorPos, propBody, out _))
+                            {
+                                session.RecordObserveOnly();
                             }
                             else
                             {
@@ -191,7 +202,8 @@ namespace DreamMachine.UnityBridge
                                 ? ManipulationIntent.Carry
                                 : ManipulationIntent.Drop;
                             bool started = BeginManipulation(seat, driver, infant, intent, session.TargetProp,
-                                researcherAssigned: false, pressureOverride: null);
+                                researcherAssigned: false, pressureOverride: null,
+                                initiationOverride: ManipulationInitiation.MentorPrompted);
                             session.AttemptStarted = true;
                             _attemptStartDist[slot] = propBody != null
                                 ? Vector3.Distance(driver.WorldPosition, propBody.position)
@@ -236,18 +248,22 @@ namespace DreamMachine.UnityBridge
                             _sim.TeachingMemory[memIdx].RecordOutcome(session.Strategy,
                                 engaged: !session.LearnerDeclined && session.LastObservedOutcome != ManipulationOutcome.None,
                                 succeeded: succeeded,
-                                declined: session.LearnerDeclined);
+                                declined: session.LearnerDeclined,
+                                observedOnly: session.LearnerObservedOnly);
 
                             string feedback = session.LearnerDeclined ? "Okay, rest or explore on your own."
+                                : session.LearnerObservedOnly ? $"Just watching the {session.SpokenConcept} is fine, try whenever you are ready."
                                 : session.LastObservedOutcome == ManipulationOutcome.Slipped ? $"That {session.SpokenConcept} slipped, try a firmer hold."
                                 : succeeded ? $"You moved the {session.SpokenConcept} yourself!"
                                 : $"Good effort reaching the {session.SpokenConcept}.";
 
-                            SensoryFeatureCue cue = BuildSensoryCueForProp(session.TargetProp);
-                            SensoryFeatureCue[] distractors = BuildDistractorsForProp(session.TargetProp);
+                            var learnerRig = babyActor.Body.GetComponent<SegmentedBody>();
+                            bool joint = MeasureJointAttention(learnerRig, mentorPos, propBody, out float salience);
+                            SensoryFeatureCue cue = PerceivePropFeatures(propBody, salience);
+                            SensoryFeatureCue[] distractors = BuildVisibleDistractors(learnerRig, propBody);
                             _sim.SpeakHouseholdUtterance(session.MentorSeat, seat, UtteranceKind.MentorToLearner,
                                 SpeechProsody.Encouraging, feedback, cue, distractors,
-                                mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: true);
+                                mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: joint);
                             session.FeedbackSpoken = true;
                         }
                         if (session.PhaseElapsed >= 0.70f)
@@ -342,28 +358,77 @@ namespace DreamMachine.UnityBridge
             return found;
         }
 
-        public SensoryFeatureCue BuildSensoryCueForProp(HouseholdBody id)
+        bool MeasureJointAttention(SegmentedBody learnerRig, Vector3 mentorPos, Rigidbody propBody, out float visualSalience)
         {
-            Rigidbody body = (uint)(int)id < (uint)_householdBodies.Length ? _householdBodies[(int)id] : null;
+            visualSalience = 0f;
+            if (learnerRig == null || propBody == null) return false;
+            Transform head = learnerRig.RigPivot("head");
+            if (head == null) return false;
+            Vector3 eye = head.position;
+            Vector3 toProp = ClosestSurface(propBody, eye) - eye;
+            float dist = toProp.magnitude;
+            if (dist < 0.001f || dist > 0.95f) return false;
+            Vector3 ray = toProp / dist;
+            if (Vector3.Dot(head.forward, ray) < -0.35f) return false;
+
+            int hits = Physics.RaycastNonAlloc(eye, ray, _toySightHits, dist + 0.012f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits; i++)
+            {
+                Collider hit = _toySightHits[i].collider;
+                if (hit.attachedRigidbody == propBody || hit.GetComponentInParent<SegmentedBody>() == learnerRig ||
+                    hit.GetComponent<HouseholdMentorContact>() != null) continue;
+                if (_toySightHits[i].distance < dist - 0.012f) return false;
+            }
+
+            float mentorDist = Vector3.Distance(new Vector3(eye.x, 0f, eye.z), new Vector3(mentorPos.x, 0f, mentorPos.z));
+            if (mentorDist > 2.25f) return false;
+
+            float gazeAlign = Mathf.Clamp01(0.55f + 0.45f * Vector3.Dot(head.forward, ray));
+            float nearBonus = Mathf.Clamp01(1.15f - dist);
+            visualSalience = Mathf.Clamp01(0.45f * gazeAlign + 0.55f * nearBonus);
+            return visualSalience >= 0.25f;
+        }
+
+        public SensoryFeatureCue PerceivePropFeatures(Rigidbody body, float visualSalience = 1f)
+        {
             if (body == null) return default;
 
             Color c = new Color(0.75f, 0.50f, 0.40f);
             var rend = body.GetComponentInChildren<Renderer>();
             if (rend != null && rend.sharedMaterial != null) c = rend.sharedMaterial.color;
 
-            float roundness = id == HouseholdBody.Ball || id == HouseholdBody.RoundPiece ? 0.92f : 0.12f;
+            float roundness = 0.12f;
             float extent = 0.28f;
             var col = body.GetComponentInChildren<Collider>();
             if (col != null)
+            {
                 extent = Mathf.Clamp01(col.bounds.size.magnitude * 0.9f);
+                if (col is SphereCollider) roundness = 0.95f;
+                else if (col is CapsuleCollider) roundness = 0.88f;
+            }
             float motion = Mathf.Clamp01(Mathf.Abs(body.linearVelocity.y) * 0.5f + Mathf.Max(0f, body.position.y - 0.08f) * 2.5f);
-            return new SensoryFeatureCue(c.r, c.g, c.b, extent, roundness, motion, 0f, 1f);
+            return new SensoryFeatureCue(c.r, c.g, c.b, extent, roundness, motion, 0f, visualSalience);
         }
 
-        SensoryFeatureCue[] BuildDistractorsForProp(HouseholdBody focus)
+        public SensoryFeatureCue BuildSensoryCueForProp(HouseholdBody id)
         {
-            HouseholdBody other = focus == HouseholdBody.RoundPiece ? HouseholdBody.BlockA : HouseholdBody.RoundPiece;
-            return new[] { BuildSensoryCueForProp(other) };
+            Rigidbody body = (uint)(int)id < (uint)_householdBodies.Length ? _householdBodies[(int)id] : null;
+            return PerceivePropFeatures(body, 1f);
+        }
+
+        SensoryFeatureCue[] BuildVisibleDistractors(SegmentedBody learnerRig, Rigidbody focusBody)
+        {
+            if (learnerRig == null) return Array.Empty<SensoryFeatureCue>();
+            Vector3 eye = learnerRig.RigPivot("head").position;
+            var list = new System.Collections.Generic.List<SensoryFeatureCue>(3);
+            for (int i = 0; i < _householdBodies.Length && list.Count < 3; i++)
+            {
+                Rigidbody rb = _householdBodies[i];
+                if (rb == null || rb == focusBody || _householdEscaped[i]) continue;
+                if (SeesProp(learnerRig, eye, rb))
+                    list.Add(PerceivePropFeatures(rb, 0.75f));
+            }
+            return list.ToArray();
         }
 
         static string SpokenConceptForProp(HouseholdBody prop) => prop switch

@@ -76,7 +76,8 @@ namespace DreamMachine.UnityBridge
         }
 
         bool BeginManipulation(int seat, EmbodimentDriver driver, InfantState infant, ManipulationIntent intent,
-            HouseholdBody? target = null, bool researcherAssigned = false, float? pressureOverride = null)
+            HouseholdBody? target = null, bool researcherAssigned = false, float? pressureOverride = null,
+            ManipulationInitiation? initiationOverride = null)
         {
             int slot = seat - 2;
             if (driver == null || infant == null || !driver.HasRoot || infant.BeingHeld ||
@@ -144,9 +145,9 @@ namespace DreamMachine.UnityBridge
             Vector3 surface = ClosestSurface(prop, palm.PalmCentre);
             Vector3 reachJitter = DevelopmentalReachOffset(seat, infant.MotorPrecision, marker.Id, researcherAssigned);
             Vector3 estimate = surface + (prop.worldCenterOfMass - surface).normalized * .016f + reachJitter;
-            ManipulationInitiation initiation = researcherAssigned
+            ManipulationInitiation initiation = initiationOverride ?? (researcherAssigned
                 ? ManipulationInitiation.ControlledMotor
-                : ManipulationInitiation.IndependentLearner;
+                : ManipulationInitiation.SelfInitiated);
             _squireAttempts[slot] = new SquireAttempt
             {
                 Plan = new HouseholdManipulation(intent, initiation), Driver = driver, Palm = palm,
@@ -236,7 +237,7 @@ namespace DreamMachine.UnityBridge
                 if (a == null) continue;
                 if (a.Body == null || a.Body.isKinematic || a.Driver.IsHeldByCaregiver || _sim.IsNight ||
                     _householdEscaped[(int)a.Prop.Id] ||
-                    (a.Plan.Initiation == ManipulationInitiation.IndependentLearner &&
+                    (a.Plan.Initiation != ManipulationInitiation.ControlledMotor &&
                         _sim.GetInfantStateBySeat(slot + 2)?.PostureMode == InfantPostureMode.QuadrupedCrawl))
                 {
                     CancelManipulation(slot);

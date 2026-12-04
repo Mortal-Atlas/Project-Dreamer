@@ -1934,7 +1934,7 @@ namespace DreamMachine.PlayModeTests
             // Phase 3: Repeated co-occurrence -> overnight sleep + checkpoint restore -> novel Block B generalization.
             var blockCue = app.BuildSensoryCueForProp(HouseholdBody.BlockA);
             var distractor = new[] { app.BuildSensoryCueForProp(HouseholdBody.RoundPiece) };
-            for (int k = 0; k < 2 && son.State.Lexicon.VocabularyCount == 0; k++)
+            for (int k = 0; k < 3 && son.State.Lexicon.VocabularyCount == 0; k++)
             {
                 sim.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son, UtteranceKind.MentorToLearner,
                     SpeechProsody.Descriptive, "block", blockCue, distractor, 0f, 1.8f, arthurHome.x, arthurHome.z, true);
