@@ -32,6 +32,15 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 
 - Caregiver approach now requires reaching the staged physical position before kneeling. Ordinary assignments that exceed five seconds without arriving reopen for another approach. The parent must still be within reach of the staging position after kneeling before pickup starts. The full DX12 rerun passed 18 tests with three explicit skips. The existing support controller and atomic bedtime defect are tracked separately.
 
+### P1-D physical bedtime investigation
+
+- The experimental branch carried both existing learner rigs to their beds and required measured linen or pillow reaction before releasing them. One complete furniture test passed, including both supported transfers and the adult sleep sequence. The prototype was kept as local scoped stash `2b7ce4b` after the full suite failed to reproduce that outcome reliably.
+- The original reset moved Arthur and Alice roughly 3.0 m in a single bedtime position write. The native prototype trials isolated an uncleared carry flag, the bounded navigation around bed footprints, and the physical length of the handoff. Earlier preparation and an outside-aisle route produced actual supported bed placement. The most recent complete run still reached dawn at sim time 52.05 with Marie in approach and Alice on the mat, while Merlin reached his bed. This leaves ordinary atomic bedtime and waking on the shipped path.
+- The seven-day regression's original 0.35 m airborne threshold is unchanged in the shipped tests. The last experimental suite passed that case after checking measured support from the appropriate mattress, and passed 17 DX12 cases overall with one bedtime failure and three explicit skips.
+- Resume from the locally stashed prototype after the caregiver approach planner can reliably route around occupied furniture throughout the bedtime interval. Morning transfer, coordinated paused physics stepping, and cross-speed trajectory equivalence remain open. Local evidence is in the existing audit project's `Logs/native-bed-trace.xml`, `Logs/native-bed-aisle.xml`, `Logs/bed-final-PlayMode.xml`, and `Logs/bed-support-final-PlayMode.xml`.
+
+- With the unverified bedtime changes set aside, the shipped P2 and caregiver-approach code passed the complete DX12 rerun with 18 passes and three explicit skips. The XML is `Logs/p2-clean-after-bed-audit.xml` in the disposable Unity verification project.
+
 ## P1-D carried outing to the town green
 
 - **Life and experience ? Outing** requests a morning outing when both parents are available and both learners are ready for supported pickup. Merlin and Marie carry the existing learner rigs through the south door to the nearby green, pause there, and return them to the mat. The physical trip uses the existing caregiver spring support and adult gait on contiguous terrain. The additive town scenes and scheduled stops remain separate.
