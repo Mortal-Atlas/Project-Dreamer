@@ -118,7 +118,27 @@ namespace DreamMachine.UnityBridge
             }
 
             Vector3 ear = Camera.main != null ? Camera.main.transform.position : Vector3.zero;
-            rig.PlayNearest(seats, ear);
+            int voiceCount = seats;
+            if (_neighbor != null)
+            {
+                var size = VoiceSize.FromRig(home.Motors[FamilySeats.Mother].Rig);
+                bool speaking = hasUtterance && activeUtterance.SpeakerSeat == NeighborSpeechSeat;
+                float progress = speaking ? Mathf.Clamp01((_sim.SimSeconds - activeUtterance.StartSimSeconds) /
+                    activeUtterance.DurationSec) : 0f;
+                float loud = speaking ? activeUtterance.Loudness * Mathf.Sin(progress * Mathf.PI) : 0f;
+                var frame = VoiceParams.From(home.Mouths[FamilySeats.Mother], home.Voices[FamilySeats.Mother].Shape, size, loud);
+                if (speaking)
+                {
+                    ApplyPhonemeArticulation(ref frame, activeUtterance, progress, size);
+                    frame.PitchHz *= VisitorRoster.All[0].VoicePitch / size.RestPitchHz;
+                    vocalizingSeat = NeighborSpeechSeat;
+                    listenerSeat = FamilySeats.Father;
+                    spokenCaption = activeUtterance.Text;
+                }
+                rig.SetVoice(NeighborSpeechSeat, frame, _neighbor.WorldPosition + Vector3.up * 1.55f);
+                voiceCount++;
+            }
+            rig.PlayNearest(voiceCount, ear);
 
             _audioStatusText = rig.Muted ? "Muted" :
                 vocalizingSeat < 0 ? "Silent (ambient only)" :
@@ -206,7 +226,7 @@ namespace DreamMachine.UnityBridge
         }
 
         static string SeatDisplayName(int seat) =>
-            seat == 0 ? "Merlin" : seat == 1 ? "Marie" : seat == 2 ? "Arthur" : "Alice";
+            seat == 0 ? "Merlin" : seat == 1 ? "Marie" : seat == 2 ? "Arthur" : seat == NeighborSpeechSeat ? "Robin" : "Alice";
 
         static void ApplyPhonemeArticulation(ref VoiceParams frame, in SpeechUtterance utt, float u, in TractScale size)
         {

@@ -188,7 +188,7 @@ namespace DreamMachine.Sim
         void AdvanceScheduledVisit(WorldSimulation world, int day, bool night)
         {
             const int repeatDays = 7;
-            const float arrivalSeconds = 2f;
+            const float arrivalSeconds = .5f;
             const float departureSeconds = 5.5f;
             float seconds = world.SimSeconds % WorldSimulation.DayLength;
             bool visitWindow = !night && Place == LocationId.Home &&
@@ -196,7 +196,10 @@ namespace DreamMachine.Sim
             if (Visit.Present)
             {
                 if (!visitWindow || day != _lastScheduledVisitDay)
+                {
                     VisitorRoster.TryLeave(ref Visit, world.TickCount);
+                    Visit.SaidGoodbye = false;
+                }
                 return;
             }
             if (!visitWindow || (_lastScheduledVisitDay >= 0 && day - _lastScheduledVisitDay < repeatDays))

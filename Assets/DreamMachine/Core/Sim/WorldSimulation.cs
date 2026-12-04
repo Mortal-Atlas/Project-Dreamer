@@ -398,6 +398,21 @@ namespace DreamMachine.Sim
         public float ReadGripAdaptation(string learnerId, HouseholdBody objectId) =>
             Find(learnerId)?.State.Library.GetOrNull($"grip-pressure:{objectId}")?.Confidence ?? 0f;
 
+        public void ObserveVisitorSpeech(in SpeechUtterance utterance, int visitorId, int learnerSeat,
+            float speakerX, float speakerZ, float listenerX, float listenerZ)
+        {
+            if (Skeleton == null || visitorId <= 0 || learnerSeat < FamilySeats.Son || learnerSeat >= FamilySeats.Count)
+                return;
+            SimChild learner = Find(FamilySeats.Keys[learnerSeat]);
+            if (learner == null) return;
+            float level = Conversation.DeliverToLearnerEars(utterance, Skeleton.Ears[learnerSeat],
+                Skeleton.Occlusion, speakerX, speakerZ, listenerX, listenerZ);
+            if (level >= 0.12f)
+                learner.State.Library.AppendExperience($"visitor:{visitorId}:heard", "Heard the neighbor",
+                    FormattableString.Invariant($"heardLevel={level:F3}, utterance={utterance.SequenceId}"),
+                    level, TickCount, "native-visitor-speech");
+        }
+
         /// <summary>
         /// Emits a spoken utterance, routes acoustic phonemes through <see cref="GridOcclusion"/> to listeners,
         /// and updates grounded lexicon associations strictly from perceptual feature cues under joint attention.

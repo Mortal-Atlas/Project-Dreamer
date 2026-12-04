@@ -72,14 +72,16 @@ namespace DreamMachine.Social
 
         public bool TryGetActive(float simSeconds, out SpeechUtterance utterance)
         {
-            if (_count > 0)
+            for (int offset = 0; offset < _count; offset++)
             {
-                SpeechUtterance last = LastUtterance;
-                if (simSeconds >= last.StartSimSeconds && simSeconds < last.StartSimSeconds + last.DurationSec)
+                var candidate = _ring[(_head + Capacity - 1 - offset) % Capacity];
+                if (simSeconds < candidate.StartSimSeconds) continue;
+                if (simSeconds < candidate.StartSimSeconds + candidate.DurationSec)
                 {
-                    utterance = last;
+                    utterance = candidate;
                     return true;
                 }
+                break;
             }
             utterance = default;
             return false;

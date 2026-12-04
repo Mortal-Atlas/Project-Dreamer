@@ -2,6 +2,15 @@
 
 Updated December 4, 2026.
 
+## P1-D embodied neighbor checkpoint
+
+- Robin reuses the scheduled visitor roster identity and the grounded adult rig. The neighbor approaches the south doorway, and Merlin can meet her when his caregiving assignment is idle. The greeting and reply are queued after the two rigs reach speaking distance. A queued reply no longer hides the currently active greeting.
+- The active visitor utterance can reach each learner through the existing acoustic occlusion model using the actors' measured positions. Audible replies append a source-tagged experience to the learner's Library III. This records exposure to speech.
+- Release .NET passed 242/242. Matched CLI medians were 5,834.8 ticks/s base and 5,782.4 ticks/s living, versus 5,775.6 and 5,680.0 at `0146906`. The living run still allocated 394,152 B and wrote a 33,107 B checkpoint.
+- The native DX12 visitor test passed walking through the real doorway, an active exchange, departure, and physical-world save/restore after the visit. Age and settled care needs are test fixtures. Visitor movement uses the existing adult motor controller with a doorway allowance confined to the actual opening.
+- Unity EditMode passed 243/243. The full DX12 run passed 14 tests and skipped the three existing explicit research cases. The caregiving regression failed its Alice trust assertion, with observed trust 0.10 against the required value above 0.12. That unchanged case passed on a targeted DX12 rerun.
+- Town family transport still needs a safe physical boarding and handoff path for both learners and the family's possessions. Shared visitor activities, independent adult routines, physical chores and meals, and broader relationship and cultural development remain open. P2 is gated on the completed P1-D checkpoint.
+
 ## P1-D living household schedule and checkpoint continuity
 
 - Ordinary household ticks continue to drive the existing FamilyTravel stops, including home, street, store and playground. Checkpoint v13 stores the current stop, spawn, completed route flags and active or most recent visit. Earlier save formats remain readable, and saves with no outing or visit still use their existing format.

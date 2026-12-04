@@ -580,7 +580,18 @@ namespace DreamMachine.UnityBridge
                     else if (!sleeping || finishingHoldBeforeBed)
                     {
                         if (!DriveMentorCaregiving(i, mentorCtrl, dt, ref goal, ref attention, ref contact, ref teaching, ref seatedNow))
-                            DriveActiveTeachingMentor(i, mentorCtrl, dt, ref goal, ref attention, ref contact, ref teaching, ref seatedNow);
+                        {
+                            if (i == FamilySeats.Father && _neighbor != null &&
+                                (_sim.Skeleton.Visit.Present || _sim.SimSeconds < _neighborConversationUntil))
+                            {
+                                goal = NeighborHostSpot;
+                                attention = _neighbor.WorldPosition + Vector3.up * 1.35f;
+                                contact = null;
+                                seatedNow = teaching = false;
+                            }
+                            else
+                                DriveActiveTeachingMentor(i, mentorCtrl, dt, ref goal, ref attention, ref contact, ref teaching, ref seatedNow);
+                        }
                     }
                     else
                         mentorCtrl.ClearCaregivingPose();
@@ -737,7 +748,111 @@ namespace DreamMachine.UnityBridge
                     if (babyDriver != null) mentor.ObserveInfantFootClearance(babyDriver);
                 }
             }
+            StepNeighbor(motionDt);
             DrawPractice();
+        }
+
+        const int NeighborSpeechSeat = FamilySeats.Count;
+        static readonly Vector3 NeighborEntry = new Vector3(.16f, 0f, -3.1f);
+        static readonly Vector3 NeighborThreshold = new Vector3(.16f, 0f, -1.75f);
+        static readonly Vector3 NeighborHostSpot = new Vector3(.16f, 0f, -.95f);
+        MentorEmbodiment _neighbor;
+        WorldSimulation _neighborWorld;
+        int _neighborArrivalTick;
+        SpeechUtterance _neighborReply;
+        float _neighborConversationUntil;
+        bool _neighborReplyPending;
+
+        void StepNeighbor(float dt)
+        {
+            if (_neighborWorld != _sim)
+            {
+                if (_neighbor != null) Destroy(_neighbor.gameObject);
+                _neighbor = null;
+                _neighborReplyPending = false;
+                _neighborConversationUntil = 0f;
+                _neighborWorld = _sim;
+            }
+            var skeleton = _sim.Skeleton;
+            if (_neighbor == null && skeleton.Visit.Present)
+            {
+                var persona = VisitorRoster.All[0];
+                var spec = new PersonSpec
+                {
+                    Id = "neighbor-" + persona.NameId,
+                    DisplayName = "Robin",
+                    Sex = Sex.Female,
+                    Role = MemberRole.Mentor,
+                    BirthSeed = 8100 + persona.NameId
+                };
+                var body = CharacterFactory.Build(transform, AppearanceCatalog.For(spec), _unlit,
+                    new HumanoidAnatomy(spec.BirthSeed), HumanoidAnatomy.AdultAgeDays);
+                _neighbor = body.gameObject.AddComponent<MentorEmbodiment>();
+                _neighbor.AllowSouthDoorPassage = true;
+                _neighbor.ResetState(skeleton.Visit.ParentGreeted ? NeighborThreshold : NeighborEntry, 0f);
+                _neighborArrivalTick = skeleton.Visit.ArriveTick;
+            }
+            if (_neighbor == null || _governor.Paused || _awaitingLifeChoice) return;
+
+            bool sameVisit = _neighborArrivalTick == skeleton.Visit.ArriveTick;
+            bool staying = sameVisit && (skeleton.Visit.Present || _sim.SimSeconds < _neighborConversationUntil);
+            Vector3 host = _livingActors[FamilySeats.Father].Pos;
+            var goal = staying ? NeighborThreshold : NeighborEntry;
+            int count = BuildSafetyZonesForParent(FamilySeats.Father, out var zones);
+            _neighbor.StepMentor(goal, staying ? host + Vector3.up * 1.35f : null, null,
+                false, false, false, default, _sim.SimSeconds, dt, zones, count, false, .4f, 0f,
+                _furnitureObstacles, -1, -1);
+
+            if (!staying)
+            {
+                if (_neighborArrivalTick == skeleton.Visit.ArriveTick && skeleton.Visit.ParentGreeted &&
+                    !skeleton.Visit.SaidGoodbye && Vector3.Distance(_neighbor.WorldPosition, host) <= 1.3f)
+                {
+                    _sim.Conversation.Emit(_sim.TickCount, _sim.SimSeconds, NeighborSpeechSeat,
+                        FamilySeats.Father, UtteranceKind.MentorToMentor, SpeechProsody.Warm, "See you soon.", .6f);
+                    skeleton.Visit.SaidGoodbye = true;
+                }
+                // Once across the exterior side of the doorway, finish the visit.
+                if (_neighbor.WorldPosition.z > -2.7f) return;
+                if (_neighborArrivalTick == skeleton.Visit.ArriveTick && skeleton.Visit.ParentGreeted)
+                    skeleton.Visit.LeaveTick = _sim.TickCount;
+                Destroy(_neighbor.gameObject);
+                _neighbor = null;
+                _neighborReplyPending = false;
+                return;
+            }
+
+            if (Vector3.Distance(_neighbor.WorldPosition, host) > 1.15f ||
+                Vector3.Distance(_neighbor.WorldPosition, NeighborThreshold) > .3f ||
+                _careAssignments[FamilySeats.Father].Phase != CaregivingPhase.Idle)
+                return;
+
+            if (!skeleton.Visit.ParentGreeted)
+            {
+                skeleton.Visit.ParentGreeted = true;
+                _sim.Conversation.Emit(_sim.TickCount, _sim.SimSeconds,
+                    FamilySeats.Father, NeighborSpeechSeat, UtteranceKind.MentorToMentor,
+                    SpeechProsody.Warm, "Hello, Robin.", .6f);
+                _neighborReply = _sim.Conversation.Emit(_sim.TickCount, _sim.SimSeconds,
+                    NeighborSpeechSeat, FamilySeats.Father, UtteranceKind.MentorToMentor,
+                    SpeechProsody.Warm, "Good to see you.", .6f);
+                _neighborReplyPending = true;
+                _neighborConversationUntil = _neighborReply.StartSimSeconds + _neighborReply.DurationSec;
+            }
+            else if (_neighborReplyPending &&
+                _sim.Conversation.TryGetActive(_sim.SimSeconds, out var reply) &&
+                reply.SequenceId == _neighborReply.SequenceId)
+            {
+                _neighborReplyPending = false;
+                for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
+                {
+                    var driver = _livingActors[seat].Body.GetComponent<EmbodimentDriver>();
+                    if (driver == null || !driver.HasRoot) continue;
+                    Vector3 ear = driver.WorldPosition;
+                    Vector3 speaker = _neighbor.WorldPosition;
+                    _sim.ObserveVisitorSpeech(reply, skeleton.Visit.VisitorNameId, seat, speaker.x, speaker.z, ear.x, ear.z);
+                }
+            }
         }
 
         void UpdateLearnerBedTransitions(HouseholdLife life, int ballActor)

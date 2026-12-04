@@ -2499,6 +2499,74 @@ namespace DreamMachine.PlayModeTests
             Assert.IsTrue(app.Paused);
         }
 
+        [UnityTest]
+        public IEnumerator NeighborReachesTheDoorAndConversesWithTheEmbodiedHost()
+        {
+            string checkpoint = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(checkpoint, checkpoint + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+            _appGo = new GameObject("DreamMachineVisitorTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+
+            var sim = app.Simulation;
+            sim.Find("son").Body.AgeDays = TownContract.AttachmentAgeDays;
+            sim.Find("daughter").Body.AgeDays = TownContract.AttachmentAgeDays;
+            // Isolate an available host by keeping both learners' care needs settled.
+            void KeepCareNeedsSettled()
+            {
+                for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
+                {
+                    var learner = sim.Find(FamilySeats.Keys[seat]);
+                    var infant = sim.GetInfantStateBySeat(seat);
+                    learner.Body.Hunger = 0f;
+                    infant.Discomfort = infant.Loneliness = infant.CryIntensity = 0f;
+                    infant.PrimaryNeed = InfantNeedKind.None;
+                }
+            }
+            KeepCareNeedsSettled();
+            MentorEmbodiment robin = null;
+            bool heardReply = false;
+            for (int n = 0; n < 520; n++)
+            {
+                KeepCareNeedsSettled();
+                yield return new WaitForFixedUpdate();
+                if (robin == null)
+                {
+                    foreach (var mentor in Object.FindObjectsByType<MentorEmbodiment>(FindObjectsSortMode.None))
+                    {
+                        if (mentor.GetComponent<SegmentedBody>().PersonId != "neighbor-1") continue;
+                        robin = mentor;
+                        break;
+                    }
+                }
+                if (!heardReply && sim.Conversation.TryGetActive(sim.SimSeconds, out var turn) &&
+                    turn.Text == "Good to see you.")
+                {
+                    Assert.IsNotNull(robin);
+                    Assert.Greater(robin.TotalStrideDistanceM, .7f);
+                    Assert.Greater(robin.WorldPosition.z, -2.05f, "Robin must reach the inside of the doorway.");
+                    Assert.Greater(robin.StepCount, 0);
+                    heardReply = true;
+                }
+                if (heardReply && robin == null && !sim.Skeleton.Visit.Present) break;
+            }
+            Assert.IsTrue(sim.Skeleton.Visit.ParentGreeted, "Merlin and Robin must physically meet at the doorway.");
+            Assert.IsTrue(heardReply, "Robin must answer after the greeting.");
+            Assert.IsTrue(robin == null, $"Robin must walk out (position={robin?.WorldPosition}, " +
+                $"clock={sim.SimSeconds:F2}, present={sim.Skeleton.Visit.Present}).");
+            app.PauseSimulation();
+            app.SaveAll();
+            app.RestoreWorld();
+            yield return null;
+            Assert.AreNotSame(sim, app.Simulation);
+            Assert.IsTrue(app.Simulation.Skeleton.Visit.ParentGreeted);
+            Assert.AreEqual(sim.Skeleton.Visit.LeaveTick, app.Simulation.Skeleton.Visit.LeaveTick);
+        }
+
         static void ClickRuntimeButton(string name)
         {
             foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))
