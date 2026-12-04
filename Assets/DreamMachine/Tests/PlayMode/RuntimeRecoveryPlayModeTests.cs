@@ -2567,6 +2567,77 @@ namespace DreamMachine.PlayModeTests
             Assert.AreEqual(sim.Skeleton.Visit.LeaveTick, app.Simulation.Skeleton.Visit.LeaveTick);
         }
 
+        [UnityTest]
+        public IEnumerator BothLearnersArePhysicallyCarriedToTownGreenAndBack()
+        {
+            string checkpoint = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(checkpoint, checkpoint + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+            _appGo = new GameObject("DreamMachineFamilyOutingTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+
+            var sim = app.Simulation;
+            var son = sim.Find("son");
+            var daughter = sim.Find("daughter");
+            float initialAge = son.Body.AgeDays;
+            son.State.Library.AppendExperience("outing-baseline", "Earlier household encounter", "fixture before departure",
+                .3f, sim.TickCount, "test-fixture");
+            var learners = new EmbodimentDriver[2];
+            foreach (var rig in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+            {
+                string id = rig.GetComponent<SegmentedBody>().PersonId;
+                if (id == "son") learners[0] = rig;
+                if (id == "daughter") learners[1] = rig;
+            }
+            Assert.IsNotNull(learners[0]);
+            Assert.IsNotNull(learners[1]);
+            Assert.IsTrue(app.TryStartFamilyOuting());
+            bool atGreen = false;
+            for (int i = 0; i < 1500 && app.FamilyOutingActive; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                if (!app.FamilyAtTownGreen || atGreen) continue;
+                foreach (var learner in learners)
+                {
+                    Assert.Less(learner.WorldPosition.z, -3.8f);
+                    Assert.IsTrue(learner.IsHeldByCaregiver && learner.IsHeadSupported);
+                }
+                atGreen = true;
+            }
+            Assert.IsTrue(atGreen, $"Family never reached the green. {learners[0].WorldPosition}, {learners[1].WorldPosition}");
+            Assert.IsFalse(app.FamilyOutingActive, $"Family did not finish the return. {learners[0].WorldPosition}, {learners[1].WorldPosition}");
+            foreach (var learner in learners)
+            {
+                Assert.Greater(learner.WorldPosition.z, 0f);
+                Assert.IsFalse(learner.IsHeldByCaregiver);
+                Assert.IsTrue(learner.HasGroundContact);
+            }
+            Assert.AreSame(son, app.Simulation.Find("son"));
+            Assert.AreSame(daughter, app.Simulation.Find("daughter"));
+            Assert.IsFalse(sim.GetInfantState("son").Milestones.Walking);
+            Assert.IsFalse(sim.GetInfantState("daughter").Milestones.Walking);
+            app.PauseSimulation();
+            app.SaveAll();
+            Assert.IsTrue(sim.Home.ReadPhysicalBody(HouseholdBody.Ball, out var savedBall));
+            Assert.Greater(son.Body.AgeDays, initialAge);
+            app.RestoreWorld();
+            yield return null;
+            Assert.AreNotSame(sim, app.Simulation);
+            var loadedSon = app.Simulation.Find("son");
+            Assert.AreEqual(son.Spec.BirthSeed, loadedSon.Spec.BirthSeed);
+            Assert.AreEqual(daughter.Spec.BirthSeed, app.Simulation.Find("daughter").Spec.BirthSeed);
+            Assert.AreEqual(son.Body.AgeDays, loadedSon.Body.AgeDays);
+            Assert.AreEqual(son.Body.Hunger, loadedSon.Body.Hunger);
+            Assert.AreEqual(sim.GetInfantState("son").CaregiverTrust[0], app.Simulation.GetInfantState("son").CaregiverTrust[0]);
+            Assert.IsNotNull(loadedSon.State.Library.GetOrNull("outing-baseline"));
+            Assert.IsTrue(app.Simulation.Home.ReadPhysicalBody(HouseholdBody.Ball, out var loadedBall));
+            Assert.AreEqual(savedBall.Position, loadedBall.Position);
+        }
+
         static void ClickRuntimeButton(string name)
         {
             foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))

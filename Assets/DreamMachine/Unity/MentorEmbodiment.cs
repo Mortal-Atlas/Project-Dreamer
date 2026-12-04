@@ -126,6 +126,7 @@ namespace DreamMachine.UnityBridge
         public int UnsafeStepRejections { get; private set; }
         public Vector3 WorldPosition => _pos;
         public bool AllowSouthDoorPassage { get; set; }
+        internal float SouthDoorTravelLimit { get; set; } = -3.6f;
         public float YawDegrees => _yawDeg;
         public bool Walking { get; private set; }
         public MentorBedPhase BedPhase => _bedPhase;
@@ -561,7 +562,7 @@ namespace DreamMachine.UnityBridge
                 // Keep adult body clearance inside the opening between the two south wall segments.
                 bool usingDoor = AllowSouthDoorPassage &&
                     _pos.x >= -.55f && _pos.x <= .95f && candidate.x >= -.55f && candidate.x <= .95f;
-                _pos.z = Mathf.Clamp(candidate.z, usingDoor ? -3.6f : -2.05f, 4.45f);
+                _pos.z = Mathf.Clamp(candidate.z, usingDoor ? SouthDoorTravelLimit : -2.05f, 4.45f);
                 if (exclusionZones != null && exclusionCount > 0)
                 {
                     // The infant can be placed into the current space between samples during a handoff.

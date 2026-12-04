@@ -93,6 +93,12 @@ namespace DreamMachine.UnityBridge
             SolidPiece(root, PrimitiveType.Cube, "South yard boundary", new Vector3(0f, .75f, -15.85f), new Vector3(31.52f, 1.5f, .18f), "#8F8A72");
             SolidPiece(root, PrimitiveType.Cube, "North yard boundary", new Vector3(0f, .75f, 15.85f), new Vector3(31.52f, 1.5f, .18f), "#8F8A72");
 
+            // A small outdoor stop on the same terrain, clear of the doorway route.
+            Piece(root, PrimitiveType.Cube, "Town green path", new Vector3(.15f, -.025f, -4.10f),
+                new Vector3(2.1f, .05f, 3.3f), "#C6B28A");
+            SolidPiece(root, PrimitiveType.Cube, "Town green seat", new Vector3(1.8f, .32f, -5.10f),
+                new Vector3(.42f, .18f, 1.52f), "#94684B");
+
             // Cutaway low curb on the camera-facing North wall so the default room view never clips or hides Arthur & Alice.
             SolidPiece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 0.10f, 4.85f), new Vector3(8.4f, 0.20f, 0.1f), "#E8D4BE");
             SolidPiece(root, PrimitiveType.Cube, "South wall left", new Vector3(-2.5f, 1.25f, -2.4f), new Vector3(3.3f, 2.5f, 0.1f), "#F4E7D6");
@@ -466,16 +472,17 @@ namespace DreamMachine.UnityBridge
             for (int i = 0; i < _livingActors.Length; i++)
                 if (_livingActors[i] == null) _livingActors[i] = _actors[life.PersonId(i)];
             int ballActor = life.BallIntent?.Actor ?? -1;
-            UpdateLearnerBedTransitions(life, ballActor);
+            if (!FamilyOutingActive) UpdateLearnerBedTransitions(life, ballActor);
             UpdateInfantRegulationAndCareAssignments(dt);
-            StepActiveTeaching(dt);
+            AdvanceFamilyOuting(motionDt);
+            if (!FamilyOutingActive) StepActiveTeaching(dt);
             for (int i = 0; i < _livingActors.Length; i++)
             {
                 Actor actor = _livingActors[i];
                 var state = life.ReadPerson(i);
                 bool ballPractice = ballActor == i;
                 bool practicing = ballPractice || i == HouseholdLife.SearchActor && _sim.PhysicalPractice?.Active == true;
-                bool goingToBed = !practicing && state.Activity == HomeActivity.Sleep;
+                bool goingToBed = !FamilyOutingActive && !practicing && state.Activity == HomeActivity.Sleep;
                 bool sleeping = goingToBed && state.Phase == HomePhase.Act;
                 Vector3 previous = actor.Pos;
                 Vector3 gait = Vector3.zero;
@@ -596,6 +603,8 @@ namespace DreamMachine.UnityBridge
                     else
                         mentorCtrl.ClearCaregivingPose();
                     if (mentorCtrl.IsHoldingInfant) seatedNow = false;
+                    mentorCtrl.AllowSouthDoorPassage = FamilyOutingActive;
+                    mentorCtrl.SouthDoorTravelLimit = -5.6f;
                     int zoneCount = BuildSafetyZonesForParent(i, out InfantSafetyZone[] safetyZones);
                     bool effectiveSleep = sleeping && !finishingHoldBeforeBed;
                     mentorCtrl.StepMentor(goal, attention, contact, teaching, seatedNow, effectiveSleep, bed, _sim.SimSeconds, motionDt,
@@ -752,6 +761,101 @@ namespace DreamMachine.UnityBridge
             DrawPractice();
         }
 
+        enum CarryOutingPhase { Idle, Boarding, Foyer, Outbound, Outdoors, Returning, Unloading }
+        CarryOutingPhase _familyOuting;
+        float _outingDwell;
+        public bool FamilyOutingActive => _familyOuting != CarryOutingPhase.Idle;
+        public bool FamilyAtTownGreen => _familyOuting == CarryOutingPhase.Outdoors;
+
+        public bool TryStartFamilyOuting()
+        {
+            if (!_ready || _sim?.Home == null || Paused || _awaitingLifeChoice || FamilyOutingActive ||
+                _sim.IsNight || _sim.SimSeconds % WorldSimulation.DayLength > 11f ||
+                _sim.Home.BallTransferRunning || _sim.Home.ActiveLookRunning ||
+                _sim.PhysicalPractice?.Active == true || _neighbor != null || _governor.TargetScale > 1f)
+                return false;
+            for (int p = 0; p < 2; p++)
+            {
+                var infant = _sim.GetInfantStateBySeat(FamilySeats.Son + p);
+                if (_careAssignments[p].Phase != CaregivingPhase.Idle || _forcedMentorSeat[p] != -1 ||
+                    infant == null || infant.BeingHeld || infant.NeedsCaregiverAttention || _squireAttempts[p] != null ||
+                    _livingActors[FamilySeats.Son + p]?.Body?.GetComponent<EmbodimentDriver>()?.HasRoot != true)
+                    return false;
+            }
+            for (int p = 0; p < 2; p++)
+            {
+                int seat = FamilySeats.Son + p;
+                _careAssignments[p] = new CareAssignment
+                {
+                    Outing = true, InfantSeat = seat, Phase = CaregivingPhase.Approaching,
+                    ReturnSpot = _livingActors[seat].Pos
+                };
+            }
+            _familyOuting = CarryOutingPhase.Boarding;
+            return true;
+        }
+
+        Vector3 FamilyOutingGoal(int parent, Vector3 position)
+        {
+            float lane = parent == FamilySeats.Father ? -.4f : .8f;
+            return _familyOuting switch
+            {
+                CarryOutingPhase.Foyer => new Vector3(lane, 0f, -.9f),
+                CarryOutingPhase.Outbound or CarryOutingPhase.Outdoors => new Vector3(lane, 0f, -5.0f),
+                CarryOutingPhase.Returning => new Vector3(lane, 0f, -.9f),
+                _ => position
+            };
+        }
+
+        void AdvanceFamilyOuting(float dt)
+        {
+            if (!FamilyOutingActive || Paused) return;
+            if (_familyOuting == CarryOutingPhase.Unloading)
+            {
+                if (_careAssignments[0].Phase == CaregivingPhase.Idle && _careAssignments[1].Phase == CaregivingPhase.Idle)
+                    _familyOuting = CarryOutingPhase.Idle;
+                return;
+            }
+
+            bool BothAtGoal()
+            {
+                for (int p = 0; p < 2; p++)
+                {
+                    Vector3 pos = _livingActors[p].Pos;
+                    Vector3 goal = FamilyOutingGoal(p, pos);
+                    if ((new Vector2(pos.x - goal.x, pos.z - goal.z)).sqrMagnitude > .23f * .23f)
+                        return false;
+                }
+                return true;
+            }
+
+            if (_familyOuting == CarryOutingPhase.Boarding &&
+                _careAssignments[0].Phase == CaregivingPhase.HoldingCradling &&
+                _careAssignments[1].Phase == CaregivingPhase.HoldingCradling)
+                _familyOuting = CarryOutingPhase.Foyer;
+            else if (_familyOuting == CarryOutingPhase.Foyer && BothAtGoal())
+                _familyOuting = CarryOutingPhase.Outbound;
+            else if (_familyOuting == CarryOutingPhase.Outbound && BothAtGoal())
+            {
+                _familyOuting = CarryOutingPhase.Outdoors;
+                _outingDwell = 1.4f;
+            }
+            else if (_familyOuting == CarryOutingPhase.Outdoors && (_outingDwell -= dt) <= 0f)
+                _familyOuting = CarryOutingPhase.Returning;
+            else if (_familyOuting == CarryOutingPhase.Returning && BothAtGoal())
+            {
+                _familyOuting = CarryOutingPhase.Unloading;
+                for (int p = 0; p < 2; p++)
+                {
+                    _careAssignments[p].Phase = CaregivingPhase.ReturningToMat;
+                    _careAssignments[p].PhaseElapsed = 0f;
+                    _careAssignments[p].LandingSpot = ComputeClearLandingSpot(FamilySeats.Son + p,
+                        _careAssignments[p].ReturnSpot);
+                    _careAssignments[p].HasLandingSpot = true;
+                }
+            }
+        }
+
         const int NeighborSpeechSeat = FamilySeats.Count;
         static readonly Vector3 NeighborEntry = new Vector3(.16f, 0f, -3.1f);
         static readonly Vector3 NeighborThreshold = new Vector3(.16f, 0f, -1.75f);
@@ -774,7 +878,7 @@ namespace DreamMachine.UnityBridge
                 _neighborWorld = _sim;
             }
             var skeleton = _sim.Skeleton;
-            if (_neighbor == null && skeleton.Visit.Present)
+            if (_neighbor == null && skeleton.Visit.Present && !FamilyOutingActive)
             {
                 var persona = VisitorRoster.All[0];
                 var spec = new PersonSpec
@@ -957,9 +1061,15 @@ namespace DreamMachine.UnityBridge
                     controls.SetParent(parent, false);
                     controls.anchorMin = new Vector2(.03f, .01f); controls.anchorMax = new Vector2(.97f, .20f);
                     controls.offsetMin = controls.offsetMax = Vector2.zero;
-                    AddTimeButton(controls, "Next person", 0f, .43f, () => { _lifeFocus = (_lifeFocus + 1) % 4; RefreshLife(); });
-                    AddTimeButton(controls, "History day", .43f, .76f, () => { _historyDaysBack = (_historyDaysBack + 1) % (_sim.DayIndex + 1); RefreshLife(); });
-                    AddTimeButton(controls, "Close", .76f, 1f, () => _workspace.Toggle(LifeTray));
+                    AddTimeButton(controls, "Next person", 0f, .28f, () => { _lifeFocus = (_lifeFocus + 1) % 4; RefreshLife(); });
+                    AddTimeButton(controls, "History day", .28f, .57f, () => { _historyDaysBack = (_historyDaysBack + 1) % (_sim.DayIndex + 1); RefreshLife(); });
+                    AddTimeButton(controls, "Outing", .57f, .79f, () =>
+                    {
+                        if (!TryStartFamilyOuting())
+                            _practiceStatus = "The family needs a free morning with both learners settled.";
+                        RefreshLife();
+                    });
+                    AddTimeButton(controls, "Close", .79f, 1f, () => _workspace.Toggle(LifeTray));
                 }, () => _lifeText = null, RefreshLife);
         }
 
@@ -977,6 +1087,8 @@ namespace DreamMachine.UnityBridge
             var child = _sim.Find(id);
             var text = new StringBuilder(600);
             text.AppendLine($"{LivingName(_pop.Find(id))}  ·  Day {_sim.DayIndex + 1}");
+            if (FamilyOutingActive)
+                text.AppendLine(FamilyAtTownGreen ? "At the town green" : "Family outing in progress");
             if (_sim.Skeleton.Travel.Place != "home")
                 text.AppendLine($"Scheduled outing · {_sim.Skeleton.Travel.Place}");
             if (_sim.Skeleton.Visit.Present && !_sim.Skeleton.Visit.ParentGreeted)

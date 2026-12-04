@@ -80,7 +80,7 @@ namespace DreamMachine.UnityBridge
             ManipulationInitiation? initiationOverride = null)
         {
             int slot = seat - 2;
-            if (driver == null || infant == null || !driver.HasRoot || infant.BeingHeld ||
+            if (FamilyOutingActive || driver == null || infant == null || !driver.HasRoot || infant.BeingHeld ||
                 infant.NeedsCaregiverAttention || _squireAttempts[slot] != null || _sim.Home.BallTransferRunning ||
                 _sim.PhysicalPractice?.Active == true) return false;
             var rig = driver.GetComponent<SegmentedBody>();

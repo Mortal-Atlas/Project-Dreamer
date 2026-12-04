@@ -979,6 +979,12 @@ namespace DreamMachine.UnityBridge
             try
             {
                 if (_remote != null && _remote.Active) return;
+                if (FamilyOutingActive)
+                {
+                    _practiceStatus = "Save after both learners are safely back on the mat.";
+                    RefreshPractice();
+                    return;
+                }
                 if (_sim.Home?.BallTransferRunning == true || _sim.Home?.ActiveLookRunning == true || _sim.PhysicalPractice?.AttemptRunning == true ||
                     _sim.PhysicalPractice?.Active == true && _practiceHand != null && !_practiceHand.Settled)
                 {

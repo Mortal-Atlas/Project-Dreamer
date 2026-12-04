@@ -2,6 +2,14 @@
 
 Updated December 4, 2026.
 
+## P1-D carried outing to the town green
+
+- **Life and experience ? Outing** requests a morning outing when both parents are available and both learners are ready for supported pickup. Merlin and Marie carry the existing learner rigs through the south door to the nearby green, pause there, and return them to the mat. The physical trip uses the existing caregiver spring support and adult gait on contiguous terrain. The additive town scenes and scheduled stops remain separate.
+- The first DX12 trial reached the green and brought both learners back to the mat. Release stalled because full cradle support prevented the required floor reaction. The verified targeted rerun reduced the support near the mat, observed a ground reaction, and released the same bodies without a pose reset.
+- The regular save and restore flow is available after unloading. In-transit checkpoints remain open. Household possessions stay in the existing scene. This trip grants no locomotion milestones or caregiving trust.
+- Unity EditMode passed 243/243. The full DX12 run passed 16 tests with the three existing research cases skipped. The outing test verified both learners at the green in the existing supported rigs, grounded return, and save/reload of birth identity, age, hunger, caregiver trust, an earlier memory fixture, and the Ball's native pose. The kernel is the same one that passed Release .NET 242/242 for the caregiving slice.
+- Adult work and hobbies, physical chores and meals, wider visitor activities and relationships, and grounded cultural transmission remain open. Continue those P1-D slices before starting P2.
+
 ## Caregiving trust regression checkpoint
 
 - The prior Alice trust failure reached 0.10, the head-support contribution when the recorded relief is zero. The teaching-to-care handoff now captures distress before applying comfort and uses the same observed peak as a direct care assignment. At the end of supported soothing or feeding, the job captures discomfort before the separate return-to-mat maneuver. A completed return still gates the experience record.

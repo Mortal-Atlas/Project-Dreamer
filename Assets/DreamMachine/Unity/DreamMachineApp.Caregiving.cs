@@ -10,6 +10,7 @@ namespace DreamMachine.UnityBridge
     {
         struct CareAssignment
         {
+            public bool Outing;
             public int InfantSeat; // 2 = Arthur, 3 = Alice, -1 = none
             public CaregivingPhase Phase;
             public CareTeachingMode TeachingMode;
@@ -24,6 +25,7 @@ namespace DreamMachine.UnityBridge
             public bool HasLandingSpot;
             public bool GroundConfirmedForRelease;
             public float ReleaseProgress;
+            public float ReleaseStartSupport;
             public bool ReleasedOnReturn;
         }
 
@@ -72,6 +74,7 @@ namespace DreamMachine.UnityBridge
 
         void ResetCaregivingState()
         {
+            _familyOuting = CarryOutingPhase.Idle;
             for (int p = 0; p < 2; p++)
             {
                 _careAssignments[p] = new CareAssignment { InfantSeat = -1, Phase = CaregivingPhase.Idle };
@@ -88,6 +91,7 @@ namespace DreamMachine.UnityBridge
 
         void OnLivingMorningWake()
         {
+            if (FamilyOutingActive) return;
             for (int p = 0; p < 2; p++)
             {
                 _caregiverCooldown[p] = 0.6f;
@@ -281,6 +285,8 @@ namespace DreamMachine.UnityBridge
                         infant.ExpressNaturalNeed(InfantNeedKind.Lonely, child.Body, child.State.Emotions, 0.54f);
                 }
             }
+
+            if (FamilyOutingActive) return;
 
             // 2. Assign free parents (Merlin & Marie) to respond physically when Arthur or Alice needs care,
             // or kneel & engage in stage-appropriate play/teaching when comfortable.
@@ -832,7 +838,8 @@ namespace DreamMachine.UnityBridge
                         TriggerCaregiverSpeechBurst(parentSeat, 0.85f);
                         job.HeardVoice = true;
                     }
-                    infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, false, true, false, dt * 0.35f);
+                    if (!job.Outing)
+                        infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, false, true, false, dt * 0.35f);
                     if (job.PhaseElapsed >= 0.85f)
                     {
                         job.Phase = CaregivingPhase.PickingUp;
@@ -855,12 +862,12 @@ namespace DreamMachine.UnityBridge
                     if (driver != null)
                         driver.SetCaregiverHold(true, supportWeight, mentor.InfantCradleWorldPos, mentor.InfantChestSupportWorldPos,
                             mentor.InfantHeadSupportWorldPos, mentor.InfantCradleWorldRot, true);
-                    infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, true, true, true, dt * 0.65f);
+                    if (!job.Outing)
+                        infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, true, true, true, dt * 0.65f);
                     if (job.PhaseElapsed >= 0.95f)
                     {
-                        job.Phase = job.ActiveNeed == InfantNeedKind.Hungry
-                            ? CaregivingPhase.Feeding
-                            : CaregivingPhase.SoothingRocking;
+                        job.Phase = job.Outing ? CaregivingPhase.HoldingCradling :
+                            job.ActiveNeed == InfantNeedKind.Hungry ? CaregivingPhase.Feeding : CaregivingPhase.SoothingRocking;
                         job.PhaseElapsed = 0f;
                         TriggerCaregiverSpeechBurst(parentSeat, 0.95f);
                     }
@@ -883,6 +890,14 @@ namespace DreamMachine.UnityBridge
                     if (driver != null)
                         driver.SetCaregiverHold(true, 1f, mentor.InfantCradleWorldPos, mentor.InfantChestSupportWorldPos,
                             mentor.InfantHeadSupportWorldPos, mentor.InfantCradleWorldRot, true);
+                    if (job.Outing)
+                    {
+                        bool settledInArms = driver != null && driver.IsHeldByCaregiver && driver.IsHeadSupported &&
+                            Vector3.Distance(driver.WorldPosition, mentor.InfantCradleWorldPos) < .48f;
+                        if (settledInArms) goal = FamilyOutingGoal(parentSeat, mentor.WorldPosition);
+                        attention = goal + Vector3.up * 1.1f;
+                        break;
+                    }
                     infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat,
                         feeding: isFeeding, soothing: true, speaking: true, headSupported: true, dt);
 
@@ -919,6 +934,16 @@ namespace DreamMachine.UnityBridge
 
                     if (!job.ReleasedOnReturn)
                     {
+                        if (job.Outing && job.ReleaseProgress <= 0f && job.PhaseElapsed < 0.56f &&
+                            Vector3.Distance(mentor.WorldPosition, returnStage) > .24f)
+                        {
+                            job.PhaseElapsed = 0f;
+                            mentor.SetCaregivingPose(kneeling: false, holding: true, rocking: false, feeding: false, landSpot);
+                            if (driver != null)
+                                driver.SetCaregiverHold(true, 1f, mentor.InfantCradleWorldPos, mentor.InfantChestSupportWorldPos,
+                                    mentor.InfantHeadSupportWorldPos, mentor.InfantCradleWorldRot, true);
+                            break;
+                        }
                         mentor.SetCaregivingPose(kneeling: true, holding: true, rocking: false, feeding: false, landSpot);
                         float lowerT = Mathf.Clamp01(job.PhaseElapsed / 0.56f);
                         Vector3 lowerPos = Vector3.Lerp(mentor.InfantCradleWorldPos, landSpot + Vector3.up * 0.07f, lowerT);
@@ -926,15 +951,22 @@ namespace DreamMachine.UnityBridge
                         Vector3 lowerHead = Vector3.Lerp(mentor.InfantHeadSupportWorldPos, landSpot + new Vector3(0f, 0.075f, -0.18f), lowerT);
                         Quaternion lowerRot = Quaternion.Slerp(mentor.InfantCradleWorldRot, Quaternion.Euler(88f, driver != null ? driver.WorldYawDeg : 0f, 0f) * Quaternion.Euler(0f, 180f, 0f), lowerT);
 
+                        // Transfer some weight to the mat before requiring a measured ground reaction.
+                        float supportWeight = job.Outing
+                            ? 1f - .75f * Mathf.Clamp01((job.PhaseElapsed - .56f) / 1f)
+                            : 1f;
                         bool physFloorContact = driver == null || (driver.HasGroundContact && driver.TotalGroundReactionForceN > 3.5f);
-                        if (job.PhaseElapsed >= 0.45f && (physFloorContact || job.PhaseElapsed >= 1.25f))
+                        if (!job.GroundConfirmedForRelease && job.PhaseElapsed >= 0.45f &&
+                            (physFloorContact || (!job.Outing && job.PhaseElapsed >= 1.25f)))
+                        {
                             job.GroundConfirmedForRelease = true;
+                            job.ReleaseStartSupport = supportWeight;
+                        }
 
-                        float supportWeight = 1f;
                         if (job.GroundConfirmedForRelease)
                         {
                             job.ReleaseProgress = Mathf.Clamp01(job.ReleaseProgress + dt / 0.34f);
-                            supportWeight = 1f - job.ReleaseProgress;
+                            supportWeight = (job.Outing ? job.ReleaseStartSupport : 1f) * (1f - job.ReleaseProgress);
                         }
 
                         if (driver != null)
@@ -950,9 +982,10 @@ namespace DreamMachine.UnityBridge
                             if (driver != null)
                             {
                                 driver.SetCaregiverHold(false, 0f, lowerPos, lowerChest, lowerHead, lowerRot, false);
-                                driver.PreservePhysicalPlacement(driver.WorldPosition, driver.WorldYawDeg,
-                                    BodyGrowth.HeightFraction(child.Body.AgeDays),
-                                    infant.PostureMode <= InfantPostureMode.ProneTummyTime, infant.PostureMode);
+                                if (!job.Outing)
+                                    driver.PreservePhysicalPlacement(driver.WorldPosition, driver.WorldYawDeg,
+                                        BodyGrowth.HeightFraction(child.Body.AgeDays),
+                                        infant.PostureMode <= InfantPostureMode.ProneTummyTime, infant.PostureMode);
                                 infant.LastPhysicalPosX = driver.WorldPosition.x;
                                 infant.LastPhysicalPosZ = driver.WorldPosition.z;
                                 infant.LastPhysicalYawDeg = driver.WorldYawDeg;
@@ -967,8 +1000,9 @@ namespace DreamMachine.UnityBridge
                         {
                             string caregiverName = parentSeat == FamilySeats.Father ? "Merlin" : "Marie";
                             string careAction = job.ActiveNeed == InfantNeedKind.Hungry ? "feeding-and-cradling" : "holding-and-soothing";
-                            RecordNativeCaregiving(learnerId, parentSeat, caregiverName, job.ActiveNeed, careAction,
-                                job.DiscomfortAtStart, job.DiscomfortAfterSupportedCare ?? infant.Discomfort, job.HeardVoice);
+                            if (!job.Outing)
+                                RecordNativeCaregiving(learnerId, parentSeat, caregiverName, job.ActiveNeed, careAction,
+                                    job.DiscomfortAtStart, job.DiscomfortAfterSupportedCare ?? infant.Discomfort, job.HeardVoice);
                             infant.CarePhase = CaregivingPhase.Idle;
                             job.Phase = CaregivingPhase.Idle;
                             job.InfantSeat = -1;
