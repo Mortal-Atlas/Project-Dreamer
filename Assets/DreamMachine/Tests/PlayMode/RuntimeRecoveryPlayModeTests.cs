@@ -1981,6 +1981,181 @@ namespace DreamMachine.PlayModeTests
             File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p1a-teaching-language-metrics.csv")), p1aCsv.ToString());
         }
 
+        [UnityTest]
+        public IEnumerator IndependentPlayNeurodiversityAndAccommodationsPlayMode()
+        {
+            string checkpointPath = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(checkpointPath, checkpointPath + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+
+            _appGo = new GameObject("DreamMachineP1BPlayNeurodiversityTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+            for (int n = 0; n < 12; n++) yield return new WaitForFixedUpdate();
+
+            WorldSimulation sim = app.Simulation;
+            SimChild son = sim.Find("son");
+            SimChild daughter = sim.Find("daughter");
+            var sonDev = son.State.Development;
+            var daughterDev = daughter.State.Development;
+            var sonInfant = sim.GetInfantState("son");
+
+            // Distinct seeded profiles without uniform stereotypes
+            Assert.AreNotEqual(sonDev.Profile.PreferredRoundness, daughterDev.Profile.PreferredRoundness);
+            Assert.AreNotEqual(sonDev.Profile.AuditorySensitivity, daughterDev.Profile.AuditorySensitivity);
+
+            EmbodimentDriver arthur = null;
+            EmbodimentDriver alice = null;
+            foreach (var d in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+            {
+                if (d.GetComponent<SegmentedBody>().PersonId == "son") arthur = d;
+                else if (d.GetComponent<SegmentedBody>().PersonId == "daughter") alice = d;
+            }
+            Assert.IsNotNull(arthur);
+            Assert.IsNotNull(alice);
+
+            var blockA = GameObject.Find("Block A").GetComponent<Rigidbody>();
+            var roundPiece = GameObject.Find("Round piece").GetComponent<Rigidbody>();
+            var ball = GameObject.Find("Ball").GetComponent<Rigidbody>();
+            void PlaceProp(Rigidbody rb, Vector3 pos)
+            {
+                rb.transform.SetPositionAndRotation(pos, Quaternion.identity);
+                rb.position = pos;
+                rb.rotation = Quaternion.identity;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+            void KeepCalm()
+            {
+                son.Body.Hunger = daughter.Body.Hunger = 0f;
+                sonInfant.Loneliness = sonInfant.Discomfort = sonInfant.CryIntensity = 0f;
+                sonInfant.PrimaryNeed = InfantNeedKind.None;
+                var dInf = sim.GetInfantState("daughter");
+                dInf.Loneliness = dInf.Discomfort = dInf.CryIntensity = 0f;
+                dInf.PrimaryNeed = InfantNeedKind.None;
+            }
+
+            string footageDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "footage"));
+            Directory.CreateDirectory(footageDir);
+            bool render = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+            void CaptureShot(string fileName)
+            {
+                if (render && Camera.main != null)
+                    CaptureCameraPng(Camera.main, Path.Combine(footageDir, fileName), 640, 360);
+            }
+
+            Vector3 arthurHome = arthur.WorldPosition;
+            son.Body.AgeDays = 600f;
+            daughter.Body.AgeDays = 600f;
+            sonInfant.Milestones.Crawling = true;
+            yield return null;
+            arthur.PreservePhysicalPlacement(arthurHome, 0f, BodyGrowth.HeightFraction(600f), lying: true, InfantPostureMode.Supine);
+            PlaceProp(ball, arthurHome + new Vector3(-1.3f, .125f, -.9f));
+            PlaceProp(blockA, arthurHome + new Vector3(.26f, .073f, -.25f));
+            PlaceProp(roundPiece, arthurHome + new Vector3(-.28f, .054f, -.22f));
+            Physics.SyncTransforms();
+
+            app.SetDemoCamera(arthurHome + Vector3.up * .25f, 165f, 38f, 2.5f);
+
+            // 1. Solitary play + emergent perceptual interest from lived physical focus
+            SensoryFeatureCue blockCue = app.PerceivePropFeatures(blockA, 1f);
+            for (int n = 0; n < 12; n++)
+            {
+                KeepCalm();
+                sonDev.StepRegulationAndPlay(sim.TickCount + n, .2f, .14f, .15f,
+                    peerNearby: false, peerSharingMaterials: false, sharedGoalAvailable: false,
+                    energy: .85f, curiosity: .85f, blockCue);
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.AreEqual(SocialPlayForm.Solitary, sonDev.CurrentPlayForm);
+            float emergedInterest = sonDev.ReadInterestFor(blockCue);
+            Assert.Greater(emergedInterest, 0.35f);
+            CaptureShot("p1b_01_solitary_interest.png");
+
+            // 2. Voluntary Parallel play alongside Alice (no forced sharing or eye contact)
+            sonDev.Profile.SocialInitiationThreshold = 0.25f;
+            sonDev.SensoryLoad = 0.16f;
+            sonDev.StepRegulationAndPlay(sim.TickCount + 20, .3f, .15f, .18f,
+                peerNearby: true, peerSharingMaterials: false, sharedGoalAvailable: false,
+                energy: .85f, curiosity: .80f);
+            Assert.AreEqual(SocialPlayForm.Parallel, sonDev.CurrentPlayForm);
+            for (int n = 0; n < 6; n++) { KeepCalm(); yield return new WaitForFixedUpdate(); }
+            CaptureShot("p1b_02_parallel_play.png");
+
+            // 3. Sensory load triggers harmless regulatory stimming; mentor respects rather than punishes
+            sonDev.SensoryLoad = 0.78f;
+            float wbBeforeStim = sonDev.WellBeing;
+            for (int n = 0; n < 6; n++)
+            {
+                sonDev.StepRegulationAndPlay(sim.TickCount + 30 + n, .25f, .25f, .25f,
+                    peerNearby: false, peerSharingMaterials: false, sharedGoalAvailable: false,
+                    energy: .80f, curiosity: .60f);
+            }
+            Assert.GreaterOrEqual(sonDev.StimRegulationEpisodes, 1);
+            Assert.Less(sonDev.SensoryLoad, 0.78f);
+            Assert.GreaterOrEqual(sonDev.WellBeing, wbBeforeStim);
+            CaptureShot("p1b_03_stim_regulation.png");
+
+            // When stim regulation is active under overload, lesson backs off cleanly without suppressing stim
+            sonDev.SensoryLoad = 0.65f;
+            sonDev.ActiveStim = StimBehavior.GentleRock;
+            Assert.IsTrue(app.TryStartActiveLesson(FamilySeats.Mother, "son", HouseholdBody.BlockA, TeachingStrategy.VisualDemo));
+            for (int n = 0; n < 30 && sim.ActiveLessons[0].IsActive; n++)
+            {
+                KeepCalm();
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.IsTrue(sim.ActiveLessons[0].LearnerDeclined || !sim.ActiveLessons[0].AttemptStarted);
+            Assert.GreaterOrEqual(sonDev.StimRegulationEpisodes, 1);
+
+            // 4. Advance transition notice + matched accommodations + Cooperative play + checkpoint restore
+            sim.RecordRoutineTransition("daughter", RoutineKind.TidyUp, advanceNotice: true);
+            Assert.AreEqual(1, daughterDev.AdvanceNoticesReceived);
+
+            sonDev.SensoryLoad = 0.58f;
+            sonDev.Profile.Distractibility = 0.85f;
+            sonDev.Profile.SustainedAttentionSpan = 0.25f;
+            sonDev.Profile.ActivityNeed = 0.80f;
+            sonDev.EvaluateSelfSelectedGoal(0.65f, 3.0f, alignedWithInterest: true, AccommodationFlags.None,
+                out float unaccommProg, out _);
+            AccommodationFlags matched = AccommodationFlags.ShortChunkedSteps |
+                                         AccommodationFlags.QuietLowStimEnvironment |
+                                         AccommodationFlags.MovementBreakAllowed |
+                                         AccommodationFlags.VisualSupportCue;
+            sim.ApplyLearnerAccommodations("son", matched);
+            sonDev.EvaluateSelfSelectedGoal(0.65f, 3.0f, alignedWithInterest: true, matched,
+                out float accommProg, out _);
+            Assert.Greater(accommProg, unaccommProg + 0.15f);
+
+            sonDev.SensoryLoad = 0.15f;
+            sonDev.StepRegulationAndPlay(sim.TickCount + 60, .4f, .14f, .14f,
+                peerNearby: true, peerSharingMaterials: true, sharedGoalAvailable: true,
+                energy: .88f, curiosity: .90f);
+            Assert.AreEqual(SocialPlayForm.Cooperative, sonDev.CurrentPlayForm);
+            CaptureShot("p1b_04_cooperative_play.png");
+
+            WorldSimulation restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
+            var restoredSonDev = restored.Find("son").State.Development;
+            Assert.AreEqual(emergedInterest, restoredSonDev.ReadInterestFor(blockCue), 1e-3f);
+            Assert.AreEqual(matched, restoredSonDev.ActiveAccommodations);
+
+            var csv = new StringBuilder();
+            csv.AppendLine("metric,value");
+            csv.AppendLine($"solitary_count,{sonDev.PlayFormCounts[(int)SocialPlayForm.Solitary]}");
+            csv.AppendLine($"parallel_count,{sonDev.PlayFormCounts[(int)SocialPlayForm.Parallel]}");
+            csv.AppendLine($"cooperative_count,{sonDev.PlayFormCounts[(int)SocialPlayForm.Cooperative]}");
+            csv.AppendLine($"stim_episodes,{sonDev.StimRegulationEpisodes}");
+            csv.AppendLine(System.FormattableString.Invariant($"emerged_interest,{emergedInterest:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"unaccommodated_goal_prog,{unaccommProg:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"accommodated_goal_prog,{accommProg:F4}"));
+            csv.AppendLine($"daughter_advance_notices,{daughterDev.AdvanceNoticesReceived}");
+            csv.AppendLine(System.FormattableString.Invariant($"well_being,{sonDev.WellBeing:F4}"));
+            File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p1b-play-neurodiversity-metrics.csv")), csv.ToString());
+        }
+
         static void ClickRuntimeButton(string name)
         {
             foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))

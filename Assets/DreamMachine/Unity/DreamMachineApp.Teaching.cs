@@ -121,7 +121,8 @@ namespace DreamMachine.UnityBridge
                 {
                     case LessonPhase.Invite:
                     {
-                        if (child.Body.Energy < 0.24f || infant.Discomfort > 0.45f)
+                        if (child.Body.Energy < 0.24f || infant.Discomfort > 0.45f ||
+                            (child.State.Development.ActiveStim != StimBehavior.None && child.State.Development.SensoryLoad > 0.56f))
                         {
                             session.RecordLearnerDecline();
                             break;
@@ -264,6 +265,8 @@ namespace DreamMachine.UnityBridge
                             _sim.SpeakHouseholdUtterance(session.MentorSeat, seat, UtteranceKind.MentorToLearner,
                                 SpeechProsody.Encouraging, feedback, cue, distractors,
                                 mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: joint);
+                            child.State.Development.StepRegulationAndPlay(_sim.TickCount, 0.1f, 0.25f, 0.25f,
+                                false, false, false, child.Body.Energy, infant.PersistentCuriosity, cue);
                             session.FeedbackSpoken = true;
                         }
                         if (session.PhaseElapsed >= 0.70f)

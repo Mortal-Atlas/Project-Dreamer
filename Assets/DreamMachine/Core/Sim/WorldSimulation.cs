@@ -453,6 +453,48 @@ namespace DreamMachine.Sim
             return score;
         }
 
+        public void ApplyLearnerAccommodations(string learnerId, AccommodationFlags flags)
+        {
+            SimChild child = Find(learnerId);
+            if (child == null) return;
+            child.State.Development.ActiveAccommodations = flags;
+            child.State.Library.AppendExperience("accomm:" + learnerId,
+                $"Applied individualized accommodations: {flags}",
+                $"tick={TickCount}, flags={(int)flags}",
+                0.75f, TickCount, "adaptive-support");
+        }
+
+        public void RecordRoutineTransition(string learnerId, RoutineKind routine, bool advanceNotice)
+        {
+            SimChild child = Find(learnerId);
+            if (child == null) return;
+            child.State.Development.HandleRoutineTransition(routine, advanceNotice);
+            child.State.Library.AppendExperience("routine:" + routine,
+                $"Routine transition to {routine} (notice={advanceNotice})",
+                FormattableString.Invariant($"tick={TickCount}, sensory={child.State.Development.SensoryLoad:0.00}, wellBeing={child.State.Development.WellBeing:0.00}"),
+                child.State.Development.WellBeing, TickCount, "adaptive-routine");
+        }
+
+        void StepDevelopmentAndPlay(bool night)
+        {
+            if (night || (TickCount & 15) != 0 || Children.Count == 0) return;
+            float ambientNoise = Conversation.TryGetActive(SimSeconds, out SpeechUtterance active)
+                ? active.Loudness * 0.85f
+                : 0.14f;
+            for (int i = 0; i < Children.Count; i++)
+            {
+                SimChild child = Children[i];
+                InfantState infant = GetInfantState(child.Spec.Id);
+                float cur = infant != null ? infant.PersistentCuriosity : child.State.Emotions.Curiosity;
+                float en = child.Body.Energy;
+                bool peerNear = Children.Count > 1;
+                bool sharing = Home != null && Children.Count > 1 && Home.ReadPerson(2).Activity == Home.ReadPerson(3).Activity;
+                bool sharedGoal = sharing && Home != null && Home.ReadPerson(2).Activity == HomeActivity.Stack;
+                child.State.Development.StepRegulationAndPlay(TickCount, Dt * 16f, ambientNoise, 0.25f,
+                    peerNear, sharing, sharedGoal, en, cur);
+            }
+        }
+
         public void RecordHouseholdManipulation(string learnerId, HouseholdBody objectId,
             HouseholdManipulation result, int contacts)
         {
@@ -655,6 +697,7 @@ namespace DreamMachine.Sim
             }
             Skeleton?.Step(this, night);
             Conversation.StepAutoConversation(this, night);
+            StepDevelopmentAndPlay(night);
         }
 
         public int RunTicks(int count)

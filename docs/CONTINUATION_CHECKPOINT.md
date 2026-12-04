@@ -2,6 +2,27 @@
 
 Updated December 3, 2026.
 
+## P1-B Independent Play, Neurodiversity & Adaptive Development (`integration/dreamer-unified`)
+
+- **Parten's Six Voluntary Forms of Play & Emergent Personal Interests (`NeurodiversityAndPlay.cs`, `LifeCycle.cs`, `WorldSimulation.cs`):**
+  - Implemented `SocialPlayForm` (`Unoccupied`, `Solitary`, `Onlooker`, `Parallel`, `Associative`, `Cooperative`) inside `AdaptiveDevelopmentState` as emergent context-dependent choices driven by sensory load, social initiation threshold, curiosity, peer proximity, material sharing, and shared goals — never as a compulsory ladder or conformity requirement.
+  - Added emergent perceptual `PersonalInterests` keyed strictly by `SensoryFeatureCue.FeatureKey()` (color/roundness/size/motion affordance affinity rather than hardcoded object IDs) and persisted alongside accommodations and regulation state in `AgentPersistentState.ToData` / `FromJson` (`WorldCheckpoint` compatible).
+- **Individualized Neurodevelopmental Profiles, Stimming, Routines & Accommodations (`NeurodiversityAndPlay.cs`, `WorldSimulation.cs`, `DreamMachineApp.Teaching.cs`):**
+  - Added continuous non-stereotyped `NeurodevelopmentalProfile` seeded per birth seed (ADHD-inspired attention/distractibility/activity/hyperfocus dimensions, autism-inspired sensory thresholds/predictability/processing pace/social initiation, and individualized sensory preferences).
+  - Implemented harmless self-regulation stimming (`StimBehavior`: `HandFlap`, `GentleRock`, `PaceMove`, `RhythmicTap`, `HumRepeat`) with empirical regulation-effectiveness learning; stims reduce `SensoryLoad` and raise `WellBeing`, and active lessons in `DreamMachineApp.Teaching.cs` back off respectfully instead of suppressing or interrupting stim regulation.
+  - Implemented `RoutineKind` transitions with `advanceNotice` buffering (`HandleRoutineTransition`, `RecordRoutineTransition`) and `AccommodationFlags` (`ShortChunkedSteps`, `AdvanceTransitionNotice`, `QuietLowStimEnvironment`, `MovementBreakAllowed`, `VisualSupportCue`, `ParallelCompanionship`, `ExtraProcessingTime`) evaluated strictly on learner-selected goal progress, well-being, and autonomy.
+- **Verified Results (`NeurodiversityAndPlayTests.cs`, `RuntimeRecoveryPlayModeTests.cs`, `docs/evidence/p1b-play-neurodiversity-metrics.csv`):**
+  - Meta/GUID & JSON gates (`verify_slice.ps1`): `0` duplicates, `0` missing, `0` orphans; JSON manifests valid.
+  - Headless Release `.NET` (`DreamMachine.Core.Tests`): **234/234 passed** (`0` failed, `0` skipped, including `5/5` in `NeurodiversityAndPlayTests`).
+  - Release `.NET` CLI benchmarks (`DreamMachine.Cli`): `--benchmark` = `5,322.6 ticks/s` (`0.376 s`, `266.13x`); `--benchmark --living` = `5,154.8 ticks/s` (`0.388 s`, `257.74x`, `160` records, `394,152 B` allocated — `0 B` allocation increase over P1-A, `32,343 B` checkpoint).
+  - Unity 6000.3.19f1 EditMode: **235/235 passed** (`0` failed, `0` skipped, exit `0`).
+  - Unity 6000.3.19f1 DX12 PlayMode: **12 passed, 0 failed, 1 skipped (`[Explicit] SquireMultiConfigStackingBlockerPlayMode`)** (exit `0`), visually inspected via 2x2 DX12 contact sheet (`p1b_01_solitary_interest.png` through `p1b_04_cooperative_play.png`):
+    - `IndependentPlayNeurodiversityAndAccommodationsPlayMode` (`1.065 s`): **Passed** — `solitary_count = 19`, `parallel_count = 2`, `cooperative_count = 1`, `stim_episodes = 1`, `emerged_interest = 1.0000`, `unaccommodated_goal_prog = 0.4459` -> `accommodated_goal_prog = 1.0000`, `daughter_advance_notices = 1`, `well_being = 1.0000`, clean `CaptureCheckpoint` / `RestoreCheckpoint` round-trip.
+    - All 11 prior regression & P1-A PlayMode tests **Passed** (`UninterruptedSevenDayDevelopmentSafetyAndContinuityPlayMode` `45.964 s`, `PhysicalContinuityFurnitureSittingAndSleepingPlayMode` `19.685 s`, `CompleteParentInfantCaregivingSequencesAndContinuousFootagePlayMode` `15.806 s`, `LoadSaveButtonRestoresDevelopmentAndNativeHouseholdBodies` `8.881 s`, `ActiveTeachingGroundedLanguageAndIndependentExplorationPlayMode` `5.393 s`, `SustainedGroundedLocomotionMentorsNewbornsAndCameraPlayMode` `4.895 s`, `SquireImperfectGraspCarryThrowAndPersistencePlayMode` `3.825 s`, `SquireLiftsAndDropsThroughLivePalmContact` `1.731 s`, `ClosedLoopPhysicalLearningOvernightConsolidationAndCheckpointWorkInPlayMode` `0.548 s`, `MentorMotionIsBoundedAtTwoControllerSampleRates` `0.074 s`, `AudioRigDefaultsQuietAndEnforcesIndependentChannelControls` `0.026 s`).
+- **Scope Notes & Limitations:**
+  - Profiles, stimming, and accommodations model functional cognitive/sensory mechanisms and accommodations rather than clinical diagnoses or subjective qualia claims.
+  - Supine single-hand stacking (`[Explicit] SquireMultiConfigStackingBlockerPlayMode`) remains intentionally deferred until seated manipulation, bilateral coordination, and finger/thumb control.
+
 ## P1-A Sensory Grounding & Autonomy Audit (`integration/dreamer-unified`)
 
 - **Real Joint-Attention Measurement & Perceptual Geometry Isolation (`DreamMachineApp.Teaching.cs`):**
