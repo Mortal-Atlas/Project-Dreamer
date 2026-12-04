@@ -862,6 +862,10 @@ namespace DreamMachine.UnityBridge
             var child = _sim.Find(id);
             var text = new StringBuilder(600);
             text.AppendLine($"{LivingName(_pop.Find(id))}  ·  Day {_sim.DayIndex + 1}");
+            if (_sim.Skeleton.Travel.Place != "home")
+                text.AppendLine($"Scheduled outing · {_sim.Skeleton.Travel.Place}");
+            if (_sim.Skeleton.Visit.Present && !_sim.Skeleton.Visit.ParentGreeted)
+                text.AppendLine("Neighbor visit scheduled");
             string target = p.Item >= 0 ? HouseholdLife.ItemName(p.Item) : p.Person >= 0 ? LivingName(_pop.Find(home.PersonId(p.Person))) : "—";
             text.AppendLine($"{p.Activity}  ·  {p.Phase}");
             text.AppendLine($"Attention  {target}\nSelection  {p.Reason}");

@@ -114,6 +114,7 @@ namespace DreamMachine.Social
 
     public struct VisitState
     {
+        public int VisitorNameId;
         public bool Present;
         public bool ParentGreeted;
         public bool SaidGoodbye;
@@ -129,12 +130,14 @@ namespace DreamMachine.Social
             new VisitorPersona { NameId = 2, Role = 2, VoicePitch = 210f, VoiceLoudness = 0.3f, SignatureMotifId = 0, Recurring = false }
         };
 
-        public static bool TryArrive(int ageDays, int index, int tick, out VisitState visit)
+        public static bool TryArrive(int ageDays, int index, int tick, out VisitState visit,
+            bool parentGreetingObserved = true)
         {
             visit = default;
             if (ageDays < TownContract.AttachmentAgeDays || index < 0 || index >= All.Length) return false;
+            visit.VisitorNameId = All[index].NameId;
             visit.Present = true;
-            visit.ParentGreeted = true;
+            visit.ParentGreeted = parentGreetingObserved;
             visit.ArriveTick = tick;
             return true;
         }
@@ -143,9 +146,9 @@ namespace DreamMachine.Social
 
         public static bool TryLeave(ref VisitState visit, int tick)
         {
-            if (!visit.Present || !visit.ParentGreeted) return false;
+            if (!visit.Present) return false;
             visit.Present = false;
-            visit.SaidGoodbye = true;
+            visit.SaidGoodbye = visit.ParentGreeted;
             visit.LeaveTick = tick;
             return true;
         }

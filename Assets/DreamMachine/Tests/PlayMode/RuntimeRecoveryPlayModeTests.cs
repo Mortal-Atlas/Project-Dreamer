@@ -2454,6 +2454,51 @@ namespace DreamMachine.PlayModeTests
             File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p1c-pressure-metrics.csv")), csv.ToString());
         }
 
+        [UnityTest]
+        public IEnumerator HouseholdScheduleAndPhysicalSaveContinueInTheMainScene()
+        {
+            string checkpoint = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(checkpoint, checkpoint + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+            _appGo = new GameObject("DreamMachineHouseholdScheduleTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+
+            WorldSimulation sim = app.Simulation;
+            sim.Find("son").Body.AgeDays = TownContract.AttachmentAgeDays;
+            sim.Find("daughter").Body.AgeDays = TownContract.AttachmentAgeDays;
+            sim.SimSeconds = 1.8f;
+            for (int n = 0; n < 40 && !sim.Skeleton.Visit.Present; n++)
+                yield return new WaitForFixedUpdate();
+            Assert.IsTrue(sim.Skeleton.Visit.Present);
+            Assert.AreEqual(LocationId.Home, sim.Skeleton.Place);
+            Assert.IsFalse(sim.Skeleton.Visit.ParentGreeted);
+
+            sim.SimSeconds = 21.8f;
+            for (int n = 0; n < 40 && sim.Skeleton.Travel.Place != "playground"; n++)
+                yield return new WaitForFixedUpdate();
+            Assert.AreEqual("playground", sim.Skeleton.Travel.Place);
+            Assert.IsFalse(sim.Skeleton.Visit.Present);
+            Assert.IsFalse(sim.Skeleton.Visit.SaidGoodbye);
+
+            app.PauseSimulation();
+            int savedTick = sim.TickCount;
+            app.SaveAll();
+            Assert.IsTrue(File.Exists(checkpoint));
+            app.RestoreWorld();
+            yield return null;
+            Assert.AreNotSame(sim, app.Simulation);
+            Assert.AreEqual(savedTick, app.Simulation.TickCount);
+            Assert.AreEqual("playground", app.Simulation.Skeleton.Travel.Place);
+            Assert.AreEqual(sim.Find("son").Spec.BirthSeed, app.Simulation.Find("son").Spec.BirthSeed);
+            Assert.AreEqual(sim.Skeleton.Visit.VisitorNameId, app.Simulation.Skeleton.Visit.VisitorNameId);
+            Assert.IsFalse(app.Simulation.GetInfantState("son").Milestones.Walking);
+            Assert.IsTrue(app.Paused);
+        }
+
         static void ClickRuntimeButton(string name)
         {
             foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))

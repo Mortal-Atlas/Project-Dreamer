@@ -47,6 +47,7 @@ namespace DreamMachine.Sim
         int _offerSeat;
         int _nativeSkinSeats;
         int _notedDay = -1;
+        int _lastScheduledVisitDay = -1;
         bool _asked;
 
         static readonly float[] SeatX = { -1.6f, -0.6f, 0.5f, 1.4f };
@@ -172,10 +173,7 @@ namespace DreamMachine.Sim
             }
             string line = Dialogue.Poll(world.TickCount);
             if (!string.IsNullOrEmpty(line)) LastLine = line;
-            int ageDays = world.MinAgeDays() < 0f ? 0 : (int)world.MinAgeDays();
-            ConsiderVisitor(ageDays, world.TickCount);
-            if (Visit.Present && world.TickCount - Visit.ArriveTick > (int)(WorldSimulation.DayLength / WorldSimulation.Dt))
-                VisitorRoster.TryLeave(ref Visit, world.TickCount);
+            if (world.Home != null) AdvanceScheduledVisit(world, day, night);
             Director.Advance();
         }
 
@@ -185,6 +183,64 @@ namespace DreamMachine.Sim
             _phoneme[_offerSeat] = utterance.Phoneme;
             _level[_offerSeat] = utterance.Loudness;
             _pitch[_offerSeat] = utterance.PitchHz;
+        }
+
+        void AdvanceScheduledVisit(WorldSimulation world, int day, bool night)
+        {
+            const int repeatDays = 7;
+            const float arrivalSeconds = 2f;
+            const float departureSeconds = 5.5f;
+            float seconds = world.SimSeconds % WorldSimulation.DayLength;
+            bool visitWindow = !night && Place == LocationId.Home &&
+                seconds >= arrivalSeconds && seconds < departureSeconds;
+            if (Visit.Present)
+            {
+                if (!visitWindow || day != _lastScheduledVisitDay)
+                    VisitorRoster.TryLeave(ref Visit, world.TickCount);
+                return;
+            }
+            if (!visitWindow || (_lastScheduledVisitDay >= 0 && day - _lastScheduledVisitDay < repeatDays))
+                return;
+            if (!VisitorRoster.TryArrive((int)world.MinAgeDays(), 0, world.TickCount, out VisitState visit,
+                    parentGreetingObserved: false))
+                return;
+            Visit = visit;
+            _lastScheduledVisitDay = day;
+            Director.Schedule(world.TickCount, DirectorEventKind.TownVisit, FamilySeats.Mother, FamilySeats.Son);
+        }
+
+        internal bool HasTownCheckpoint => Travel.Moves > 0 || Visit.VisitorNameId > 0;
+
+        internal void WriteTownCheckpoint(BinaryWriter writer)
+        {
+            Travel.WriteCheckpoint(writer);
+            writer.Write(_lastScheduledVisitDay);
+            writer.Write(Visit.VisitorNameId);
+            writer.Write(Visit.ArriveTick);
+            writer.Write(Visit.LeaveTick);
+            writer.Write(Visit.Present);
+            writer.Write(Visit.ParentGreeted);
+            writer.Write(Visit.SaidGoodbye);
+        }
+
+        internal void ReadTownCheckpoint(BinaryReader reader, int tick, int day)
+        {
+            Travel.ReadCheckpoint(reader, Places);
+            Place = Travel.AsLocation();
+            _lastScheduledVisitDay = reader.ReadInt32();
+            Visit = new VisitState
+            {
+                VisitorNameId = reader.ReadInt32(),
+                ArriveTick = reader.ReadInt32(),
+                LeaveTick = reader.ReadInt32(),
+                Present = reader.ReadBoolean(),
+                ParentGreeted = reader.ReadBoolean(),
+                SaidGoodbye = reader.ReadBoolean()
+            };
+            if (_lastScheduledVisitDay < -1 || _lastScheduledVisitDay > day ||
+                Visit.ArriveTick < 0 || Visit.ArriveTick > tick || Visit.LeaveTick < 0 || Visit.LeaveTick > tick ||
+                (Visit.Present && Visit.VisitorNameId <= 0))
+                throw new InvalidDataException("Invalid household visit progress.");
         }
 
         public bool ConsiderVisitor(int ageDays, int tick)
@@ -218,7 +274,9 @@ namespace DreamMachine.Sim
         {
             get
             {
-                string visit = Visit.Present ? "visitor greeted" : "no visitor yet";
+                string visit = Visit.Present
+                    ? (Visit.ParentGreeted ? "visitor greeted" : "visit scheduled")
+                    : "no visit scheduled";
                 string line = LastLine.Length == 0 ? "mentor quiet" : LastLine;
                 string song = HolidaySongId == 0 ? "no song" : "song " + HolidaySongId;
                 return TownLocations.Get(Place).SceneName + "  " + song + "  " + visit + "  " + line;

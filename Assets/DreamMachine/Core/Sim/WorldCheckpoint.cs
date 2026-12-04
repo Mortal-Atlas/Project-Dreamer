@@ -36,7 +36,8 @@ namespace DreamMachine.Sim
     {
         // Version 1 stores the embedded kernel at a completed tick boundary.
         const int CheckpointVersion = 1;
-        const int HouseholdCheckpointVersion = 12;
+        const int PhysicalCheckpointVersion = 12;
+        const int TownCheckpointVersion = 13;
         const int MaxCheckpointBytes = 64 * 1024 * 1024;
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
@@ -60,6 +61,9 @@ namespace DreamMachine.Sim
         {
             if (PhysicalPractice?.AttemptRunning == true || Home?.BallTransferRunning == true || Home?.ActiveLookRunning == true)
                 throw new InvalidDataException("Wait for the supported physical interaction to finish before saving.");
+            bool hasTown = Home != null && Skeleton.HasTownCheckpoint;
+            bool hasPhysical = Home?.HasPhysicalBodyCheckpoint == true;
+            bool hasMentors = Home != null && (HasValidMentorSnapshots() || hasPhysical);
             using var payload = new MemoryStream();
             using var writer = new BinaryWriter(payload);
             writer.Write((int)Preset);
@@ -125,17 +129,19 @@ namespace DreamMachine.Sim
                 Home.WriteBallTransfer(writer);
                 WriteSkeleton(writer);
                 WriteWalkers(writer);
-                if (HasValidMentorSnapshots() || Home.HasPhysicalBodyCheckpoint) WriteMentorSnapshots(writer);
-                if (Home.HasPhysicalBodyCheckpoint) Home.WritePhysicalBodies(writer);
+                if (hasTown) writer.Write(hasMentors);
+                if (hasMentors) WriteMentorSnapshots(writer);
+                if (hasTown) writer.Write(hasPhysical);
+                if (hasPhysical) Home.WritePhysicalBodies(writer);
+                if (hasTown) Skeleton.WriteTownCheckpoint(writer);
             }
             byte[] bytes = payload.ToArray();
             using var envelope = new MemoryStream();
             using var manifest = new BinaryWriter(envelope);
             using var digest = SHA256.Create();
             manifest.Write("DreamMachine.World");
-            int version = Home == null
-                ? CheckpointVersion
-                : Home.HasPhysicalBodyCheckpoint ? HouseholdCheckpointVersion : HasValidMentorSnapshots() ? 10 : 9;
+            int version = Home == null ? CheckpointVersion :
+                hasTown ? TownCheckpointVersion : hasPhysical ? PhysicalCheckpointVersion : hasMentors ? 10 : 9;
             manifest.Write(version);
             manifest.Write(bytes.Length);
             manifest.Write(digest.ComputeHash(bytes));
@@ -151,7 +157,7 @@ namespace DreamMachine.Sim
                 if (checkpoint.Length > MaxCheckpointBytes || envelope.ReadString() != "DreamMachine.World")
                     throw new InvalidDataException("Unsupported world checkpoint.");
                 int version = envelope.ReadInt32();
-                if (version < CheckpointVersion || version > HouseholdCheckpointVersion)
+                if (version < CheckpointVersion || version > TownCheckpointVersion)
                     throw new InvalidDataException("Unsupported world checkpoint.");
                 int length = envelope.ReadInt32();
                 if (length < 0 || length != envelope.BaseStream.Length - envelope.BaseStream.Position - 32)
@@ -172,8 +178,17 @@ namespace DreamMachine.Sim
                     if (version >= 7) world.Home.ReadBallTransfer(payload, version >= 11);
                     if (version >= 8) world.ReadSkeleton(payload);
                     if (version >= 9) world.ReadWalkers(payload);
-                    if (version >= 10) world.ReadMentorSnapshots(payload);
-                    if (version >= 11) world.Home.ReadPhysicalBodies(payload);
+                    if (version >= TownCheckpointVersion)
+                    {
+                        if (payload.ReadBoolean()) world.ReadMentorSnapshots(payload);
+                        if (payload.ReadBoolean()) world.Home.ReadPhysicalBodies(payload);
+                        world.Skeleton.ReadTownCheckpoint(payload, world.TickCount, world.DayIndex);
+                    }
+                    else
+                    {
+                        if (version >= 10) world.ReadMentorSnapshots(payload);
+                        if (version >= 11) world.Home.ReadPhysicalBodies(payload);
+                    }
                 }
                 if (payload.BaseStream.Position != payload.BaseStream.Length)
                     throw new InvalidDataException("Unexpected trailing checkpoint data.");

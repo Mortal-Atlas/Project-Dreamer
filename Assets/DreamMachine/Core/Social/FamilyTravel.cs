@@ -1,3 +1,4 @@
+using System.IO;
 using DreamMachine.Sim;
 
 namespace DreamMachine.Social
@@ -57,13 +58,49 @@ namespace DreamMachine.Social
             if (!ChildAttended) UnattendedTicks++;
             if (Place != leg.Place)
             {
-                if (loader != null) loader.GoTo(leg.Place, leg.Spawn, BlendSeconds);
+                if (loader != null && !loader.GoTo(leg.Place, leg.Spawn, BlendSeconds)) return;
                 Place = leg.Place;
                 Moves++;
+                if (loader != null) loader.Loaded = loader.Preloaded = AsLocation();
             }
             if (Place == "store") SawStore = true;
             else if (Place == "playground") SawPlayground = true;
             else if (Place == "home") SawHome = true;
+        }
+
+        internal void WriteCheckpoint(BinaryWriter writer)
+        {
+            int leg = 0;
+            while (leg < Legs.Length - 1 && Legs[leg].Place != Place) leg++;
+            if (Legs[leg].Place != Place) throw new InvalidDataException("Unknown household travel stop.");
+            writer.Write((byte)leg);
+            writer.Write(Stroller);
+            writer.Write(SawStore);
+            writer.Write(SawPlayground);
+            writer.Write(SawStroller);
+            writer.Write(Moves);
+        }
+
+        internal void ReadCheckpoint(BinaryReader reader, LocationLoader loader)
+        {
+            int legIndex = reader.ReadByte();
+            if (legIndex >= Legs.Length) throw new InvalidDataException("Invalid household travel stop.");
+            Leg leg = Legs[legIndex];
+            Place = leg.Place;
+            Stroller = reader.ReadBoolean();
+            SawStore = reader.ReadBoolean();
+            SawPlayground = reader.ReadBoolean();
+            SawStroller = reader.ReadBoolean();
+            Moves = reader.ReadInt32();
+            if (Moves < 0 || (Stroller && !leg.StrollerSlot))
+                throw new InvalidDataException("Invalid household travel progress.");
+            ParentPresent = ChildAttended = true;
+            MentorPresent = !Stroller;
+
+            // Restore the logical stop without replaying a transition.
+            loader.Loaded = loader.Preloaded = AsLocation();
+            loader.LoadedScene = loader.PreloadedScene = Place;
+            loader.HandOffSpawn = leg.Spawn;
         }
 
         public LocationId AsLocation()

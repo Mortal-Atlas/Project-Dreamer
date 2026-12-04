@@ -2,6 +2,16 @@
 
 Updated December 4, 2026.
 
+## P1-D living household schedule and checkpoint continuity
+
+- Ordinary household ticks continue to drive the existing FamilyTravel stops, including home, street, store and playground. Checkpoint v13 stores the current stop, spawn, completed route flags and active or most recent visit. Earlier save formats remain readable, and saves with no outing or visit still use their existing format.
+- The recurring neighbor keeps the roster identity across weeks and saves. Scheduling is restricted to a daylight home window after both learners reach the existing attachment age gate. The schedule supplies no observed greeting, goodbye or interaction with the learners. The Life and experience tray labels the schedule.
+- The main Unity scene runs the same schedule and uses the regular world save and restore. Additive town sets still use preview walkers. Moving the same physical family and possessions through the town sets and embodying the neighbor's arrival, greeting and departure are the remaining P1-D work before assessing relationships or cultural transmission.
+
+- Release .NET passed 242/242 and Unity EditMode passed 243/243. The full DX12 PlayMode suite passed 14 tests with the three explicit research cases skipped. Runtime coverage used the normal life and world save/restore entry points, with age and clock values supplied as test setup.
+
+- Three matched Release benchmark rounds on the same machine gave base and living medians of 5,626.6 and 5,699.1 ticks/s at `59ed2b8`, 5,645.4 and 5,707.2 at `facd424`, and 5,638.2 and 5,748.4 for this slice. Every living run allocated 394,152 B for 160 records. The v13 living checkpoint was 33,107 B, up 30 B from P1-C.
+
 ## P1-C physical grounding audit checkpoint
 
 - The inherited DX12 failure at revision `59ed2b8` is in `dreamer-playverify/Logs/playmode-results.xml`. The walking assertion reported four distance-window counts, 0.231 m qualifying travel, 0.412 m total walk displacement and 91.1 degrees of tilt. Those counts came from distance windows.
