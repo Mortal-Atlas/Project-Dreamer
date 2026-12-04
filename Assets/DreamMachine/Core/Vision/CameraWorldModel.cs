@@ -29,6 +29,8 @@ namespace DreamMachine.Vision
             public float Confidence { get; internal set; }
             public int MissedViews { get; internal set; }
             public int Reappearances { get; internal set; }
+            public int? PredictionSourceTick { get; internal set; }
+            public float? ImagePredictionError { get; internal set; }
         }
 
         public void Observe(byte[] pixels, int width, int height, int tick)
@@ -45,6 +47,7 @@ namespace DreamMachine.Vision
                 int best = -1;
                 float bestCost = .32f;
                 float nextCost = .32f;
+                float bestPredictionError = 0f;
                 for (int i = 0; i < existing; i++)
                 {
                     if (matched[i]) continue;
@@ -54,7 +57,8 @@ namespace DreamMachine.Vision
                     float predictY = track.Y + LimitMotion(track.DyPerTick * dt);
                     int colorDistance = ColorDistance(region.Rgb, track.Rgb);
                     if (colorDistance > 84) continue;
-                    float cost = MathF.Abs(region.X - predictX) + MathF.Abs(region.Y - predictY) +
+                    float dx = region.X - predictX, dy = region.Y - predictY;
+                    float cost = MathF.Abs(dx) + MathF.Abs(dy) +
                         .35f * (MathF.Abs(region.Width - track.Width) + MathF.Abs(region.Height - track.Height)) +
                         colorDistance / 900f;
                     if (cost >= bestCost)
@@ -65,6 +69,7 @@ namespace DreamMachine.Vision
                     nextCost = bestCost;
                     bestCost = cost;
                     best = i;
+                    bestPredictionError = MathF.Sqrt(dx * dx + dy * dy);
                 }
 
                 if (best < 0)
@@ -84,6 +89,8 @@ namespace DreamMachine.Vision
                 region.Tick = tick;
                 region.DxPerTick = (region.X - previous.X) / dtSeen;
                 region.DyPerTick = (region.Y - previous.Y) / dtSeen;
+                region.PredictionSourceTick = previous.Tick;
+                region.ImagePredictionError = bestPredictionError;
                 float separation = MathF.Min(1f, (nextCost - bestCost) / .08f);
                 region.Confidence = MathF.Min(.85f,
                     previous.Confidence * (.8f + .2f * separation) + .12f * separation);
@@ -178,13 +185,21 @@ namespace DreamMachine.Vision
         {
             var rows = new List<object>(_tracks.Count);
             foreach (var track in _tracks)
-                rows.Add(new Dictionary<string, object>
+            {
+                var row = new Dictionary<string, object>
                 {
                     ["id"] = track.Id, ["tick"] = track.Tick, ["x"] = track.X, ["y"] = track.Y,
                     ["width"] = track.Width, ["height"] = track.Height, ["rgb"] = track.Rgb,
                     ["dx"] = track.DxPerTick, ["dy"] = track.DyPerTick, ["confidence"] = track.Confidence,
                     ["missed"] = track.MissedViews, ["returned"] = track.Reappearances
-                });
+                };
+                if (track.PredictionSourceTick.HasValue)
+                {
+                    row["predictionTick"] = track.PredictionSourceTick.Value;
+                    row["predictionError"] = track.ImagePredictionError.Value;
+                }
+                rows.Add(row);
+            }
             return new Dictionary<string, object>
             {
                 ["source"] = Source, ["nextId"] = _nextId, ["lastTick"] = _lastTick, ["tracks"] = rows
@@ -198,7 +213,7 @@ namespace DreamMachine.Vision
             {
                 if (model._tracks.Count == MaxTracks) break;
                 var row = MiniJson.AsObject(raw);
-                model._tracks.Add(new ImageTrack
+                var track = new ImageTrack
                 {
                     Id = MiniJson.AsInt(row["id"]), Tick = MiniJson.AsInt(row["tick"]),
                     X = MiniJson.AsFloat(row["x"]), Y = MiniJson.AsFloat(row["y"]),
@@ -206,7 +221,14 @@ namespace DreamMachine.Vision
                     Rgb = MiniJson.AsInt(row["rgb"]), DxPerTick = MiniJson.AsFloat(row["dx"]), DyPerTick = MiniJson.AsFloat(row["dy"]),
                     Confidence = MiniJson.AsFloat(row["confidence"]), MissedViews = MiniJson.AsInt(row["missed"]),
                     Reappearances = MiniJson.AsInt(row["returned"])
-                });
+                };
+                if (row.TryGetValue("predictionTick", out object origin) &&
+                    row.TryGetValue("predictionError", out object error))
+                {
+                    track.PredictionSourceTick = MiniJson.AsInt(origin);
+                    track.ImagePredictionError = MiniJson.AsFloat(error);
+                }
+                model._tracks.Add(track);
             }
             return model;
         }

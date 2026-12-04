@@ -1290,10 +1290,15 @@ namespace DreamMachine.Tests
             var loaded = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
             var restored = loaded.Find("son").State.CameraModel;
             Assert.IsNull(loaded.Find("daughter").State.CameraModel);
-            restored.Observe(Frame(11), width, height, 80);
+            var retained = restored.Tracks.Single(x => x.Id == id);
+            Assert.AreEqual(20, retained.PredictionSourceTick);
+            Assert.AreEqual(2f / width, retained.ImagePredictionError.Value, 1e-5f);
+            restored.Observe(Frame(12), width, height, 80);
             var reacquired = restored.Tracks.Single(x => x.Rgb == 0xC80000);
             Assert.AreEqual(id, reacquired.Id);
             Assert.AreEqual(1, reacquired.Reappearances);
+            Assert.AreEqual(40, reacquired.PredictionSourceTick);
+            Assert.AreEqual(1f / width, reacquired.ImagePredictionError.Value, 1e-5f);
             Assert.Less(reacquired.Confidence, 1f);
             Assert.IsTrue(restored.TryImageOffset(id, restored.Tracks.Single(x => x.Rgb == 0x00C800).Id,
                 out float dx, out float dy));

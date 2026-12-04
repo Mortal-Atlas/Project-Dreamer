@@ -164,6 +164,8 @@ namespace DreamMachine.Cli
                             height = track.Height,
                             rgb = track.Rgb,
                             confidence = track.Confidence,
+                            predictedFromSampleSeconds = (double?)track.PredictionSourceTick / samplesPerSecond,
+                            imagePredictionError = track.ImagePredictionError,
                             missedSamples = track.MissedViews,
                             reappearances = track.Reappearances
                         }).ToArray()
