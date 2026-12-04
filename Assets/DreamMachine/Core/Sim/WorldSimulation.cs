@@ -366,6 +366,48 @@ namespace DreamMachine.Sim
         /// Feeds a real measured physical outcome from Unity PhysX back into the learner's Three Libraries,
         /// procedural motor skill, emotions, and walker progression. Never copies parent weights or controllers.
         /// </summary>
+        public float ReadGripAdaptation(string learnerId, HouseholdBody objectId) =>
+            Find(learnerId)?.State.Library.GetOrNull($"grip-pressure:{objectId}")?.Confidence ?? 0f;
+
+        public void RecordHouseholdManipulation(string learnerId, HouseholdBody objectId,
+            HouseholdManipulation result, int contacts)
+        {
+            var child = Find(learnerId);
+            if (child == null || result == null || !result.Completed) return;
+            var library = child.State.Library;
+            string provenance = result.Initiation == ManipulationInitiation.IndependentLearner
+                ? "independent-learner-manipulation"
+                : "controlled-motor-execution";
+            library.AppendExperience($"grasp:{objectId}", $"{result.Intent}: {result.Outcome}",
+                FormattableString.Invariant($"initiation={result.Initiation}, touches={contacts}, grasp={result.Grasped}, lift={result.LiftMetres:F3}m, carried={result.CarryMetres:F3}m, release={result.ReleaseSpeed:F3}m/s, impact={result.HadImpact}"),
+                result.Grasped && result.LiftMetres >= HouseholdManipulation.LiftClearanceMetres ? .68f : .28f, TickCount, provenance);
+            if (result.Outcome == ManipulationOutcome.Slipped)
+            {
+                float pressure = Math.Min(.24f, ReadGripAdaptation(learnerId, objectId) + .05f);
+                library.AppendExperience($"grip-pressure:{objectId}", "This grasp slipped under load",
+                    "Measured palm-to-object slip", pressure, TickCount, provenance);
+            }
+            else if (result.Outcome is ManipulationOutcome.Lifted or ManipulationOutcome.Carried or
+                     ManipulationOutcome.Dropped or ManipulationOutcome.Thrown or
+                     ManipulationOutcome.Stacked or ManipulationOutcome.Opened)
+            {
+                InfantState infant = GetInfantState(learnerId);
+                if (infant != null)
+                {
+                    infant.MotorPrecision = Math.Min(1f, infant.MotorPrecision + .015f);
+                    if (result.Initiation == ManipulationInitiation.IndependentLearner)
+                    {
+                        infant.Milestones.ReachGraspProgress = Math.Min(1f, infant.Milestones.ReachGraspProgress + .15f);
+                        if (!infant.Milestones.ReachGrasp && infant.Milestones.ReachGraspProgress >= .85f)
+                        {
+                            infant.Milestones.ReachGrasp = true;
+                            infant.Milestones.ReachGraspDay = DayIndex + 1;
+                        }
+                    }
+                }
+            }
+        }
+
         public bool RecordPhysicalLearningOutcome(string learnerId, string skillKey, string targetLabel,
             float meanJointErrorRad, float targetDistanceM, bool stable, bool observedMentor, bool succeeded,
             float[] observedExternalPose = null)

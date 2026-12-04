@@ -1323,6 +1323,467 @@ namespace DreamMachine.PlayModeTests
             File.WriteAllText(Path.Combine(Application.dataPath, "..", "Logs", "p0a-motion-metrics.csv"), results.ToString());
         }
 
+        [UnityTest]
+        public IEnumerator SquireLiftsAndDropsThroughLivePalmContact()
+        {
+            _appGo = new GameObject("SquireManipulationPlayTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            for (int n = 0; n < 12; n++) yield return new WaitForFixedUpdate();
+
+            EmbodimentDriver arthur = null;
+            foreach (var driver in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+                if (driver.GetComponent<SegmentedBody>().PersonId == "son") arthur = driver;
+            Assert.IsNotNull(arthur);
+            var rig = arthur.GetComponent<SegmentedBody>();
+            var palm = rig.RigPivot("rightHand").GetComponent<GraspPoint>();
+            var capsule = palm.GetComponent<CapsuleCollider>();
+            var prop = GameObject.Find("Block A").GetComponent<Rigidbody>();
+            var witness = prop.GetComponent<HouseholdPropContact>();
+            Vector3 hand = palm.transform.TransformPoint(capsule.center);
+            Vector3 offset = Vector3.ProjectOnPlane(hand - arthur.WorldPosition, Vector3.up).normalized;
+            if (offset.sqrMagnitude < .1f) offset = Vector3.right;
+            Vector3 setupPosition = new Vector3(hand.x, .074f, hand.z) + offset * .087f;
+            prop.transform.SetPositionAndRotation(setupPosition, Quaternion.identity);
+            prop.position = setupPosition;
+            prop.rotation = Quaternion.identity;
+            prop.linearVelocity = Vector3.zero;
+            prop.angularVelocity = Vector3.zero;
+            Physics.SyncTransforms();
+            Vector3 start = prop.position;
+            app.SetDemoCamera((hand + start) * .5f, 165f, 43f, 1.8f);
+            Assert.IsTrue(app.TrySquireManipulation("son", ManipulationIntent.Drop, HouseholdBody.BlockA), $"Could not request the nearby prop: hand={hand:F3} block={start:F3}, paused={app.Paused}, need={app.Simulation.GetInfantState("son").PrimaryNeed}");
+            bool held = false, released = false;
+            float peak = start.y;
+            string footage = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p0b-live-grasp"));
+            bool render = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+            Directory.CreateDirectory(footage);
+            var trace = new StringBuilder("step,object_y_m,palm_gap_m,held,prop_character_contacts,support_contacts,palm_y_m,shoulder_y_m\n");
+            for (int n = 0; n < 225; n++)
+            {
+                yield return new WaitForFixedUpdate();
+                bool grip = false;
+                foreach (var handGrip in arthur.GetComponentsInChildren<GraspPoint>())
+                    grip |= handGrip.GrabbedBody == prop;
+                held |= grip;
+                released |= held && !grip;
+                peak = Mathf.Max(peak, prop.position.y);
+                trace.AppendLine(System.FormattableString.Invariant(
+                    $"{n},{prop.position.y:F5},{Vector3.Distance(prop.position, palm.ContactPoint):F4},{grip},{witness.CharacterContactCount},{witness.SupportContacts},{palm.ContactPoint.y:F4},{rig.RigPivot("rightShoulder").position.y:F4}"));
+                if (render && n % 2 == 0)
+                    CaptureCameraPng(Camera.main, Path.Combine(footage, $"frame-{n / 2:0000}.png"), 640, 360);
+                if (app.LastManipulation("son") != ManipulationOutcome.None && n > 65) break;
+            }
+            File.WriteAllText(Path.Combine(footage, "..", "p0b-live-grasp.csv"), trace.ToString());
+            Assert.Greater(witness.CharacterContactCount, 0, "No native collision transferred momentum.");
+            Assert.IsTrue(held, $"The prop never entered a force-limited grasp. Outcome was {app.LastManipulation("son")}.");
+            Assert.That(peak - start.y, Is.GreaterThan(HouseholdManipulation.LiftClearanceMetres));
+            Assert.IsTrue(released);
+            Assert.That(app.LastManipulation("son"), Is.EqualTo(ManipulationOutcome.Dropped));
+            Assert.That(prop.position.y, Is.EqualTo(.07f).Within(.035f));
+        }
+
+        [UnityTest]
+        public IEnumerator SquireImperfectGraspCarryThrowAndPersistencePlayMode()
+        {
+            string checkpointPath = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(checkpointPath, checkpointPath + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+
+            _appGo = new GameObject("DreamMachineP0BManipulationTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+            for (int n = 0; n < 12; n++) yield return new WaitForFixedUpdate();
+
+            EmbodimentDriver arthur = null;
+            foreach (var driver in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+                if (driver.GetComponent<SegmentedBody>().PersonId == "son") arthur = driver;
+            Assert.IsNotNull(arthur);
+            var rig = arthur.GetComponent<SegmentedBody>();
+            var palm = rig.RigPivot("rightHand").GetComponent<GraspPoint>();
+            var capsule = palm.GetComponent<CapsuleCollider>();
+
+            var blockA = GameObject.Find("Block A").GetComponent<Rigidbody>();
+            var blockBase = GameObject.Find("Block base").GetComponentInParent<Rigidbody>();
+            var roundPiece = GameObject.Find("Round piece").GetComponent<Rigidbody>();
+            var blockAWitness = blockA.GetComponent<HouseholdPropContact>();
+            var roundWitness = roundPiece.GetComponent<HouseholdPropContact>();
+
+            void PlaceProp(Rigidbody rb, Vector3 pos, Quaternion rot)
+            {
+                rb.transform.SetPositionAndRotation(pos, rot);
+                rb.position = pos;
+                rb.rotation = rot;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+
+            string footageDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "footage"));
+            Directory.CreateDirectory(footageDir);
+            bool render = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+            void CaptureShot(string fileName, bool showControls = false)
+            {
+                if (render) CaptureCameraPng(Camera.main, Path.Combine(footageDir, fileName), 640, 360, showControls);
+            }
+
+            var metrics = new StringBuilder("phase,outcome,adaptation,metric_a,metric_b\n");
+
+            // Phase 1: Weak grip closes on contact then slips under load, updating Library III adaptation.
+            Vector3 hand = palm.transform.TransformPoint(capsule.center);
+            Vector3 offset = Vector3.ProjectOnPlane(hand - arthur.WorldPosition, Vector3.up).normalized;
+            if (offset.sqrMagnitude < .1f) offset = Vector3.right;
+            PlaceProp(blockA, new Vector3(hand.x, .074f, hand.z) + offset * .087f, Quaternion.identity);
+            Physics.SyncTransforms();
+            app.SetDemoCamera((hand + blockA.position) * .5f, 165f, 43f, 1.8f);
+            Assert.IsTrue(app.TrySquireManipulation("son", ManipulationIntent.Carry, HouseholdBody.BlockA, pressureOverride: .12f));
+            bool slipshot = false;
+            for (int n = 0; n < 225; n++)
+            {
+                yield return new WaitForFixedUpdate();
+                if (!slipshot && (palm.GrabbedBody == blockA || n == 12)) { CaptureShot("p0b_01_imperfect_slip.png"); slipshot = true; }
+                if (app.LastManipulation("son") != ManipulationOutcome.None && n > 12) break;
+            }
+            CaptureShot("p0b_01_imperfect_slip.png");
+            float adapted = app.Simulation.ReadGripAdaptation("son", HouseholdBody.BlockA);
+            metrics.AppendLine(System.FormattableString.Invariant($"imperfect_slip,{app.LastManipulation("son")},{adapted:F3},{blockAWitness.CharacterContactCount},{blockA.position.y:F4}"));
+            Assert.That(app.LastManipulation("son"), Is.EqualTo(ManipulationOutcome.Slipped));
+            Assert.Greater(adapted, 0f);
+
+            // Grow Arthur to child scale in place on his own side of the play mat for Carry, Throw, and Stack.
+            var child = app.Simulation.Find("son");
+            var infant = app.Simulation.GetInfantState("son");
+            var ball = GameObject.Find("Ball").GetComponent<Rigidbody>();
+            Vector3 arthurHome = arthur.WorldPosition;
+            Vector3 initSpine = Vector3.ProjectOnPlane(rig.RigPivot("head").position - rig.RigPivot("pelvis").position, Vector3.up);
+            float arthurYaw = initSpine.sqrMagnitude > .01f ? Mathf.Atan2(initSpine.x, initSpine.z) * Mathf.Rad2Deg : 0f;
+            child.Body.AgeDays = 600f;
+            infant.Milestones.Crawling = true;
+            infant.Discomfort = 0f;
+            infant.CryIntensity = 0f;
+            infant.PrimaryNeed = InfantNeedKind.None;
+            infant.PostureMode = InfantPostureMode.Supine;
+            yield return null;
+            Assert.Greater(rig.Dimensions.UpperArm, .11f);
+            arthur.PreservePhysicalPlacement(arthurHome, arthurYaw,
+                BodyGrowth.HeightFraction(600f), lying: true, InfantPostureMode.Supine);
+            PlaceProp(blockA, arthurHome + Vector3.forward * 1.1f, Quaternion.identity);
+            PlaceProp(ball, arthurHome + new Vector3(-1.2f, .125f, -.9f), Quaternion.identity);
+            Physics.SyncTransforms();
+            for (int n = 0; n < 30; n++)
+            {
+                infant.PostureMode = InfantPostureMode.Supine;
+                yield return new WaitForFixedUpdate();
+            }
+
+            void OpenWorkspace(out Vector3 openShoulder, out Vector3 openHand, out Vector3 torsoAxis, out Vector3 sideOut)
+            {
+                torsoAxis = Vector3.ProjectOnPlane(rig.RigPivot("head").position - rig.RigPivot("pelvis").position, Vector3.up).normalized;
+                if (torsoAxis.sqrMagnitude < .1f) torsoAxis = Vector3.forward;
+                Vector3 axis = torsoAxis;
+                Vector3 chestPos = rig.RigPivot("chest").position;
+                Vector3 chestFlat = new Vector3(chestPos.x, 0f, chestPos.z);
+                Vector3 perp = Vector3.Cross(Vector3.up, axis).normalized;
+                Vector3[] obstacles =
+                {
+                    GameObject.Find("Toy bin") is GameObject tb ? tb.transform.position : new Vector3(-.87f, 0f, .68f),
+                    new Vector3(.44f, 0f, 1.42f),   // Alice's mat home
+                    new Vector3(.95f, 0f, .53f),    // Shape board
+                    new Vector3(-1.80f, 0f, 1.00f), // Picture cards
+                    new Vector3(-1.85f, 0f, 2.50f)  // Left seat
+                };
+                float Clearance(Vector3 dir)
+                {
+                    Vector3 work = chestFlat + dir * .32f - axis * .22f;
+                    Vector3 throwPt = chestFlat + dir * .78f - axis * .25f;
+                    float minDist = float.PositiveInfinity;
+                    for (int i = 0; i < obstacles.Length; i++)
+                    {
+                        Vector3 o = new Vector3(obstacles[i].x, 0f, obstacles[i].z);
+                        minDist = Mathf.Min(minDist, Vector3.Distance(work, o));
+                        minDist = Mathf.Min(minDist, Vector3.Distance(throwPt, o));
+                    }
+                    return minDist;
+                }
+                sideOut = Clearance(perp) >= Clearance(-perp) ? perp : -perp;
+                Vector3 leftS = rig.RigPivot("leftShoulder").position;
+                Vector3 rightS = rig.RigPivot("rightShoulder").position;
+                bool pickLeft = Vector3.Dot(leftS - chestPos, sideOut) >= Vector3.Dot(rightS - chestPos, sideOut);
+                openShoulder = pickLeft ? leftS : rightS;
+                var openPalm = rig.RigPivot(pickLeft ? "leftHand" : "rightHand").GetComponent<GraspPoint>();
+                openHand = openPalm.transform.TransformPoint(openPalm.GetComponent<CapsuleCollider>().center);
+            }
+
+            void KeepCalmAndPlaying()
+            {
+                child.Body.Hunger = 0f;
+                infant.Loneliness = 0f;
+                infant.TimeSinceCareSeconds = 0f;
+                infant.Discomfort = 0f;
+                infant.CryIntensity = 0f;
+                infant.PrimaryNeed = InfantNeedKind.None;
+                infant.PostureMode = InfantPostureMode.Supine;
+            }
+
+            IEnumerator ResetToddlerSupine(float? customYaw = null)
+            {
+                arthur.PreservePhysicalPlacement(arthurHome, customYaw ?? arthurYaw,
+                    BodyGrowth.HeightFraction(600f), lying: true, InfantPostureMode.Supine);
+                Physics.SyncTransforms();
+                for (int n = 0; n < 18; n++)
+                {
+                    KeepCalmAndPlaying();
+                    yield return new WaitForFixedUpdate();
+                }
+            }
+
+            // Phase 2: Carry RoundPiece via live palm grasp.
+            KeepCalmAndPlaying();
+            OpenWorkspace(out _, out Vector3 openHand, out Vector3 torsoAxis, out Vector3 sideOut);
+            Vector3 carryStart = new Vector3(openHand.x, .054f, openHand.z) + sideOut * .08f;
+            PlaceProp(roundPiece, carryStart, Quaternion.identity);
+            Physics.SyncTransforms();
+            int roundContactsBefore = roundWitness.CharacterContactCount;
+            app.SetDemoCamera(arthur.WorldPosition + Vector3.up * .15f, 165f, 40f, 1.85f);
+            Assert.IsTrue(app.TrySquireManipulation("son", ManipulationIntent.Carry, HouseholdBody.RoundPiece));
+            float carryTravel = 0f;
+            bool carryShot = false;
+            bool roundHeld = false;
+            for (int n = 0; n < 260; n++)
+            {
+                KeepCalmAndPlaying();
+                yield return new WaitForFixedUpdate();
+                foreach (var handGrip in arthur.GetComponentsInChildren<GraspPoint>())
+                    roundHeld |= handGrip.GrabbedBody == roundPiece;
+                float horiz = Vector3.ProjectOnPlane(roundPiece.position - carryStart, Vector3.up).magnitude;
+                carryTravel = Mathf.Max(carryTravel, horiz);
+                if (!carryShot && horiz > .04f) { CaptureShot("p0b_02_carry.png"); carryShot = true; }
+                if (app.LastManipulation("son") != ManipulationOutcome.None && n > 20) break;
+            }
+            if (!carryShot) CaptureShot("p0b_02_carry.png");
+            int roundContactsAfter = roundWitness.CharacterContactCount;
+            metrics.AppendLine(System.FormattableString.Invariant($"carry,{app.LastManipulation("son")},{adapted:F3},{carryTravel:F4},{roundContactsAfter - roundContactsBefore}"));
+            Assert.That(app.LastManipulation("son"), Is.EqualTo(ManipulationOutcome.Carried));
+            Assert.IsTrue(roundHeld);
+            Assert.GreaterOrEqual(carryTravel, .06f);
+            Assert.Greater(roundContactsAfter, roundContactsBefore);
+
+            // Phase 3: Throw RoundPiece through live Swing acceleration and airborne release.
+            PlaceProp(roundPiece, arthurHome + Vector3.forward * 1.3f, Quaternion.identity);
+            yield return ResetToddlerSupine();
+            KeepCalmAndPlaying();
+            OpenWorkspace(out _, out openHand, out torsoAxis, out sideOut);
+            Vector3 throwStart = new Vector3(openHand.x, .054f, openHand.z) + sideOut * .08f;
+            PlaceProp(roundPiece, throwStart, Quaternion.identity);
+            Physics.SyncTransforms();
+            Assert.IsTrue(app.TrySquireManipulation("son", ManipulationIntent.Throw, HouseholdBody.RoundPiece));
+            float peakThrowSpeed = 0f;
+            bool throwShot = false;
+            for (int n = 0; n < 260; n++)
+            {
+                KeepCalmAndPlaying();
+                yield return new WaitForFixedUpdate();
+                float speed = Vector3.ProjectOnPlane(roundPiece.linearVelocity, Vector3.up).magnitude;
+                peakThrowSpeed = Mathf.Max(peakThrowSpeed, speed);
+                bool anyHeld = false;
+                foreach (var g in arthur.GetComponentsInChildren<GraspPoint>()) anyHeld |= g.GrabbedBody == roundPiece;
+                if (!throwShot && !anyHeld && speed > .55f) { CaptureShot("p0b_03_throw.png"); throwShot = true; }
+                if (app.LastManipulation("son") != ManipulationOutcome.None && n > 20) break;
+            }
+            if (!throwShot) CaptureShot("p0b_03_throw.png");
+            float throwDist = Vector3.ProjectOnPlane(roundPiece.position - throwStart, Vector3.up).magnitude;
+            metrics.AppendLine(System.FormattableString.Invariant($"throw,{app.LastManipulation("son")},{adapted:F3},{peakThrowSpeed:F4},{throwDist:F4}"));
+            Assert.That(app.LastManipulation("son"), Is.EqualTo(ManipulationOutcome.Thrown));
+
+            // Phase 4: Generalized workspace reachability & provenance separation (no independent ReachGrasp credit for controlled motor runs).
+            yield return ResetToddlerSupine();
+            KeepCalmAndPlaying();
+            Vector3 probeSpine = Vector3.ProjectOnPlane(rig.RigPivot("head").position - rig.RigPivot("pelvis").position, Vector3.up).normalized;
+            if (probeSpine.sqrMagnitude < .1f) probeSpine = Vector3.forward;
+            Vector3 probeChestFlat = rig.RigPivot("chest").position; probeChestFlat.y = 0f;
+            Vector3 probeRightFlat = rig.RigPivot("rightShoulder").position; probeRightFlat.y = 0f;
+            Vector3 probeLat = probeRightFlat - probeChestFlat;
+            probeLat = probeLat.sqrMagnitude > .001f ? probeLat.normalized : Vector3.Cross(Vector3.up, probeSpine).normalized;
+            Vector3 rightProbe = probeRightFlat + probeLat * .20f - probeSpine * .31f + Vector3.up * .073f;
+            Vector3 crossTorsoProbe = probeRightFlat - probeLat * .24f - probeSpine * .28f + Vector3.up * .073f;
+            ArmReachResult rightReach = arthur.EvaluateArmReach(true, rightProbe);
+            ArmReachResult crossReach = arthur.EvaluateArmReach(true, crossTorsoProbe);
+            Assert.IsTrue(rightReach.Reachable, $"Expected ipsilateral right probe reachable (margin={rightReach.Margin:F3}, dist={rightReach.DistanceM:F3})");
+            Assert.IsFalse(crossReach.Reachable, $"Expected contralateral cross-torso probe unreachable (margin={crossReach.Margin:F3}, dist={crossReach.DistanceM:F3})");
+            Assert.That(child.State.Library.GetOrNull($"grasp:{HouseholdBody.BlockA}")?.Source, Is.EqualTo("controlled-motor-execution"));
+            Assert.That(child.State.Library.GetOrNull($"grasp:{HouseholdBody.RoundPiece}")?.Source, Is.EqualTo("controlled-motor-execution"));
+            Assert.IsFalse(infant.Milestones.ReachGrasp, "Controlled motor execution must not grant independent ReachGrasp milestone.");
+            metrics.AppendLine(System.FormattableString.Invariant($"reachability,Evaluated,{adapted:F3},{rightReach.DistanceM:F4},{rightReach.Margin:F4}"));
+            PlaceProp(blockA, rightProbe, Quaternion.identity);
+            Physics.SyncTransforms();
+
+            // Phase 5: Persist props + grip adaptation + motor precision across UI Save / Load Save.
+            Vector3 savedBlockA = blockA.position;
+            Vector3 savedRound = roundPiece.position;
+            float savedPrecision = app.Simulation.GetInfantState("son").MotorPrecision;
+            ClickRuntimeButton("Save");
+            PlaceProp(blockA, savedBlockA + new Vector3(.35f, .18f, -.25f), Quaternion.Euler(25f, 40f, 15f));
+            PlaceProp(roundPiece, savedRound + new Vector3(-.30f, .14f, .25f), Quaternion.identity);
+            Physics.SyncTransforms();
+            for (int n = 0; n < 6; n++) yield return new WaitForFixedUpdate();
+            ClickRuntimeButton("Load Save");
+
+            var blockAAfter = GameObject.Find("Block A").GetComponent<Rigidbody>();
+            var roundAfter = GameObject.Find("Round piece").GetComponent<Rigidbody>();
+            EmbodimentDriver arthurAfter = null;
+            foreach (var driver in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+                if (driver.GetComponent<SegmentedBody>().PersonId == "son") arthurAfter = driver;
+            Assert.IsNotNull(arthurAfter);
+
+            float restoreGapA = Vector3.Distance(blockAAfter.position, savedBlockA);
+            float restoreGapRound = Vector3.Distance(roundAfter.position, savedRound);
+            float anchorGap = arthurAfter.MeasureMaxJointAnchorSeparationM();
+            Assert.Less(restoreGapA, .01f);
+            Assert.Less(restoreGapRound, .01f);
+            Assert.That(app.Simulation.ReadGripAdaptation("son", HouseholdBody.BlockA), Is.EqualTo(adapted).Within(.001f));
+            Assert.That(app.Simulation.GetInfantState("son").MotorPrecision, Is.EqualTo(savedPrecision).Within(.001f));
+            Assert.Less(anchorGap, .025f);
+            Assert.IsTrue(arthurAfter.VerifyNoDuplicatePhysicsComponents(out string detail), detail);
+            CaptureShot("p0b_05_load_save.png", showControls: true);
+            metrics.AppendLine(System.FormattableString.Invariant($"save_load,Restored,{adapted:F3},{restoreGapA:F5},{anchorGap:F5}"));
+
+            File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p0b-manipulation-metrics.csv")), metrics.ToString());
+        }
+
+        [UnityTest, Explicit("Known P0-B supine single-hand stacking blocker — see docs/CONTINUATION_CHECKPOINT.md")]
+        public IEnumerator SquireMultiConfigStackingBlockerPlayMode()
+        {
+            string checkpointPath = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(checkpointPath, checkpointPath + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+
+            _appGo = new GameObject("DreamMachineP0BStackingBlockerTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+            for (int n = 0; n < 12; n++) yield return new WaitForFixedUpdate();
+
+            EmbodimentDriver arthur = null;
+            foreach (var driver in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+                if (driver.GetComponent<SegmentedBody>().PersonId == "son") arthur = driver;
+            Assert.IsNotNull(arthur);
+            var rig = arthur.GetComponent<SegmentedBody>();
+            var blockA = GameObject.Find("Block A").GetComponent<Rigidbody>();
+            var blockBase = GameObject.Find("Block base").GetComponentInParent<Rigidbody>();
+            var roundPiece = GameObject.Find("Round piece").GetComponent<Rigidbody>();
+            var ball = GameObject.Find("Ball").GetComponent<Rigidbody>();
+
+            void PlaceProp(Rigidbody rb, Vector3 pos, Quaternion rot)
+            {
+                rb.transform.SetPositionAndRotation(pos, rot);
+                rb.position = pos;
+                rb.rotation = rot;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+
+            var child = app.Simulation.Find("son");
+            var infant = app.Simulation.GetInfantState("son");
+            Vector3 arthurHome = arthur.WorldPosition;
+            Vector3 initSpine = Vector3.ProjectOnPlane(rig.RigPivot("head").position - rig.RigPivot("pelvis").position, Vector3.up);
+            float arthurYaw = initSpine.sqrMagnitude > .01f ? Mathf.Atan2(initSpine.x, initSpine.z) * Mathf.Rad2Deg : 0f;
+            child.Body.AgeDays = 600f;
+            infant.Milestones.Crawling = true;
+            yield return null;
+            arthur.PreservePhysicalPlacement(arthurHome, arthurYaw, BodyGrowth.HeightFraction(600f), lying: true, InfantPostureMode.Supine);
+            PlaceProp(ball, arthurHome + new Vector3(-1.2f, .125f, -.9f), Quaternion.identity);
+            Physics.SyncTransforms();
+
+            void KeepCalmAndPlaying()
+            {
+                child.Body.Hunger = 0f;
+                infant.Loneliness = 0f;
+                infant.TimeSinceCareSeconds = 0f;
+                infant.Discomfort = 0f;
+                infant.CryIntensity = 0f;
+                infant.PrimaryNeed = InfantNeedKind.None;
+                infant.PostureMode = InfantPostureMode.Supine;
+            }
+
+            IEnumerator ResetToddlerSupine(float? customYaw = null)
+            {
+                arthur.PreservePhysicalPlacement(arthurHome, customYaw ?? arthurYaw,
+                    BodyGrowth.HeightFraction(600f), lying: true, InfantPostureMode.Supine);
+                Physics.SyncTransforms();
+                for (int n = 0; n < 18; n++)
+                {
+                    KeepCalmAndPlaying();
+                    yield return new WaitForFixedUpdate();
+                }
+            }
+
+            void FindReachableStackPair(bool rightArm, out Vector3 blockStart, out Vector3 basePos)
+            {
+                Vector3 spine = Vector3.ProjectOnPlane(rig.RigPivot("head").position - rig.RigPivot("pelvis").position, Vector3.up).normalized;
+                if (spine.sqrMagnitude < .1f) spine = Vector3.forward;
+                Vector3 chestFlat = rig.RigPivot("chest").position; chestFlat.y = 0f;
+                Vector3 shoulderFlat = rig.RigPivot(rightArm ? "rightShoulder" : "leftShoulder").position; shoulderFlat.y = 0f;
+                Vector3 lat = shoulderFlat - chestFlat;
+                lat = lat.sqrMagnitude > .001f ? lat.normalized : Vector3.Cross(Vector3.up, spine).normalized * (rightArm ? 1f : -1f);
+                blockStart = shoulderFlat + lat * .20f - spine * .33f + Vector3.up * .073f;
+                basePos = shoulderFlat + lat * .26f - spine * .16f;
+                float bestMargin = float.NegativeInfinity;
+                for (float sb = .18f; sb <= .26f; sb += .04f)
+                for (float cb = .29f; cb <= .37f; cb += .04f)
+                {
+                    Vector3 candA = shoulderFlat + lat * sb - spine * cb + Vector3.up * .073f;
+                    var rA = arthur.EvaluateArmReach(rightArm, candA);
+                    if (!rA.Reachable) continue;
+                    for (float sd = .22f; sd <= .30f; sd += .04f)
+                    for (float cd = .12f; cd <= .22f; cd += .05f)
+                    {
+                        Vector3 candBase = shoulderFlat + lat * sd - spine * cd;
+                        if (Vector3.Distance(new Vector3(candA.x, 0f, candA.z), candBase) < .185f) continue;
+                        Vector3 destTop = candBase + Vector3.up * .236f;
+                        var rDest = arthur.EvaluateArmReach(rightArm, destTop, levelWrist: true);
+                        var rClear = arthur.EvaluateArmReach(rightArm, destTop + Vector3.up * .035f, levelWrist: true);
+                        if (!rDest.Reachable || !rClear.Reachable) continue;
+                        float m = Mathf.Min(rA.Margin, Mathf.Min(rDest.Margin, rClear.Margin));
+                        if (m > bestMargin) { bestMargin = m; blockStart = candA; basePos = candBase; }
+                    }
+                }
+                Assert.Greater(bestMargin, -.05f, $"Expected reachable stack pair for rightArm={rightArm}");
+            }
+
+            IEnumerator RunStackTrial(string trialName, bool rightArm, float? yawOverride, float blockYawDeg)
+            {
+                PlaceProp(roundPiece, arthurHome + new Vector3(-.95f, .054f, .85f), Quaternion.identity);
+                yield return ResetToddlerSupine(yawOverride);
+                KeepCalmAndPlaying();
+                FindReachableStackPair(rightArm, out Vector3 blockStart, out Vector3 basePos);
+                PlaceProp(blockBase, basePos, Quaternion.identity);
+                PlaceProp(blockA, blockStart, Quaternion.Euler(0f, blockYawDeg, 0f));
+                Physics.SyncTransforms();
+                Assert.IsTrue(app.TrySquireManipulation("son", ManipulationIntent.Stack, HouseholdBody.BlockA));
+                float peakStackY = blockA.position.y;
+                for (int n = 0; n < 340; n++)
+                {
+                    KeepCalmAndPlaying();
+                    yield return new WaitForFixedUpdate();
+                    peakStackY = Mathf.Max(peakStackY, blockA.position.y);
+                    if (app.LastManipulation("son") != ManipulationOutcome.None && n > 30) break;
+                }
+                float stackHeight = blockA.position.y - blockBase.position.y;
+                float stackOffset = Vector3.ProjectOnPlane(blockA.position - blockBase.position, Vector3.up).magnitude;
+                Assert.That(app.LastManipulation("son"), Is.EqualTo(ManipulationOutcome.Stacked),
+                    $"{trialName} failed: peakY={peakStackY:F4}m, height={stackHeight:F4}m, offset={stackOffset:F4}m, basePos={basePos:F3}");
+                Assert.That(stackHeight, Is.EqualTo(.22f).Within(.035f));
+            }
+
+            yield return RunStackTrial("stack", rightArm: true, yawOverride: null, blockYawDeg: 0f);
+            yield return RunStackTrial("stack_left_rotated", rightArm: false, yawOverride: arthurYaw + 30f, blockYawDeg: 20f);
+        }
+
         static void ClickRuntimeButton(string name)
         {
             foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))

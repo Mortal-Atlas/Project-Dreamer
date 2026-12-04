@@ -102,21 +102,26 @@ namespace DreamMachine.UnityBridge
         {
             if (!_ready || _sim?.Home == null) return;
             UpdateMentorContacts(snap: false);
+            if (!_governor.Paused && !_awaitingLifeChoice) StepSquireManipulation();
         }
 
         void UpdateMentorContacts(bool snap)
         {
+            float maxStep = 2.8f * Time.fixedDeltaTime;
+            float maxDeg = 360f * Time.fixedDeltaTime;
             foreach (var (pivot, body) in _mentorContactBodies)
             {
-                if (snap)
+                Vector3 targetPos = pivot.position;
+                Quaternion targetRot = pivot.rotation;
+                if (snap || (targetPos - body.position).sqrMagnitude > .22f * .22f)
                 {
-                    body.position = pivot.position;
-                    body.rotation = pivot.rotation;
+                    body.position = targetPos;
+                    body.rotation = targetRot;
                 }
                 else
                 {
-                    body.MovePosition(pivot.position);
-                    body.MoveRotation(pivot.rotation);
+                    body.MovePosition(Vector3.MoveTowards(body.position, targetPos, maxStep));
+                    body.MoveRotation(Quaternion.RotateTowards(body.rotation, targetRot, maxDeg));
                 }
             }
         }
@@ -169,7 +174,21 @@ namespace DreamMachine.UnityBridge
                             new Numerics.Quaternion(ball.Qx, ball.Qy, ball.Qz, ball.Qw),
                             Numerics.Vector3.Zero, Numerics.Vector3.Zero, false, false);
                     }
-                    if (id == HouseholdBody.BoxLid && _sim.Home.ReadItem(3).Value != 0)
+                    if (id is HouseholdBody.RedBoat or HouseholdBody.StripedBoat)
+                    {
+                        int toy = id == HouseholdBody.RedBoat ? HouseholdLife.TargetToy : HouseholdLife.SimilarToy;
+                        int box = _sim.Home.ReferenceToyPlacement(toy).Box;
+                        if (box >= 0)
+                        {
+                            var crate = _sim.Home.ReadItem(HouseholdLife.FirstSearchBox + box);
+                            state = new HouseholdBodyState(new Numerics.Vector3(crate.X, .054f, crate.Z),
+                                Numerics.Quaternion.Identity, Numerics.Vector3.Zero, Numerics.Vector3.Zero, false, false);
+                        }
+                    }
+                    int lidBox = (int)id - (int)HouseholdBody.CedarLid;
+                    bool openSearchLid = (uint)lidBox < HouseholdLife.SearchBoxCount &&
+                        _sim.Home.ReadItem(HouseholdLife.FirstSearchBox + lidBox).Value >= 4;
+                    if (openSearchLid || id == HouseholdBody.BoxLid && _sim.Home.ReadItem(3).Value != 0)
                     {
                         var open = Quaternion.Euler(-73f, 0f, 0f);
                         state = new HouseholdBodyState(state.Position, new Numerics.Quaternion(open.x, open.y, open.z, open.w),
@@ -233,11 +252,13 @@ namespace DreamMachine.UnityBridge
         {
             int i = (int)id;
             if (_householdBodiesPaused || (id == HouseholdBody.Ball && _ballInTransfer) ||
-                _householdEscaped[i] || collision.impulse.magnitude < .003f) return false;
+                _householdEscaped[i] || collision.contactCount == 0) return false;
             var person = collision.collider.GetComponentInParent<SegmentedBody>();
             var mentor = collision.collider.GetComponent<HouseholdMentorContact>();
             string actor = person != null ? person.PersonId : mentor != null ? mentor.PersonId : null;
             if (actor == null) return false;
+            bool palmContact = collision.collider.GetComponent<GraspPoint>() != null;
+            if (!palmContact && collision.impulse.magnitude < .00005f) return false;
             int seat = _sim.Home.FindPerson(actor);
             if (seat < 0) return false;
             var body = _householdBodies[i];

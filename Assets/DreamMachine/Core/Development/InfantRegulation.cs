@@ -897,7 +897,9 @@ namespace DreamMachine.Development
                 PostureMode = InfantPostureMode.ProneTummyTime;
                 return;
             }
-            if (behavior == InfantMotorBehavior.SitBalance && Milestones.Crawling)
+            if ((behavior == InfantMotorBehavior.SitBalance ||
+                (Milestones.Sitting && (behavior == InfantMotorBehavior.PlayExploreToy || behavior == InfantMotorBehavior.GraspExplore)))
+                && Milestones.Crawling)
             {
                 PostureMode = InfantPostureMode.Sitting;
                 return;

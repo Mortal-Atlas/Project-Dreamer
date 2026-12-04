@@ -17,13 +17,12 @@ namespace DreamMachine.UnityBridge
         readonly Actor[] _livingActors = new Actor[4];
         Transform _lid, _revealed, _food, _water;
         Transform _lidGrip;
-        Transform _storedToys, _boardMark;
+        Transform _boardMark;
         readonly Transform[] _socketMarks = new Transform[3];
         static readonly Vector3[] SocketPositions = { new Vector3(-.16f, .107f, -.03f),
             new Vector3(0, .107f, -.03f), new Vector3(.16f, .107f, -.03f) };
         readonly Transform[] _searchLids = new Transform[HouseholdLife.SearchBoxCount];
         readonly Transform[] _searchLabels = new Transform[HouseholdLife.SearchBoxCount];
-        Transform _redBoat, _stripedBoat;
         Text _lifeText;
         int _lifeFocus = 2, _historyDaysBack;
         bool _researchPresentation;
@@ -281,7 +280,6 @@ namespace DreamMachine.UnityBridge
             BuildLoosePiece(root, HouseholdBody.LongPiece, PrimitiveType.Cube, "Long piece",
                 pieceRow + Vector3.right * .26f, new Vector3(.055f, .11f, .12f), "#B3CCC3", .06f);
             Box(_livingItems[HouseholdLife.ToyBin], .43f, .15f, "#89756A");
-            _storedToys = Piece(_livingItems[HouseholdLife.ToyBin], PrimitiveType.Cube, "Blocks stored in bin", new Vector3(0, .097f, 0), new Vector3(.21f,.12f,.17f), "#BC775B");
             BuildLivingSearchProps(root);
             _zoom = 3.9f;
             _orbitYaw = 172f;
@@ -295,30 +293,39 @@ namespace DreamMachine.UnityBridge
             {
                 var parent = _livingItems[HouseholdLife.FirstSearchBox + box];
                 Box(parent, .35f, .14f, colors[box]);
-                var lid = new GameObject("Search container lid").transform;
-                lid.SetParent(parent, false);
-                lid.localPosition = new Vector3(0, .14f, -.16f);
-                Piece(lid, PrimitiveType.Cube, "Lid panel", new Vector3(0, 0, .16f),
-                    new Vector3(.37f, .03f, .35f), colors[box]);
+                var lid = new GameObject(HouseholdLife.ItemName(HouseholdLife.FirstSearchBox + box) + " lid").transform;
+                lid.SetParent(root, false);
+                lid.position = parent.position + new Vector3(0, .160f, -.17f);
+                SolidPiece(lid, PrimitiveType.Cube, "Lid panel", new Vector3(0, 0, .17f),
+                    new Vector3(.37f, .028f, .35f), colors[box]);
+                SolidPiece(lid, PrimitiveType.Cube, "Lid grasp rail", new Vector3(0f, .026f, .29f),
+                    new Vector3(.11f, .022f, .03f), "#806047");
+                RegisterHouseholdBody(HouseholdLife.SearchLid(box), lid, .09f);
+                var hinge = lid.gameObject.AddComponent<HingeJoint>();
+                hinge.axis = Vector3.right;
+                hinge.useLimits = true;
+                hinge.limits = new JointLimits { min = -108f, max = 0f };
                 _searchLabels[box] = Piece(lid, PrimitiveType.Cube, "Visible label", new Vector3(0, .019f, .24f),
                     new Vector3(.075f, .006f, .05f), "#EBCB77");
                 _searchLids[box] = lid;
             }
-            _redBoat = BuildSearchBoat(root, HouseholdLife.TargetToyId, false);
-            _stripedBoat = BuildSearchBoat(root, HouseholdLife.SimilarToyId, true);
+            BuildSearchBoat(root, HouseholdLife.TargetToyId, HouseholdBody.RedBoat, false);
+            BuildSearchBoat(root, HouseholdLife.SimilarToyId, HouseholdBody.StripedBoat, true);
         }
 
-        Transform BuildSearchBoat(Transform root, string id, bool stripe)
+        void BuildSearchBoat(Transform root, string id, HouseholdBody body, bool stripe)
         {
             Transform boat = new GameObject(id).transform;
             boat.SetParent(root, false);
-            Piece(boat, PrimitiveType.Cube, "Boat hull", new Vector3(0, .018f, 0),
+            int box = stripe ? 1 : 0;
+            boat.position = _livingItems[HouseholdLife.FirstSearchBox + box].position + Vector3.up * .054f;
+            SolidPiece(boat, PrimitiveType.Cube, "Boat hull", new Vector3(0, .018f, 0),
                 new Vector3(.115f, .033f, .19f), "#CC483A");
-            Piece(boat, PrimitiveType.Cube, "Cabin", new Vector3(0, .06f, -.018f),
+            SolidPiece(boat, PrimitiveType.Cube, "Cabin", new Vector3(0, .06f, -.018f),
                 new Vector3(.063f, .068f, .071f), "#EAA77B");
             if (stripe) Piece(boat, PrimitiveType.Cube, "Ivory stripe", new Vector3(0, .04f, .064f),
                 new Vector3(.105f, .009f, .025f), "#EFE0C2");
-            return boat;
+            RegisterHouseholdBody(body, boat, .066f);
         }
 
         void ShowIntent(Actor actor, bool visible, Vector3 goal)
@@ -381,27 +388,10 @@ namespace DreamMachine.UnityBridge
             if (Camera.main != null) _sleepDreamText[index].transform.rotation = Camera.main.transform.rotation;
         }
 
-        void DrawLivingSearch(HouseholdLife life, float blend)
+        void DrawLivingSearch(HouseholdLife life)
         {
-            int red = -1, striped = -1;
-            for (int box = 0; box < _searchLids.Length; box++)
-            {
-                var visible = life.ReadSearchBox(box);
-                var lid = _searchLids[box];
-                lid.localRotation = Quaternion.Slerp(lid.localRotation,
-                    Quaternion.Euler(visible.Open ? -83f : 0f, 0f, 0f), blend);
+            for (int box = 0; box < _searchLabels.Length; box++)
                 _searchLabels[box].gameObject.SetActive(life.HasSearchLabel(box));
-                if (visible.VisibleToy == HouseholdLife.TargetToy) red = box;
-                if (visible.VisibleToy == HouseholdLife.SimilarToy) striped = box;
-            }
-            PlaceSearchBoat(_redBoat, red);
-            PlaceSearchBoat(_stripedBoat, striped);
-        }
-
-        void PlaceSearchBoat(Transform boat, int box)
-        {
-            boat.gameObject.SetActive(box >= 0);
-            if (box >= 0) boat.position = _livingItems[HouseholdLife.FirstSearchBox + box].position + Vector3.up * .049f;
         }
 
         void Box(Transform parent, float width, float height, string color)
@@ -462,7 +452,6 @@ namespace DreamMachine.UnityBridge
                 _livingItems[i].position = new Vector3(item.X, 0f, item.Z);
             }
             DrawBall();
-            float blend = 1f - Mathf.Exp(-9f * dt);
             _revealed.gameObject.SetActive(Quaternion.Angle(_livingItems[3].rotation, _lid.rotation) > 25f);
             _food.gameObject.SetActive(life.ReadItem(4).Value > 0);
             _water.gameObject.SetActive(life.ReadItem(5).Value > 0);
@@ -473,8 +462,7 @@ namespace DreamMachine.UnityBridge
             {
                 _socketMarks[i].localPosition = SocketPositions[ShapeBoard.Socket(i, rotation)];
             }
-            _storedToys.gameObject.SetActive(life.ReadItem(HouseholdLife.ToyBin).Value > 0);
-            DrawLivingSearch(life, blend);
+            DrawLivingSearch(life);
             for (int i = 0; i < _livingActors.Length; i++)
                 if (_livingActors[i] == null) _livingActors[i] = _actors[life.PersonId(i)];
             int ballActor = life.BallIntent?.Actor ?? -1;
@@ -638,11 +626,7 @@ namespace DreamMachine.UnityBridge
                     float development = BodyGrowth.DevelopmentDays(ageDays);
                     actor.Body.ApplyDevelopmentAge(development);
                     actor.Pos = driver.HasRoot ? driver.WorldPosition : actor.Body.transform.position;
-                    if (haveGait)
-                    {
-                        var hands = actor.Body.GetComponentsInChildren<GraspPoint>();
-                        for (int h = 0; h < hands.Length; h++) hands[h].Reaching = acting && posed.Hesitation < 0.2f;
-                    }
+                    ObserveManipulationOpportunity(i, driver, infant, state, practicing);
                 }
 
                 actor.Body.ShowEarlyClothes(!_researchPresentation);
@@ -787,7 +771,8 @@ namespace DreamMachine.UnityBridge
                 case HomeActivity.Eat: return _food.position + Vector3.up * .05f;
                 case HomeActivity.Sort: return center + Vector3.up * .11f;
                 case HomeActivity.Tidy: return center + Vector3.up * .17f;
-                case HomeActivity.FindToy: return center + Vector3.up * .16f + (origin - center).normalized * .13f;
+                case HomeActivity.FindToy:
+                    return _searchLids[item - HouseholdLife.FirstSearchBox].TransformPoint(new Vector3(0f, .026f, .29f));
                 default: return null;
             }
         }

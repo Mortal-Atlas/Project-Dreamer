@@ -7,7 +7,8 @@ namespace DreamMachine.Sim
     public enum HouseholdBody : byte
     {
         Ball, Cards, BlockBase, BlockA, BlockB, Box, FoodContainer, Cup,
-        RoundPiece, SquarePiece, LongPiece, BoxLid, Count
+        RoundPiece, SquarePiece, LongPiece, BoxLid, RedBoat, StripedBoat,
+        CedarLid, BasketLid, TrunkLid, Count
     }
 
     public readonly struct HouseholdBodyState

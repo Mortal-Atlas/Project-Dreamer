@@ -50,7 +50,7 @@ namespace DreamMachine.UnityBridge
     /// lying newborns rest 100% on the real PhysX floor collider under gravity,
     /// and crawling/standing/walking forces are strictly gated by measured ground contact forces.
     /// </summary>
-    public sealed class EmbodimentDriver : MonoBehaviour
+    public sealed partial class EmbodimentDriver : MonoBehaviour
     {
         struct Bone
         {
@@ -401,8 +401,7 @@ namespace DreamMachine.UnityBridge
         {
             if (_bones == null || (uint)handIndex >= (uint)_bones.Length || prop == null ||
                 !_bones[handIndex].Transform.TryGetComponent<GraspPoint>(out var hand)) return;
-            hand.Reaching = true;
-            hand.Attach(prop);
+            hand.Restore(prop);
         }
 
         public bool RestorePhysicalSnapshotAtomic(InfantPhysicalSnapshot snap, float fallbackScale)
@@ -526,7 +525,8 @@ namespace DreamMachine.UnityBridge
         {
             EnsureBodies();
             if (_root == null || _bones == null) return;
-            foreach (var hand in GetComponentsInChildren<GraspPoint>()) hand.Release();
+            StopHandTarget(_leftPalm);
+            _rightPalm?.Open();
 
             for (int i = 0; i < _bones.Length; i++)
             {
@@ -950,6 +950,10 @@ namespace DreamMachine.UnityBridge
             {
                 desiredRot = DesiredPostureRootRotation(lyingOrProneFloor, curSpineYaw, posture, targetRoll);
             }
+            else if (!_sleeping && posture == InfantPostureMode.Supine && _workingHand >= 0)
+            {
+                desiredRot = DesiredPostureRootRotation(lyingOrProneFloor, _reachLockYawDeg, posture, 0f);
+            }
             else
             {
                 desiredRot = DesiredPostureRootRotation(lyingOrProneFloor, yawDeg, posture, targetRoll);
@@ -1042,6 +1046,10 @@ namespace DreamMachine.UnityBridge
             _hasPrevRoot = true;
 
             // 2. Drive internal articulated joints with critically-damped inertia-scaled torques.
+            _reachWeight = Mathf.MoveTowards(_reachWeight, _workingHand >= 0 ? 1f : 0f, 12f * Time.fixedDeltaTime);
+            TrySolveWorkingArmIK();
+            DriveHandReach();
+
             float jointErrSum = 0f;
             int jointErrCount = 0;
             if (_root.angularVelocity.sqrMagnitude > 20.25f)
@@ -1055,11 +1063,15 @@ namespace DreamMachine.UnityBridge
                 ConfigurableJoint joint = _bones[i].Joint;
                 if (joint == null) continue;
 
-                TargetAnglesDegrees(i, lyingOrProneFloor, out float wantX, out float wantY, out float wantZ);
+                float wantX, wantY, wantZ;
+                bool ikControlled = TryGetReachJointTarget(i, out wantX, out wantY, out wantZ);
+                if (!ikControlled)
+                    TargetAnglesDegrees(i, lyingOrProneFloor, out wantX, out wantY, out wantZ);
+                float boneSmooth = ikControlled ? 0.42f : smooth;
                 float prevX = _bones[i].SmoothedX;
-                _bones[i].SmoothedX = Mathf.Lerp(_bones[i].SmoothedX, wantX, smooth);
-                _bones[i].SmoothedY = Mathf.Lerp(_bones[i].SmoothedY, wantY, smooth);
-                _bones[i].SmoothedZ = Mathf.Lerp(_bones[i].SmoothedZ, wantZ, smooth);
+                _bones[i].SmoothedX = Mathf.Lerp(_bones[i].SmoothedX, wantX, boneSmooth);
+                _bones[i].SmoothedY = Mathf.Lerp(_bones[i].SmoothedY, wantY, boneSmooth);
+                _bones[i].SmoothedZ = Mathf.Lerp(_bones[i].SmoothedZ, wantZ, boneSmooth);
                 CumulativeJointMotionRad += Mathf.Abs(_bones[i].SmoothedX - prevX) * Mathf.Deg2Rad;
 
                 Quaternion targetLocal = Quaternion.Euler(_bones[i].SmoothedX, _bones[i].SmoothedY, _bones[i].SmoothedZ);
@@ -1090,11 +1102,33 @@ namespace DreamMachine.UnityBridge
                 {
                     minSpring = activeFloor ? ((i == 3 || i == 6 || i == 9 || i == 12) ? 0.36f : 0.22f) : 0.14f;
                     minMaxForce = 0.60f;
+                    if (i == 1 && lyingOrProneFloor && _workingHand >= 0)
+                    {
+                        minSpring = 2.4f;
+                        minMaxForce = 6.0f;
+                    }
                 }
                 float spring = Mathf.Max(inertia * omega * omega, minSpring);
                 slerp.positionSpring = spring;
                 slerp.positionDamper = 2.15f * Mathf.Sqrt(spring * inertia);
                 slerp.maximumForce = Mathf.Max(spring * (crawling ? 6.5f : 4.8f), minMaxForce);
+                if (DrivesReachArm(i))
+                {
+                    if (_hasReachIK)
+                    {
+                        float armScale = Mathf.Clamp(_totalMass / 12f + .7f, 1f, 2.3f);
+                        float reachSpring = i == _workingHand - 2 ? 3.2f * armScale : i == _workingHand - 1 ? 2.2f * armScale : 0.9f * armScale;
+                        float reachMax = i == _workingHand - 2 ? 12f * armScale : i == _workingHand - 1 ? 8.5f * armScale : 3.5f * armScale;
+                        slerp.positionSpring = Mathf.Max(spring, reachSpring);
+                        slerp.positionDamper = 2.15f * Mathf.Sqrt(slerp.positionSpring * inertia);
+                        slerp.maximumForce = Mathf.Max(slerp.maximumForce, reachMax);
+                    }
+                    else
+                    {
+                        slerp.positionSpring *= .16f;
+                        slerp.positionDamper *= .55f;
+                    }
+                }
                 joint.slerpDrive = slerp;
 
                 if (body != null)
@@ -1229,7 +1263,20 @@ namespace DreamMachine.UnityBridge
 
                     if (posture == InfantPostureMode.Supine)
                     {
-                        ApplyCoreAlignmentTorque(_root, desiredRot, 18f, 7.5f, 44f, 0.08f);
+                        if (_workingHand >= 0)
+                        {
+                            ApplyCoreAlignmentTorque(_root, desiredRot, 72f, 12f, 110f, 0.22f);
+                            if (_bones.Length > 1 && _bones[1].Body != null)
+                            {
+                                ApplyCoreAlignmentTorque(_bones[1].Body, desiredRot, 72f, 12f, 110f, 0.22f);
+                                Vector3 chestVel = new Vector3(_bones[1].Body.linearVelocity.x, 0f, _bones[1].Body.linearVelocity.z);
+                                _bones[1].Body.AddForce(-chestVel * (6.0f * _bones[1].Body.mass), ForceMode.Force);
+                            }
+                        }
+                        else
+                        {
+                            ApplyCoreAlignmentTorque(_root, desiredRot, 18f, 7.5f, 44f, 0.08f);
+                        }
                     }
                     else
                     {
@@ -1550,8 +1597,13 @@ namespace DreamMachine.UnityBridge
                 _bones[i].BaseHeight = height;
                 _bones[i].BaseCenter = center;
 
-                if (bone.name.IndexOf("Hand") >= 0 && bone.GetComponent<GraspPoint>() == null)
-                    bone.gameObject.AddComponent<GraspPoint>();
+                if (i == 5 || i == 8)
+                {
+                    var palm = bone.GetComponent<GraspPoint>();
+                    if (palm == null) palm = bone.gameObject.AddComponent<GraspPoint>();
+                    if (i == 5) _leftPalm = palm;
+                    else _rightPalm = palm;
+                }
             }
             _root = _bones[0].Body;
 
@@ -1941,52 +1993,106 @@ namespace DreamMachine.UnityBridge
 
     public sealed class GraspPoint : MonoBehaviour
     {
-        public bool Reaching;
-        FixedJoint _grasp;
+        ConfigurableJoint _grasp;
+        Rigidbody _intent;
+        Rigidbody _palm;
+        CapsuleCollider _capsule;
+        float _pressure, _holdRestoredUntil, _lastSlip;
+        public int ContactCount { get; private set; }
+        public Rigidbody GrabbedBody => _grasp != null ? _grasp.connectedBody : null;
+        public Vector3 ContactPoint => _grasp != null ? transform.TransformPoint(_grasp.anchor) : PalmCentre;
+        internal Vector3 PalmCentre => transform.TransformPoint(_capsule.center);
 
-        internal Rigidbody GrabbedBody => _grasp != null ? _grasp.connectedBody : null;
+        void Awake()
+        {
+            _palm = GetComponent<Rigidbody>();
+            _capsule = GetComponent<CapsuleCollider>();
+        }
 
-        internal void Release()
+        internal void CloseOn(Rigidbody body, float pressure)
+        {
+            if (_intent != body && GrabbedBody != null) Open();
+            _intent = body;
+            _pressure = Mathf.Clamp01(pressure);
+            if (_grasp != null) ApplyGripDrive();
+        }
+
+        internal void Open()
+        {
+            _intent = null;
+            _pressure = 0f;
+            _holdRestoredUntil = 0f;
+            ReleaseConstraint();
+        }
+
+        void ReleaseConstraint()
         {
             if (_grasp == null) return;
-            // Zero the constraint's force while the old joint awaits Unity's deferred destruction.
-            _grasp.breakForce = 0f;
-            _grasp.breakTorque = 0f;
+            // Disable force in this physics step, then destroy the component.
+            _grasp.xDrive = _grasp.yDrive = _grasp.zDrive = default;
+            _grasp.slerpDrive = default;
             Destroy(_grasp);
             _grasp = null;
         }
 
         void FixedUpdate()
         {
-            if (!Reaching) Release();
-        }
-
-        public bool HasContact { get; private set; }
-        public string LastContactName { get; private set; }
-
-        void OnCollisionEnter(Collision collision)
-        {
-            if (collision != null && collision.collider != null)
+            if (_grasp == null || _palm.isKinematic || GrabbedBody == null || GrabbedBody.isKinematic) return;
+            float slip = Vector3.Distance(ContactPoint, GrabbedBody.transform.TransformPoint(_grasp.connectedAnchor));
+            if (slip > .032f || (_pressure < .12f && Time.fixedTime >= _holdRestoredUntil))
             {
-                HasContact = true;
-                LastContactName = collision.collider.name;
+                _lastSlip = Time.fixedTime;
+                ReleaseConstraint();
             }
-            if (!Reaching || collision == null || collision.rigidbody == null || collision.rigidbody.isKinematic) return;
-            if (!collision.rigidbody.TryGetComponent<HouseholdPropContact>(out _)) return;
-            Attach(collision.rigidbody);
         }
 
-        internal void Attach(Rigidbody body)
+        void OnCollisionEnter(Collision collision) => TryClose(collision);
+        void OnCollisionStay(Collision collision) => TryClose(collision);
+
+        void TryClose(Collision collision)
         {
-            if (_grasp != null) return;
-            _grasp = gameObject.AddComponent<FixedJoint>();
+            Rigidbody body = collision.rigidbody;
+            if (body == null || body != _intent || body.isKinematic || collision.contactCount == 0) return;
+            ContactCount++;
+            if (_grasp != null || _pressure < .12f || Time.fixedTime - _lastSlip < .14f) return;
+            var contact = collision.GetContact(0);
+            Vector3 relativeSpeed = body.GetPointVelocity(contact.point) - _palm.GetPointVelocity(contact.point);
+            if (relativeSpeed.sqrMagnitude > 1.6f || !body.TryGetComponent<HouseholdPropContact>(out var prop) ||
+                !prop.TryClaimGrip(this)) return;
+            Bind(body, contact.point);
+        }
+
+        internal void Restore(Rigidbody body)
+        {
+            if (!body.TryGetComponent<HouseholdPropContact>(out var prop) || !prop.TryClaimGrip(this)) return;
+            _intent = body;
+            _pressure = .65f;
+            _holdRestoredUntil = Time.fixedTime + .3f;
+            Bind(body, PalmCentre);
+        }
+
+        void Bind(Rigidbody body, Vector3 contact)
+        {
+            _grasp = gameObject.AddComponent<ConfigurableJoint>();
             _grasp.connectedBody = body;
-            _grasp.breakForce = 40f;
+            _grasp.xMotion = _grasp.yMotion = _grasp.zMotion = ConfigurableJointMotion.Free;
+            _grasp.angularXMotion = _grasp.angularYMotion = _grasp.angularZMotion = ConfigurableJointMotion.Free;
+            _grasp.autoConfigureConnectedAnchor = false;
+            _grasp.anchor = transform.InverseTransformPoint(contact);
+            _grasp.connectedAnchor = body.transform.InverseTransformPoint(contact);
+            _grasp.enableCollision = true;
+            _grasp.rotationDriveMode = RotationDriveMode.Slerp;
+            ApplyGripDrive();
         }
 
-        void OnCollisionExit(Collision collision)
+        void ApplyGripDrive()
         {
-            HasContact = false;
+            float gripForce = _pressure < .22f
+                ? Mathf.Lerp(.35f, 1.4f, _pressure / .22f)
+                : Mathf.Lerp(2.4f, 9f, (_pressure - .22f) / .78f);
+            var linear = new JointDrive { positionSpring = 410f, positionDamper = 5f, maximumForce = gripForce };
+            _grasp.xDrive = _grasp.yDrive = _grasp.zDrive = linear;
+            _grasp.slerpDrive = new JointDrive { positionSpring = 1.2f, positionDamper = .15f, maximumForce = gripForce * .022f };
         }
     }
 }

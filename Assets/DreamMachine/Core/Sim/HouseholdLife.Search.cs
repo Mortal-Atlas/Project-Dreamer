@@ -54,10 +54,37 @@ namespace DreamMachine.Sim
         public bool HasSearchLabel(int box) => _cue == box;
         public SpatialSearchView ReadSpatialSearch() => new SpatialSearchView(_searchStage, _selection, _sighting,
             _observedEpisode, _expected, _observed, _selected, _visited, _negative, _candidates, _remaining, _blocked);
+        public static HouseholdBody SearchLid(int box) => (HouseholdBody)((int)HouseholdBody.CedarLid + box);
+
+        public (int Box, bool Open) ReferenceToyPlacement(int toy)
+        {
+            for (int box = 0; box < SearchBoxCount; box++)
+            {
+                int state = _items[FirstSearchBox + box].Value;
+                if ((state & ~OpenLid) == toy) return (box, state >= OpenLid);
+            }
+            return (-1, false);
+        }
+
         public (bool Open, int VisibleToy) ReadSearchBox(int box)
         {
+            if (ReadPhysicalBody(SearchLid(box), out var lid))
+            {
+                bool open = !lid.Escaped && Math.Abs(lid.Rotation.X) > .27f;
+                if (!open) return (false, 0);
+                if (InsideSearchBox(HouseholdBody.RedBoat, box)) return (true, TargetToy);
+                return (true, InsideSearchBox(HouseholdBody.StripedBoat, box) ? SimilarToy : 0);
+            }
             int value = _items[FirstSearchBox + box].Value;
             return (value >= OpenLid, value >= OpenLid ? value - OpenLid : 0);
+        }
+
+        bool InsideSearchBox(HouseholdBody toy, int box)
+        {
+            if (!ReadPhysicalBody(toy, out var body) || body.Escaped) return false;
+            Item crate = _items[FirstSearchBox + box];
+            return Math.Abs(body.Position.X - crate.X) < .15f &&
+                Math.Abs(body.Position.Z - crate.Z) < .15f && body.Position.Y >= .035f && body.Position.Y <= .14f;
         }
 
         public void ConfigureSpatialScenario(SpatialScenario scenario, int origin)
@@ -81,7 +108,9 @@ namespace DreamMachine.Sim
         // Fixture events change the closed containers. The learner's selection receives no contents.
         void AdvanceSearchFixture(int tick)
         {
-            if (_searchStage != SpatialStage.Waiting || _relocated) return;
+            // The headless experiment still supplies its scheduled intervention. In
+            // Living, boats change sites only when a physical body moves them.
+            if (ReadPhysicalBody(HouseholdBody.RedBoat, out _) || _searchStage != SpatialStage.Waiting || _relocated) return;
             if (tick == _memory[_sighting].Tick + 31) SetSearchBox(_origin, TargetToy);
             if (tick < _searchAt) return;
             int destination = (_origin + 1 + (_people[SearchActor].Spec.BirthSeed & 1)) % SearchBoxCount;
@@ -184,9 +213,23 @@ namespace DreamMachine.Sim
                 return;
             }
 
-            // Opening and inspecting are the only path from contents to an observation.
-            if (item.Value < OpenLid) SetSearchBox(box, item.Value + OpenLid);
-            int toy = item.Value - OpenLid;
+            int toy;
+            if (ReadPhysicalBody(SearchLid(box), out _))
+            {
+                var observed = ReadSearchBox(box);
+                if (!observed.Open || (_searchStage == SpatialStage.Introduction && observed.VisibleToy != TargetToy))
+                {
+                    if (_searchStage == SpatialStage.Searching) InterruptSearch(index, tick, blocked: true);
+                    Rest(person, tick + 40, HomeReason.Blocked);
+                    return;
+                }
+                toy = observed.VisibleToy;
+            }
+            else
+            {
+                if (item.Value < OpenLid) SetSearchBox(box, item.Value + OpenLid);
+                toy = item.Value - OpenLid;
+            }
             if (_searchStage == SpatialStage.Introduction)
             {
                 _sighting = _observedEpisode = Append(index, HomeActivity.FindToy, person.Item,

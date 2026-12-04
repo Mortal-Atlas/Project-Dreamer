@@ -122,6 +122,12 @@ namespace DreamMachine.UnityBridge
 
         void RebindSceneToCurrentSimulation(bool resetBodiesToNewborn)
         {
+            for (int i = 0; i < _squireAttempts.Length; i++)
+            {
+                CancelManipulation(i);
+                _lastManipulation[i] = ManipulationOutcome.None;
+                _nextExploration[i] = Time.fixedTime + 1f;
+            }
             for (int k = 0; k < _learnerWasSleeping.Length; k++)
                 _learnerWasSleeping[k] = !resetBodiesToNewborn && _sim.IsNight;
 

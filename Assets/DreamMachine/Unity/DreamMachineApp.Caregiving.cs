@@ -349,7 +349,7 @@ namespace DreamMachine.UnityBridge
             for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
             {
                 int slot = seat - FamilySeats.Son;
-                if (_infantDemoPlayCooldown[slot] > 0f) continue;
+                if (_infantDemoPlayCooldown[slot] > 0f || _squireAttempts[slot] != null) continue;
                 InfantState infant = _sim.GetInfantStateBySeat(seat);
                 if (infant == null || infant.BeingHeld || infant.NeedsCaregiverAttention) continue;
                 if (IsInfantAssignedToAnyParent(seat)) continue;
@@ -968,6 +968,16 @@ namespace DreamMachine.UnityBridge
                 case CaregivingPhase.PlayingDemonstrating:
                 case CaregivingPhase.TeachingMovement:
                 {
+                    int manipSlot = job.InfantSeat - FamilySeats.Son;
+                    if ((uint)manipSlot < 2u && _squireAttempts[manipSlot] != null)
+                    {
+                        infant.CarePhase = CaregivingPhase.Idle;
+                        job.Phase = CaregivingPhase.Idle;
+                        job.InfantSeat = -1;
+                        _caregiverCooldown[parentSeat] = 2.0f;
+                        mentor.ClearCaregivingPose();
+                        return false;
+                    }
                     Vector3 teachGoal = approachSpot;
                     if (job.TeachingMode == CareTeachingMode.EncourageCrawling)
                     {
