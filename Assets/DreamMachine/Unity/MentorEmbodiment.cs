@@ -44,6 +44,8 @@ namespace DreamMachine.UnityBridge
     /// </summary>
     public sealed class MentorEmbodiment : MonoBehaviour
     {
+        const float FurnitureBodyRadius = .22f;
+        const float FurnitureCornerClearance = .09f;
         SegmentedBody _body;
         Vector3 _pos;
         float _yawDeg;
@@ -482,6 +484,8 @@ namespace DreamMachine.UnityBridge
                 ? bedSideFloor
                 : new Vector3(simGoal.x, groundY, simGoal.z);
 
+            if (!seated && _bedPhase == MentorBedPhase.Awake && obstacles != null)
+                targetPos = PlanFurnitureWaypoint(_pos, targetPos, obstacles, seatItem, exclusionZones, exclusionCount);
             if (exclusionZones != null && exclusionCount > 0)
             {
                 targetPos = EnsurePointOutsideSafetyZones(targetPos, exclusionZones, exclusionCount, .09f);
@@ -1059,19 +1063,109 @@ namespace DreamMachine.UnityBridge
             return _body != null ? _body.Measure() : new float[JointNames.Count];
         }
 
+        Vector3 PlanFurnitureWaypoint(Vector3 start, Vector3 goal, IReadOnlyList<FurnitureObstacle> obstacles,
+            int seatItem, InfantSafetyZone[] zones, int zoneCount)
+        {
+            for (int i = 0; i < obstacles.Count; i++)
+            {
+                if (seatItem != -1 && obstacles[i].SeatItem == seatItem) continue;
+                Rect bounds = FurnitureClearance(obstacles[i]);
+                if (bounds.Contains(new Vector2(start.x, start.z)) || bounds.Contains(new Vector2(goal.x, goal.z)))
+                    return goal;
+            }
+            if (FurnitureLegClear(start, goal, obstacles, seatItem)) return goal;
+
+            Vector3 waypoint = goal;
+            float bestDistance = float.PositiveInfinity;
+            for (int i = 0; i < obstacles.Count; i++)
+            {
+                if (seatItem != -1 && obstacles[i].SeatItem == seatItem) continue;
+                Rect bounds = FurnitureClearance(obstacles[i]);
+                if (!FurnitureBlocksLeg(start, goal, bounds)) continue;
+                for (int first = 0; first < 4; first++)
+                {
+                    Vector3 near = FurnitureCorner(bounds, first, start.y);
+                    if (!CanRouteVia(near) || !LegClear(start, near)) continue;
+                    if (LegClear(near, goal)) Consider(near, Vector3.Distance(near, goal));
+                    for (int second = 0; second < 4; second++)
+                    {
+                        if (second == first) continue;
+                        Vector3 far = FurnitureCorner(bounds, second, start.y);
+                        if (CanRouteVia(far) && LegClear(near, far) && LegClear(far, goal))
+                            Consider(near, Vector3.Distance(near, far) + Vector3.Distance(far, goal));
+                    }
+                }
+            }
+            return waypoint;
+
+            void Consider(Vector3 candidate, float remaining)
+            {
+                float length = Vector3.Distance(start, candidate) + remaining;
+                if (length >= bestDistance) return;
+                bestDistance = length;
+                waypoint = candidate;
+            }
+
+            bool CanRouteVia(Vector3 corner)
+            {
+                bool doorway = AllowSouthDoorPassage && corner.x >= -.55f && corner.x <= .95f;
+                return corner.x >= -3.75f && corner.x <= 3.75f && corner.z <= 4.45f &&
+                    corner.z >= (doorway ? SouthDoorTravelLimit : -2.05f);
+            }
+
+            bool LegClear(Vector3 from, Vector3 to) => FurnitureLegClear(from, to, obstacles, seatItem) &&
+                (zones == null || zoneCount <= 0 || !SegmentEntersSafetyZone(from, to, zones, zoneCount));
+        }
+
+        static Rect FurnitureClearance(FurnitureObstacle obstacle)
+        {
+            Bounds bounds = obstacle.HorizontalBounds;
+            return Rect.MinMaxRect(bounds.min.x - FurnitureBodyRadius, bounds.min.z - FurnitureBodyRadius,
+                bounds.max.x + FurnitureBodyRadius, bounds.max.z + FurnitureBodyRadius);
+        }
+
+        static Vector3 FurnitureCorner(Rect bounds, int index, float y) => new Vector3(
+            (index & 1) == 0 ? bounds.xMin - FurnitureCornerClearance : bounds.xMax + FurnitureCornerClearance, y,
+            (index & 2) == 0 ? bounds.yMin - FurnitureCornerClearance : bounds.yMax + FurnitureCornerClearance);
+
+        static bool FurnitureLegClear(Vector3 from, Vector3 to, IReadOnlyList<FurnitureObstacle> obstacles, int seatItem)
+        {
+            for (int i = 0; i < obstacles.Count; i++)
+            {
+                if (seatItem != -1 && obstacles[i].SeatItem == seatItem) continue;
+                if (FurnitureBlocksLeg(from, to, FurnitureClearance(obstacles[i]))) return false;
+            }
+            return true;
+        }
+
+        static bool FurnitureBlocksLeg(Vector3 from, Vector3 to, Rect bounds)
+        {
+            float enter = 0f, exit = 1f;
+            return Clip(from.x, to.x - from.x, bounds.xMin, bounds.xMax) &&
+                Clip(from.z, to.z - from.z, bounds.yMin, bounds.yMax);
+
+            bool Clip(float start, float delta, float min, float max)
+            {
+                if (Mathf.Abs(delta) < .00001f) return start > min && start < max;
+                float a = (min - start) / delta;
+                float b = (max - start) / delta;
+                enter = Mathf.Max(enter, Mathf.Min(a, b));
+                exit = Mathf.Min(exit, Mathf.Max(a, b));
+                return exit > enter;
+            }
+        }
+
         static Vector3 PushOutOfFurniture(Vector3 pos, IReadOnlyList<FurnitureObstacle> obstacles, int ownSeat, int activeSeatItem, bool inBedSequence)
         {
-            const float personRadius = 0.22f;
             Vector3 res = pos;
             for (int i = 0; i < obstacles.Count; i++)
             {
                 FurnitureObstacle obs = obstacles[i];
                 if (inBedSequence && obs.BedPerson == ownSeat) continue;
                 if (activeSeatItem != -1 && obs.SeatItem == activeSeatItem) continue;
-                float minX = obs.HorizontalBounds.min.x - personRadius;
-                float maxX = obs.HorizontalBounds.max.x + personRadius;
-                float minZ = obs.HorizontalBounds.min.z - personRadius;
-                float maxZ = obs.HorizontalBounds.max.z + personRadius;
+                Rect clearance = FurnitureClearance(obs);
+                float minX = clearance.xMin, maxX = clearance.xMax;
+                float minZ = clearance.yMin, maxZ = clearance.yMax;
                 if (res.x > minX && res.x < maxX && res.z > minZ && res.z < maxZ)
                 {
                     float dxMin = res.x - minX;

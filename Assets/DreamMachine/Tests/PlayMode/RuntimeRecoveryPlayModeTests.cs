@@ -37,6 +37,44 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator AdultWalksAroundFurnitureOnApproach()
+        {
+            _appGo = new GameObject("AdultFurnitureNavigationFixture");
+            var cabinet = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            cabinet.transform.SetParent(_appGo.transform);
+            cabinet.transform.position = new Vector3(0f, .45f, 0f);
+            cabinet.transform.localScale = new Vector3(.68f, .9f, .78f);
+            Physics.SyncTransforms();
+            var obstacle = new FurnitureObstacle
+            {
+                Name = "Fixture cabinet", HorizontalBounds = cabinet.GetComponent<Collider>().bounds,
+                BedPerson = -1, SeatItem = -1
+            };
+            var spec = new PersonSpec { Id = "route-fixture", DisplayName = "Adult", Role = MemberRole.Mentor };
+            var body = CharacterFactory.Build(_appGo.transform, AppearanceCatalog.For(spec),
+                cabinet.GetComponent<Renderer>().sharedMaterial, new HumanoidAnatomy(19), HumanoidAnatomy.AdultAgeDays);
+            var mentor = body.gameObject.AddComponent<MentorEmbodiment>();
+            mentor.ResetState(new Vector3(-1.5f, 0f, .15f), 90f);
+            var goal = new Vector3(1.5f, 0f, .15f);
+            var obstacles = new[] { obstacle };
+            float largestStep = 0f;
+            for (int step = 0; step < 150 && Vector3.Distance(mentor.WorldPosition, goal) > .14f; step++)
+            {
+                Vector3 before = mentor.WorldPosition;
+                mentor.StepMentor(goal, null, null, false, false, false, default, 0f, .05f,
+                    null, 0, false, 0f, 0f, obstacles, -1, -1);
+                Vector3 after = mentor.WorldPosition;
+                largestStep = Mathf.Max(largestStep, Vector3.Distance(before, after));
+                Assert.IsFalse(Mathf.Abs(after.x) < .34f && Mathf.Abs(after.z) < .39f,
+                    $"Adult entered the cabinet at {after}.");
+            }
+            Assert.Less(Vector3.Distance(mentor.WorldPosition, goal), .15f, "Adult must reach the approach point.");
+            Assert.Less(largestStep, .15f, "Detour must travel by bounded steps.");
+            Assert.GreaterOrEqual(mentor.StepCount, 2);
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator SustainedGroundedLocomotionMentorsNewbornsAndCameraPlayMode()
         {
             _appGo = new GameObject("DreamMachinePlayTest");

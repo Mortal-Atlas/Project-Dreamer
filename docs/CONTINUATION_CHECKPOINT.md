@@ -10,7 +10,12 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 
 - The running household compares the four family root poses and registered prop poses with their preceding native samples. It records large pose and velocity changes and changes of attachment, with elapsed motion time, controller context and recent prop collision context. The bounded diagnostics are visible in the Life and experience tray. The existing morning wake placement also records its source.
 - A DX12 fixture injects an unexplained ball displacement and verifies the recorded actor, pose change and source. Ordinary collision impulses and legitimate attachment transitions can also produce records. The detector does not currently monitor each limb or visiting actors.
-- Unity EditMode passed 252/252. DX12 PlayMode passed 19 with three existing explicit research skips. Bedtime research remains in the untouched local stash `2b7ce4b`. Physical family travel, route planning and the rest of the independent adult and household activities remain open.
+- Unity EditMode passed 252/252. DX12 PlayMode passed 19 with three existing explicit research skips. Bedtime research remains in the untouched local stash `2b7ce4b`.
+
+### P1-D adult furniture detours
+
+- Awake adult movement checks the direct approach against furniture footprints with body clearance. A blocked approach can use one or two corner waypoints, with each route segment checked against furniture and the existing infant safety zones. The adult still walks each step using the existing movement and planting controller. The planner can decline a detour when the endpoints overlap furniture or a chain of obstacles needs a longer route.
+- The runtime fixture reached the opposite side of a cabinet with grounded steps, bounded per-step displacement and clearance from the cabinet. Full DX12 PlayMode passed 20 with three existing explicit research skips, including the original caregiving and recurring visitor tests. See `Logs/furniture-route-targeted.xml` and `Logs/furniture-route-full.xml` in the audit workspace. Normal bedtime placement and waking still require physical solutions. The rest of the independent adult routines, chores, meals, culture and broader town travel remain open.
 
 ### P2 RGB keyframes and reconstructed dreams
 
