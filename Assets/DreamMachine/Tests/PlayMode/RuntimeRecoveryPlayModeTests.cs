@@ -2686,6 +2686,32 @@ namespace DreamMachine.PlayModeTests
             }
         }
 
+        [UnityTest]
+        public IEnumerator MotionAuditMeasuresAnInjectedPropDiscontinuity()
+        {
+            _appGo = new GameObject("DreamMachineMotionAuditTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+            for (int i = 0; i < 8; i++) yield return new WaitForFixedUpdate();
+
+            var ball = GameObject.Find("Ball").GetComponent<Rigidbody>();
+            int first = app.NativeMotionEventCount;
+            ball.position += Vector3.right * 1.4f; // Explicit injection to test the observer.
+            yield return null;
+            yield return null;
+            bool detected = false;
+            for (int i = first; i < app.NativeMotionEventCount; i++)
+            {
+                var change = app.ReadNativeMotionEvent(i);
+                if (change.Subject != "Ball" || (change.Change & NativeMotionChange.Position) == 0) continue;
+                detected |= System.Numerics.Vector3.Distance(change.Before.Position, change.After.Position) > 1.2f;
+            }
+            Assert.IsTrue(detected);
+        }
+
         static void ClickRuntimeButton(string name)
         {
             foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))

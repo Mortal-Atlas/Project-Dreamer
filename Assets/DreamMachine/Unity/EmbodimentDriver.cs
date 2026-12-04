@@ -241,6 +241,7 @@ namespace DreamMachine.UnityBridge
         public float TotalStrideDistanceM { get; private set; }
         public float MeanStrideLengthM => StepCount > 0 ? TotalStrideDistanceM / StepCount : 0f;
         public bool IsPhysicallyStable => CurrentPeakAngularSpeed < 7.0f && (_heldByCaregiver || _hasInfantCmd || CurrentTiltErrorDeg < 60f) && LastOverlaps == 0;
+        internal Rigidbody MotionRoot => _root;
         public Vector3 WorldPosition => _root != null ? _root.position : transform.position;
         public float WorldYawDeg => _root != null ? _root.rotation.eulerAngles.y : transform.eulerAngles.y;
         public bool HasRoot => _root != null;

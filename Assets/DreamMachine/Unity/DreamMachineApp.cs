@@ -303,6 +303,7 @@ namespace DreamMachine.UnityBridge
             if (ran > 0) StepActors(dt, real);
             else if (_sim.Home != null && !_governor.Paused && !_awaitingLifeChoice && (_remote == null || !_remote.Active))
                 StepActors(Mathf.Min(0.05f, real));
+            ObserveNativeMotion();
             OrbitCamera();
             BillboardLabels();
             if (ran > 0 && _sim.Home != null && !_sim.IsNight && _sim.TickCount % 20 == 0)
@@ -1100,6 +1101,7 @@ namespace DreamMachine.UnityBridge
         public void PauseSimulation()
         {
             _governor.Paused = true;
+            System.Array.Clear(_motionBaseline, 0, _motionBaseline.Length);
             SyncEmbodimentPauseState();
         }
 

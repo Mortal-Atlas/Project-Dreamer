@@ -56,6 +56,37 @@ namespace DreamMachine.Sim
         }
     }
 
+    [Flags]
+    public enum NativeMotionChange
+    {
+        None = 0, Position = 1, Rotation = 2, LinearVelocity = 4, AngularVelocity = 8, Attachment = 16
+    }
+
+    public static class NativeMotionCheck
+    {
+        public static NativeMotionChange Compare(in HouseholdBodyState before, in HouseholdBodyState after,
+            float elapsed, int attachmentBefore, int attachmentAfter)
+        {
+            if (!before.Valid || !after.Valid || !float.IsFinite(elapsed) || elapsed < 0f)
+                return NativeMotionChange.None;
+
+            NativeMotionChange changes = attachmentBefore != attachmentAfter
+                ? NativeMotionChange.Attachment : NativeMotionChange.None;
+            float speed = Math.Min(16f, Math.Max(before.Velocity.Length(), after.Velocity.Length()));
+            float spin = Math.Min(40f, Math.Max(before.AngularVelocity.Length(), after.AngularVelocity.Length()));
+            if (Vector3.Distance(before.Position, after.Position) > .18f + speed * elapsed * 1.35f)
+                changes |= NativeMotionChange.Position;
+            float cosine = Math.Min(1f, Math.Abs(Quaternion.Dot(before.Rotation, after.Rotation)));
+            if (2f * MathF.Acos(cosine) > .55f + spin * elapsed * 1.35f)
+                changes |= NativeMotionChange.Rotation;
+            if (Vector3.Distance(before.Velocity, after.Velocity) > 2.5f + elapsed * 65f)
+                changes |= NativeMotionChange.LinearVelocity;
+            if (Vector3.Distance(before.AngularVelocity, after.AngularVelocity) > 8f + elapsed * 120f)
+                changes |= NativeMotionChange.AngularVelocity;
+            return changes;
+        }
+    }
+
     public sealed partial class HouseholdLife
     {
         HouseholdBodyState?[] _physicalBodies;

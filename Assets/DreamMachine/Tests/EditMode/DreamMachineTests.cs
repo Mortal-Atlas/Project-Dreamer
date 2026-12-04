@@ -1222,6 +1222,24 @@ namespace DreamMachine.Tests
 
     public class VisionAndGrowthTests
     {
+        [Test]
+        public void NativeMotionAuditFlagsPoseVelocityAndAttachmentChanges()
+        {
+            var origin = System.Numerics.Vector3.Zero;
+            var linear = new System.Numerics.Vector3(.4f, 0f, 0f);
+            var identity = System.Numerics.Quaternion.Identity;
+            var initial = new HouseholdBodyState(origin, identity, linear, origin, false, false);
+            var small = new HouseholdBodyState(linear * .02f, new System.Numerics.Quaternion(0, 0, 0, -1f),
+                linear, origin, false, false);
+            Assert.AreEqual(NativeMotionChange.None, NativeMotionCheck.Compare(initial, small, .02f, 4, 4));
+            var jump = new HouseholdBodyState(linear * 10f,
+                System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, 2f),
+                linear * 12f, System.Numerics.Vector3.UnitY * 16f, false, false);
+            Assert.AreEqual(NativeMotionChange.Position | NativeMotionChange.Rotation |
+                NativeMotionChange.LinearVelocity | NativeMotionChange.AngularVelocity | NativeMotionChange.Attachment,
+                NativeMotionCheck.Compare(initial, jump, .02f, 4, 7));
+        }
+
         [TestCase(1)]
         [TestCase(2)]
         [TestCase(5)]

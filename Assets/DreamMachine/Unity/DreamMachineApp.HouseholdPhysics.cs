@@ -1,4 +1,5 @@
 using DreamMachine.Sim;
+using DreamMachine.Social;
 using UnityEngine;
 using Numerics = System.Numerics;
 
@@ -6,6 +7,98 @@ namespace DreamMachine.UnityBridge
 {
     public sealed partial class DreamMachineApp
     {
+        public readonly struct NativeMotionEvent
+        {
+            public readonly int Tick;
+            public readonly string Subject, Context;
+            public readonly NativeMotionChange Change;
+            public readonly HouseholdBodyState Before, After;
+            public readonly int PreviousAttachment, Attachment;
+            public readonly float Elapsed;
+
+            internal NativeMotionEvent(int tick, string subject, string context, NativeMotionChange change,
+                HouseholdBodyState before, HouseholdBodyState after, int previousAttachment, int attachment, float elapsed)
+            {
+                Tick = tick; Subject = subject; Context = context; Change = change;
+                Before = before; After = after; PreviousAttachment = previousAttachment; Attachment = attachment; Elapsed = elapsed;
+            }
+        }
+
+        const int MotionHistoryCapacity = 256;
+        readonly NativeMotionEvent[] _motionHistory = new NativeMotionEvent[MotionHistoryCapacity];
+        readonly (bool Seen, double Time, HouseholdBodyState State, int Attached)[] _motionBaseline =
+            new (bool, double, HouseholdBodyState, int)[FamilySeats.Count + (int)HouseholdBody.Count];
+        int _motionEventCount;
+        public int NativeMotionEventCount => _motionEventCount;
+
+        public NativeMotionEvent ReadNativeMotionEvent(int sequence)
+        {
+            if (sequence < System.Math.Max(0, _motionEventCount - MotionHistoryCapacity) || sequence >= _motionEventCount)
+                throw new System.ArgumentOutOfRangeException(nameof(sequence));
+            return _motionHistory[sequence % MotionHistoryCapacity];
+        }
+
+        void ClearNativeMotionBaseline()
+        {
+            System.Array.Clear(_motionBaseline, 0, _motionBaseline.Length);
+            _motionEventCount = 0;
+        }
+
+        void ObserveNativeMotion()
+        {
+            if (_sim.Home == null || _awaitingLifeChoice || _governor.Paused) return;
+            double now = Time.unscaledTimeAsDouble;
+            for (int seat = 0; seat < _livingActors.Length; seat++)
+            {
+                var body = _livingActors[seat]?.Body;
+                if (body == null) continue;
+                if (seat < FamilySeats.Son)
+                {
+                    var mentor = body.GetComponent<MentorEmbodiment>();
+                    if (mentor == null) continue;
+                    var pose = new HouseholdBodyState(ToNumerics(mentor.WorldPosition),
+                        ToNumerics(Quaternion.Euler(0f, mentor.YawDegrees, 0f)), ToNumerics(mentor.MotionVelocity),
+                        ToNumerics(mentor.MotionAngularVelocity), false, false);
+                    Observe(seat, _sim.Home.PersonId(seat), "adult-controller", pose, 0);
+                }
+                else
+                {
+                    var driver = body.GetComponent<EmbodimentDriver>();
+                    if (driver == null || driver.MotionRoot == null) continue;
+                    string id = _sim.Home.PersonId(seat);
+                    int attached = driver.IsHeldByCaregiver ? GetActiveCaregiverSeatForInfant(id) + 2 : 0;
+                    string context = attached != 0 ? "caregiver-support" : driver.HasGroundContact ? "support-contact" : "learner-body";
+                    Observe(seat, id, context, BodyState(driver.MotionRoot, false), attached);
+                }
+            }
+
+            for (int i = 0; i < _householdBodies.Length; i++)
+            {
+                var body = _householdBodies[i];
+                if (body == null) continue;
+                var contact = body.GetComponent<HouseholdPropContact>();
+                int attached = contact != null ? contact.AttachmentIdentity : 0;
+                string context = attached != 0 ? "grip-joint" :
+                    contact != null && Time.fixedTime - contact.LastCollisionTime <= .06f ? "recent-collision" : "household-rigidbody";
+                Observe(FamilySeats.Count + i, _motionSubjectNames[i], context, BodyState(body, _householdEscaped[i]), attached);
+            }
+
+            void Observe(int slot, string subject, string context, HouseholdBodyState measured, int attached)
+            {
+                var last = _motionBaseline[slot];
+                _motionBaseline[slot] = (measured.Valid, now, measured, attached);
+                if (!last.Seen) return;
+                float elapsed = (float)(now - last.Time);
+                var flags = NativeMotionCheck.Compare(last.State, measured, elapsed, last.Attached, attached);
+                if (flags == NativeMotionChange.None) return;
+                _motionHistory[_motionEventCount++ % MotionHistoryCapacity] = new NativeMotionEvent(
+                    _sim.TickCount, subject, context, flags, last.State, measured, last.Attached, attached, elapsed);
+            }
+        }
+
+        static readonly string[] _motionSubjectNames = System.Enum.GetNames(typeof(HouseholdBody));
+        static Numerics.Quaternion ToNumerics(Quaternion value) => new Numerics.Quaternion(value.x, value.y, value.z, value.w);
+
         readonly Rigidbody[] _householdBodies = new Rigidbody[(int)HouseholdBody.Count];
         readonly HouseholdBodyState[] _householdDefaults = new HouseholdBodyState[(int)HouseholdBody.Count];
         readonly HouseholdBodyState[] _householdPaused = new HouseholdBodyState[(int)HouseholdBody.Count];

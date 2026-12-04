@@ -124,6 +124,8 @@ namespace DreamMachine.UnityBridge
         public Vector3 RightHandSupportWorld { get; private set; }
         public float MinInfantFootClearanceM { get; private set; } = float.PositiveInfinity;
         public int UnsafeStepRejections { get; private set; }
+        internal Vector3 MotionVelocity => _moveVelocity;
+        internal Vector3 MotionAngularVelocity => Vector3.up * (_turnVelocity * Mathf.Deg2Rad);
         public Vector3 WorldPosition => _pos;
         public bool AllowSouthDoorPassage { get; set; }
         internal float SouthDoorTravelLimit { get; set; } = -3.6f;

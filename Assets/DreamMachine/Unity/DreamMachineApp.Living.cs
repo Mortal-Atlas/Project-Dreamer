@@ -1104,6 +1104,11 @@ namespace DreamMachine.UnityBridge
             var child = _sim.Find(id);
             var text = new StringBuilder(600);
             text.AppendLine($"{LivingName(_pop.Find(id))}  ·  Day {_sim.DayIndex + 1}");
+            if (_researchPresentation && NativeMotionEventCount > 0)
+            {
+                var motion = ReadNativeMotionEvent(NativeMotionEventCount - 1);
+                text.AppendLine($"Motion audit  {motion.Subject} ? {motion.Change} ? {motion.Context} ? tick {motion.Tick}");
+            }
             if (FamilyOutingActive)
                 text.AppendLine(FamilyAtTownGreen ? "At the town green" : "Family outing in progress");
             if (_sim.Skeleton.Travel.Place != "home")

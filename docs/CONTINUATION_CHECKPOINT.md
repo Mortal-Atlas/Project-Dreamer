@@ -6,6 +6,12 @@ Updated December 4, 2026.
 
 P1-D and P2 advance in parallel. Preserve native physical continuity and source tags for waking, researcher-supplied, and generated observations. Use the integration checkout for development and the existing disposable Unity verification project for batch tests.
 
+### P1-D native motion diagnostics
+
+- The running household compares the four family root poses and registered prop poses with their preceding native samples. It records large pose and velocity changes and changes of attachment, with elapsed motion time, controller context and recent prop collision context. The bounded diagnostics are visible in the Life and experience tray. The existing morning wake placement also records its source.
+- A DX12 fixture injects an unexplained ball displacement and verifies the recorded actor, pose change and source. Ordinary collision impulses and legitimate attachment transitions can also produce records. The detector does not currently monitor each limb or visiting actors.
+- Unity EditMode passed 252/252. DX12 PlayMode passed 19 with three existing explicit research skips. Bedtime research remains in the untouched local stash `2b7ce4b`. Physical family travel, route planning and the rest of the independent adult and household activities remain open.
+
 ### P2 RGB keyframes and reconstructed dreams
 
 - Each learner gets sparse first-person RGB samples during the living household day. The analyzer reduces the image to 12 coarse color patches in normalized image space. Features contain camera pixels and source ticks. They carry no object IDs from the simulator, depth, or hidden positions.
@@ -25,7 +31,7 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 
 - The living Unity household publishes at most one world tick after fresh native fixed-step progress, spending 0.05 seconds of accumulated physics time per tick. Unserved clock demand and unused physics credit each have a two-tick cap. Catch-up uses the same gate. The speed display shows requested and smoothed achieved rates.
 - Scheduling checks cover 1?, 2?, 5?, 10?, 25?, 50? and 1000? requests. This gate limits the achieved rate when native physics is not stepping faster. Speed-to-speed outcome equivalence, controlled physics scaling, and coordinated paused single-step remain open.
-- The runtime reports known ordinary bed and waking position writes with measured displacement, source and tick. The DX12 trace measured 3.034 m for Arthur and 3.070 m for Alice at tick 728 during bed placement, plus 3.047 m for Arthur at tick 962 during waking. Their existing atomic placement is still active. A complete physical bedtime sequence and a general pose, velocity, and attachment detector remain open.
+- The earlier DX12 trace measured 3.034 m for Arthur and 3.070 m for Alice at tick 728 during bed placement, plus 3.047 m for Arthur at tick 962 during waking. Their existing atomic placement is still active. A complete physical bedtime sequence remains open.
 
 - Final regression results were 250/250 Release .NET, 251/251 Unity EditMode and 18 DX12 PlayMode passes with three existing explicit research skips. The native clock PlayMode test swept all seven requested rates using elapsed fixed-engine time as its bound. An earlier standalone RGB run reported a misplaced throw and the unchanged throw case passed in the combined run.
 - Meta and JSON checks passed. Overlapping Unity runs yielded 4,257 base ticks/s and 4,456 living ticks/s in the Release CLI benchmark. The living run preserved 394,152 B of measured allocations, 160 records and a 33,107 B checkpoint.

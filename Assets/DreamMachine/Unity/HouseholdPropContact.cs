@@ -16,6 +16,8 @@ namespace DreamMachine.UnityBridge
         internal float LastSupportTime { get; private set; } = float.NegativeInfinity;
         GraspPoint _gripper;
         internal Collider[] Surfaces { get; private set; }
+        internal int AttachmentIdentity => _gripper != null && _gripper.GrabbedBody != null ? _gripper.GetInstanceID() : 0;
+        internal float LastCollisionTime { get; private set; } = float.NegativeInfinity;
 
         void Awake() => Surfaces = GetComponentsInChildren<Collider>();
 
@@ -32,6 +34,7 @@ namespace DreamMachine.UnityBridge
 
         void RecordContact(Collision collision)
         {
+            LastCollisionTime = Time.fixedTime;
             if (App != null && App.ObservePropCollision(Id, collision)) CharacterContactCount++;
             RecordSupportContact(collision);
         }

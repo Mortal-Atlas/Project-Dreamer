@@ -131,10 +131,12 @@ namespace DreamMachine.UnityBridge
                         driver.WorldPosition, driver.transform.rotation, false);
                     if (driver.HasRoot && (driver.WorldPosition.y > 0.22f || driver.WorldPosition.z < 0.25f) && infant != null && child != null)
                     {
+                        Vector3 before = driver.WorldPosition;
                         Vector3 safeLand = ComputeClearLandingSpot(seat, InfantMatHomePosition(seat));
                         driver.PreservePhysicalPlacement(safeLand, driver.WorldYawDeg,
                             BodyGrowth.HeightFraction(child.Body.AgeDays),
                             infant.PostureMode <= InfantPostureMode.ProneTummyTime, infant.PostureMode);
+                        ReportPositionWrite(_sim.Home.PersonId(seat), before, driver.WorldPosition, "morning-wake-handler");
                     }
                     driver.WakeUpAllBodies();
                 }
