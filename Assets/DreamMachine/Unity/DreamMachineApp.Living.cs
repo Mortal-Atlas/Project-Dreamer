@@ -959,6 +959,19 @@ namespace DreamMachine.UnityBridge
             }
         }
 
+        public int NativePositionDiscontinuities { get; private set; }
+        public string LastNativePositionDiscontinuity { get; private set; }
+
+        void ReportPositionWrite(string person, Vector3 before, Vector3 after, string source)
+        {
+            float displacement = Vector3.Distance(before, after);
+            if (displacement < .25f) return;
+            NativePositionDiscontinuities++;
+            LastNativePositionDiscontinuity = System.FormattableString.Invariant(
+                $"tick={_sim.TickCount}, person={person}, source={source}, displacement={displacement:F3}m");
+            Debug.LogWarning(LastNativePositionDiscontinuity, this);
+        }
+
         void UpdateLearnerBedTransitions(HouseholdLife life, int ballActor)
         {
             // Place learners first so every mentor plans against the same current physical clearance.
@@ -975,7 +988,9 @@ namespace DreamMachine.UnityBridge
                 {
                     if (!_learnerWasSleeping[seat] && (infant == null || !infant.BeingHeld))
                     {
+                        Vector3 before = driver.WorldPosition;
                         driver.PlaceAtBedAtomic(BedRest.Select(seat), scale);
+                        ReportPositionWrite(life.PersonId(seat), before, driver.WorldPosition, "ordinary-bed-placement");
                         _learnerWasSleeping[seat] = true;
                     }
                 }
@@ -984,8 +999,10 @@ namespace DreamMachine.UnityBridge
                     if (driver.HasRoot && driver.WorldPosition.z < .25f && infant != null)
                     {
                         Vector3 matSpot = ComputeClearLandingSpot(seat, InfantMatHomePosition(seat));
+                        Vector3 before = driver.WorldPosition;
                         driver.PreservePhysicalPlacement(matSpot, driver.WorldYawDeg, scale,
                             infant.PostureMode <= InfantPostureMode.ProneTummyTime, infant.PostureMode);
+                        ReportPositionWrite(life.PersonId(seat), before, driver.WorldPosition, "ordinary-wake-placement");
                     }
                     _learnerWasSleeping[seat] = false;
                 }
@@ -1109,6 +1126,25 @@ namespace DreamMachine.UnityBridge
             }
             if (child != null)
             {
+                var dream = child.State.Library.GetOrNull($"dream:camera:day{_sim.DayIndex + 1}") ??
+                    child.State.Library.GetOrNull($"dream:camera:day{_sim.DayIndex}");
+                if (dream != null && dream.Appendices.Count > 0)
+                {
+                    text.AppendLine("Recalled dream imagery");
+                    var patches = dream.Appendices[0].Evidence.Split(';');
+                    for (int row = 2; row >= 0; row--)
+                    {
+                        for (int column = 0; column < 4; column++)
+                        {
+                            int index = row * 4 + column;
+                            if (index >= patches.Length) continue;
+                            int hexStart = patches[index].IndexOf('#');
+                            if (hexStart >= 0 && patches[index].Length >= hexStart + 7)
+                                text.Append($"<color={patches[index].Substring(hexStart, 7)}>?</color>");
+                        }
+                        text.AppendLine();
+                    }
+                }
                 text.AppendLine($"Three Libraries · Lib III {child.State.Library.Count} records ({child.State.Library.AppendixCount} amendments) · accuracy {child.State.BeliefAccuracy:P0}");
                 InfantState infant = _sim.GetInfantState(id);
                 if (infant != null)

@@ -90,7 +90,10 @@ namespace DreamMachine.UnityBridge
         int _day;
         int _encounters;
         float _clock;
+        double _observedPhysicsTime = -1;
         float _visionTimer;
+        int _dreamCameraSeat;
+        Texture2D _dreamKeyframe;
         float _orbitYaw = 35f;
         float _orbitPitch = 28f;
         float _zoom = 8f;
@@ -218,6 +221,9 @@ namespace DreamMachine.UnityBridge
             if (!_ready || _sim == null) return;
             float real = Time.unscaledDeltaTime;
             if (real > 0.1f) real = 0.1f;
+            double fixedNow = Time.fixedTimeAsDouble;
+            float elapsedPhysics = _observedPhysicsTime < 0 ? 0f : (float)(fixedNow - _observedPhysicsTime);
+            _observedPhysicsTime = fixedNow;
             HandleTimeKeys();
             SyncEmbodimentPauseState();
             ObserveHouseholdBodies();
@@ -243,6 +249,8 @@ namespace DreamMachine.UnityBridge
             }
             int budget = _preset == QualityPreset.Phone ? 40 : _preset == QualityPreset.Laptop ? 140 : 500;
             float budgetMs = _preset == QualityPreset.Phone ? 8f : _preset == QualityPreset.Laptop ? 14f : 22f;
+            bool nativeHousehold = _sim.Home != null;
+            int nativePlan = nativeHousehold ? _governor.PlanNative(real, WorldSimulation.Dt, elapsedPhysics) : 0;
             int ran = 0;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             if (_governor.TakeSingleStep())
@@ -253,7 +261,8 @@ namespace DreamMachine.UnityBridge
             else if (_governor.CatchingUp && !_governor.Paused)
             {
                 float goal = WorldSimulation.AgeOf(_governor.CatchStage);
-                while (!_governor.Paused && ran < budget && watch.Elapsed.TotalMilliseconds < budgetMs && _sim.MinAgeDays() < goal)
+                int limit = nativeHousehold ? nativePlan : budget;
+                while (!_governor.Paused && ran < limit && watch.Elapsed.TotalMilliseconds < budgetMs && _sim.MinAgeDays() < goal)
                 {
                     AdvanceHouseholdTick();
                     ran++;
@@ -266,16 +275,17 @@ namespace DreamMachine.UnityBridge
             }
             else
             {
-                int want = _governor.Plan(real, WorldSimulation.Dt, budget);
+                int want = nativeHousehold ? nativePlan : _governor.Plan(real, WorldSimulation.Dt, budget);
                 while (!_governor.Paused && ran < want && watch.Elapsed.TotalMilliseconds < budgetMs)
                 {
                     AdvanceHouseholdTick();
                     ran++;
                 }
-                _governor.Accumulator += (want - ran) * WorldSimulation.Dt;
+                if (!nativeHousehold) _governor.Accumulator += (want - ran) * WorldSimulation.Dt;
             }
             watch.Stop();
-            _achieved = real > 0.000001f ? (ran * WorldSimulation.Dt) / real : 0f;
+            float sampleScale = real > 0.000001f ? (ran * WorldSimulation.Dt) / real : 0f;
+            _achieved = _governor.Paused ? 0f : Mathf.Lerp(_achieved, sampleScale, 1f - Mathf.Exp(-6f * real));
             _ticksPerSec = watch.Elapsed.TotalSeconds > 0.000001 ? (float)(ran / watch.Elapsed.TotalSeconds) : 0f;
             bool wasNight = _night;
             int prevDay = _day;
@@ -295,6 +305,8 @@ namespace DreamMachine.UnityBridge
                 StepActors(Mathf.Min(0.05f, real));
             OrbitCamera();
             BillboardLabels();
+            if (ran > 0 && _sim.Home != null && !_sim.IsNight && _sim.TickCount % 20 == 0)
+                CaptureDreamKeyframe();
             _visionTimer += dt;
             float visionEvery = _performance ? 0.8f : 0.45f;
             if ((_sim.Home == null || _researchPresentation) && _achieved < 12f && _visionTimer >= visionEvery)
@@ -606,11 +618,43 @@ namespace DreamMachine.UnityBridge
             }
         }
 
+        void CaptureDreamKeyframe()
+        {
+            if (_babies.Count == 0 || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                return;
+            if (_eye == null) return;
+            Actor learner = _babies[_dreamCameraSeat++ % _babies.Count];
+            const int width = 16, height = 12;
+            if (_dreamKeyframe == null) _dreamKeyframe = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            var reduced = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
+            var previous = RenderTexture.active;
+            var previousTarget = _eye.targetTexture;
+            try
+            {
+                _eye.targetTexture = reduced;
+                if (!RenderEye(learner, showPreview: false)) return;
+                RenderTexture.active = reduced;
+                _dreamKeyframe.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                DreamRecombinator.ObserveCamera(_dreamKeyframe.GetRawTextureData<byte>().ToArray(),
+                    width, height, _sim.TickCount, _sim.DayIndex, learner.State.Observations);
+            }
+            finally
+            {
+                _eye.targetTexture = previousTarget;
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(reduced);
+            }
+        }
+
         void CaptureVision()
         {
-            if (_eye == null || _seg == null || _babies.Count == 0) return;
-            Actor baby = _babies[_focus];
-            if (!TryGetViewerEyePose(baby, out Vector3 eyePos, out Quaternion eyeRot)) return;
+            if (_babies.Count > 0) RenderEye(_babies[_focus], showPreview: true);
+        }
+
+        bool RenderEye(Actor baby, bool showPreview)
+        {
+            if (_eye == null || _seg == null) return false;
+            if (!TryGetViewerEyePose(baby, out Vector3 eyePos, out Quaternion eyeRot)) return false;
             _eye.transform.SetPositionAndRotation(eyePos, eyeRot);
             _seg.transform.SetPositionAndRotation(eyePos, eyeRot);
             // Hide ONLY the viewer's own head/hair meshes AND all debug/UI markers ("Intent", "Element", "Dream")
@@ -620,14 +664,15 @@ namespace DreamMachine.UnityBridge
             try
             {
                 _eye.Render();
-                if (_idShader != null) _seg.Render();
+                if (showPreview && _idShader != null) _seg.Render();
             }
             finally
             {
                 RestoreDebugMarkers(hiddenDebug);
                 RestoreRenderers(hidden, baby);
             }
-            _hud.SetPreviews(_eyeRt, _segRt);
+            if (showPreview) _hud.SetPreviews(_eyeRt, _segRt);
+            return true;
         }
 
         List<GameObject> HideDebugMarkersForSquireVision()
@@ -1519,6 +1564,7 @@ namespace DreamMachine.UnityBridge
 
         void OnDestroy()
         {
+            if (_dreamKeyframe != null) Destroy(_dreamKeyframe);
             if (Active == this) Active = null;
             _ready = false;
             HideLifeChoiceOverlay();
@@ -1571,8 +1617,8 @@ namespace DreamMachine.UnityBridge
             AddTimeButton(bar, "Step", 0.16f, 0.22f, RequestLocalStep);
             AddTimeButton(bar, "New Life", 0.22f, 0.32f, StartNewLife);
             AddTimeButton(bar, "Load Save", 0.32f, 0.42f, () => ContinueSavedLife());
-            AddTimeButton(bar, "Slower", 0.42f, 0.50f, () => SetScale(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
-            AddTimeButton(bar, "Faster", 0.50f, 0.58f, () => SetScale(Mathf.Min(1000f, _governor.TargetScale * 10f)));
+            AddTimeButton(bar, "Slower", 0.42f, 0.50f, () => SetSimulationSpeed(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
+            AddTimeButton(bar, "Faster", 0.50f, 0.58f, () => SetSimulationSpeed(Mathf.Min(1000f, _governor.TargetScale * 10f)));
             AddTimeButton(bar, "Save", 0.58f, 0.65f, SaveAll);
             AddTimeButton(bar, "Restore", 0.65f, 0.74f, RestoreWorld);
             AddTimeButton(bar, "Intent", 0.74f, 0.83f, () => ShowIntentionMarkers = !ShowIntentionMarkers);
@@ -1622,10 +1668,10 @@ namespace DreamMachine.UnityBridge
             return text;
         }
 
-        void SetScale(float scale)
+        public void SetSimulationSpeed(float scale)
         {
             _governor.CatchingUp = false;
-            _governor.TargetScale = scale;
+            _governor.TargetScale = Mathf.Clamp(scale, .1f, 1000f);
             _governor.Accumulator = 0f;
         }
 
@@ -1651,9 +1697,9 @@ namespace DreamMachine.UnityBridge
                 RefreshAudioControls();
             }
             if (DreamInput.WasPressed(KeyCode.Escape)) EndFamilyRun();
-            if (DreamInput.WasPressed(KeyCode.Comma)) SetScale(Mathf.Max(0.1f, _governor.TargetScale * 0.1f));
-            if (DreamInput.WasPressed(KeyCode.Period)) SetScale(Mathf.Min(1000f, Mathf.Max(0.1f, _governor.TargetScale) * 10f));
-            if (DreamInput.WasPressed(KeyCode.Alpha1)) SetScale(1f);
+            if (DreamInput.WasPressed(KeyCode.Comma)) SetSimulationSpeed(Mathf.Max(0.1f, _governor.TargetScale * 0.1f));
+            if (DreamInput.WasPressed(KeyCode.Period)) SetSimulationSpeed(Mathf.Min(1000f, Mathf.Max(0.1f, _governor.TargetScale) * 10f));
+            if (DreamInput.WasPressed(KeyCode.Alpha1)) SetSimulationSpeed(1f);
             if (DreamInput.WasPressed(KeyCode.F1)) JumpTo(LifeStage.Newborn);
             if (DreamInput.WasPressed(KeyCode.F2)) JumpTo(LifeStage.Toddler);
             if (DreamInput.WasPressed(KeyCode.F3)) JumpTo(LifeStage.Child);

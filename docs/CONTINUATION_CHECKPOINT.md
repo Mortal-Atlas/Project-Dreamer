@@ -2,13 +2,35 @@
 
 Updated December 4, 2026.
 
+## Continuous development directive
+
+P1-D and P2 advance in parallel. Preserve native physical continuity and source tags for waking, researcher-supplied, and generated observations. Use the integration checkout for development and the existing disposable Unity verification project for batch tests.
+
+### P2 RGB keyframes and reconstructed dreams
+
+- Each learner gets sparse first-person RGB samples during the living household day. The analyzer reduces the image to 12 coarse color patches in normalized image space. Features contain camera pixels and source ticks. They carry no object IDs from the simulator, depth, or hidden positions.
+- Night consolidation reconstructs a small mosaic from the learner's recent keyframes. The Library III record identifies the dream experience and its sampled source ticks. Differences across views can contribute an unverified Library II hypothesis. The Life and experience tray displays the reconstructed patches. The waking scene and competence records receive no dream outcomes.
+- The machine has an RTX 4070 Laptop GPU with 8,188 MiB VRAM, 15.7 GiB installed RAM and about 317 GiB free on D:. Python lacked OpenCV. A test-only FFmpeg binary was installed locally under the existing disposable verification directory.
+- `dotnet run --project dotnet/DreamMachine.Cli -- --analyze-media <local-image-or-video> [ffmpeg-path]` uses the same RGB patch analysis and emits researcher-supplied JSON. Videos produce up to 60 samples at one per second. The local process supports Ctrl+C and a 30-second timeout. Tests decoded an MP4 and a PPM still, then confirmed the sample cap on a longer clip. External analysis remains outside the learner's autobiography.
+- Wan2.1 publishes Apache-2.0 terms and reports 8.19 GB VRAM and around four minutes on an RTX 4090 for its 1.3B 480p text-to-video reference. The VACE 1.3B repository lists 19 GB including the text encoder. The LTX 2B 0.9.8 distilled checkpoints list 4.46 GB for FP8 and 6.34 GB for full precision, with checkpoint-specific terms and a ComfyUI workflow. Weight sizes exclude runtime activations, encoders and concurrent Unity memory. Local neural inference latency and peak memory remain unmeasured. The current procedural backend requires neither model files nor cloud inference. [Wan2.1 reference](https://github.com/Wan-Video/Wan2.1) [VACE files](https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B/tree/main) [LTX files](https://huggingface.co/Lightricks/LTX-Video/tree/main) [LTX workflows and terms](https://github.com/Lightricks/LTX-Video)
+- Object and relation recognition, neural video generation, dream-driven waking experiments, and the wider P2 imagery and job interfaces remain open.
+
+### Native clock backpressure
+
+- The living Unity household publishes at most one world tick after fresh native fixed-step progress, spending 0.05 seconds of accumulated physics time per tick. Unserved clock demand and unused physics credit each have a two-tick cap. Catch-up uses the same gate. The speed display shows requested and smoothed achieved rates.
+- Scheduling checks cover 1?, 2?, 5?, 10?, 25?, 50? and 1000? requests. This gate limits the achieved rate when native physics is not stepping faster. Speed-to-speed outcome equivalence, controlled physics scaling, and coordinated paused single-step remain open.
+- The runtime reports known ordinary bed and waking position writes with measured displacement, source and tick. The DX12 trace measured 3.034 m for Arthur and 3.070 m for Alice at tick 728 during bed placement, plus 3.047 m for Arthur at tick 962 during waking. Their existing atomic placement is still active. A complete physical bedtime sequence and a general pose, velocity, and attachment detector remain open.
+
+- Final regression results were 250/250 Release .NET, 251/251 Unity EditMode and 18 DX12 PlayMode passes with three existing explicit research skips. The native clock PlayMode test swept all seven requested rates using elapsed fixed-engine time as its bound. An earlier standalone RGB run reported a misplaced throw and the unchanged throw case passed in the combined run.
+- Meta and JSON checks passed. Overlapping Unity runs yielded 4,257 base ticks/s and 4,456 living ticks/s in the Release CLI benchmark. The living run preserved 394,152 B of measured allocations, 160 records and a 33,107 B checkpoint.
+
 ## P1-D carried outing to the town green
 
 - **Life and experience ? Outing** requests a morning outing when both parents are available and both learners are ready for supported pickup. Merlin and Marie carry the existing learner rigs through the south door to the nearby green, pause there, and return them to the mat. The physical trip uses the existing caregiver spring support and adult gait on contiguous terrain. The additive town scenes and scheduled stops remain separate.
 - The first DX12 trial reached the green and brought both learners back to the mat. Release stalled because full cradle support prevented the required floor reaction. The verified targeted rerun reduced the support near the mat, observed a ground reaction, and released the same bodies without a pose reset.
 - The regular save and restore flow is available after unloading. In-transit checkpoints remain open. Household possessions stay in the existing scene. This trip grants no locomotion milestones or caregiving trust.
 - Unity EditMode passed 243/243. The full DX12 run passed 16 tests with the three existing research cases skipped. The outing test verified both learners at the green in the existing supported rigs, grounded return, and save/reload of birth identity, age, hunger, caregiver trust, an earlier memory fixture, and the Ball's native pose. The kernel is the same one that passed Release .NET 242/242 for the caregiving slice.
-- Adult work and hobbies, physical chores and meals, wider visitor activities and relationships, and grounded cultural transmission remain open. Continue those P1-D slices before starting P2.
+- Adult work and hobbies, physical chores and meals, wider visitor activities and relationships, and grounded cultural transmission remain open. P1-D and P2 now proceed in parallel.
 
 ## Caregiving trust regression checkpoint
 
@@ -22,7 +44,7 @@ Updated December 4, 2026.
 - Release .NET passed 242/242. Matched CLI medians were 5,834.8 ticks/s base and 5,782.4 ticks/s living, versus 5,775.6 and 5,680.0 at `0146906`. The living run still allocated 394,152 B and wrote a 33,107 B checkpoint.
 - The native DX12 visitor test passed walking through the real doorway, an active exchange, departure, and physical-world save/restore after the visit. Age and settled care needs are test fixtures. Visitor movement uses the existing adult motor controller with a doorway allowance confined to the actual opening.
 - Unity EditMode passed 243/243. The full DX12 run passed 14 tests and skipped the three existing explicit research cases. The caregiving regression failed its Alice trust assertion, with observed trust 0.10 against the required value above 0.12. That unchanged case passed on a targeted DX12 rerun.
-- Town family transport still needs a safe physical boarding and handoff path for both learners and the family's possessions. Shared visitor activities, independent adult routines, physical chores and meals, and broader relationship and cultural development remain open. P2 is gated on the completed P1-D checkpoint.
+- Town family transport still needs a safe physical boarding and handoff path for both learners and the family's possessions. Shared visitor activities, independent adult routines, physical chores and meals, and broader relationship and cultural development remain open. P2 proceeds in parallel with P1-D.
 
 ## P1-D living household schedule and checkpoint continuity
 

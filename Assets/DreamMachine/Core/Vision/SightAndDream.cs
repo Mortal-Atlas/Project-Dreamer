@@ -101,6 +101,7 @@ namespace DreamMachine.Vision
         public float WorldZ;
         public string Appearance;
         public int PixelCount;
+        public string Source;
     }
 
     public sealed class DreamProp
@@ -119,6 +120,82 @@ namespace DreamMachine.Vision
     /// </summary>
     public sealed class DreamRecombinator
     {
+        public const string CameraSource = "learner-rgb-keyframe";
+
+        public static void ObserveCamera(byte[] rgba, int width, int height, int tick, int day,
+            List<VisualObservation> observations)
+        {
+            const int columns = 4, rows = 3;
+            if (rgba == null || width < columns || height < rows || (long)width * height * 4 != rgba.LongLength)
+                return;
+            for (int y = 0; y < rows; y++)
+            for (int x = 0; x < columns; x++)
+            {
+                int startX = x * width / columns, endX = (x + 1) * width / columns;
+                int startY = y * height / rows, endY = (y + 1) * height / rows;
+                int r = 0, g = 0, b = 0;
+                for (int py = startY; py < endY; py++)
+                for (int px = startX; px < endX; px++)
+                {
+                    int offset = 4 * (py * width + px);
+                    r += rgba[offset]; g += rgba[offset + 1]; b += rgba[offset + 2];
+                }
+                int count = (endX - startX) * (endY - startY);
+                observations.Add(new VisualObservation
+                {
+                    ObjectId = $"camera:{x}:{y}", Category = "image patch", Shape = "",
+                    Source = CameraSource, Color = $"#{r / count:X2}{g / count:X2}{b / count:X2}",
+                    Trial = tick, Day = day, PixelCount = count,
+                    BoundX = (float)x / columns, BoundY = (float)y / rows,
+                    BoundW = 1f / columns, BoundH = 1f / rows
+                });
+            }
+            if (observations.Count > 64) observations.RemoveRange(0, observations.Count - 64);
+        }
+
+        public static void ReconstructAtNight(IList<VisualObservation> memory, LibraryThree library, int day, int tick)
+        {
+            int newest = -1, previous = -1;
+            for (int i = memory.Count - 1; i >= 0; i--)
+            {
+                var sample = memory[i];
+                if (sample.Source != CameraSource) continue;
+                if (newest < 0) newest = sample.Trial;
+                else if (sample.Trial != newest) { previous = sample.Trial; break; }
+            }
+            if (newest < 0) return;
+            string episode = $"dream:camera:day{day}";
+            if (library.GetOrNull(episode) != null) return;
+
+            var fragments = new List<string>(12);
+            int changed = 0;
+            for (int i = 0; i < memory.Count; i++)
+            {
+                var recent = memory[i];
+                if (recent.Source != CameraSource || recent.Trial != newest) continue;
+                var older = recent;
+                if (previous >= 0)
+                {
+                    for (int j = 0; j < i; j++)
+                    {
+                        var candidate = memory[j];
+                        if (candidate.Source == CameraSource && candidate.Trial == previous &&
+                            candidate.ObjectId == recent.ObjectId)
+                            older = candidate;
+                    }
+                }
+                bool varies = older.Color != recent.Color;
+                if (varies) changed++;
+                var fragment = varies && (fragments.Count + day) % 2 == 0 ? older : recent;
+                fragments.Add($"{fragment.ObjectId}={fragment.Color}@{fragment.Trial}");
+            }
+            library.AppendExperience(episode, "Experienced reconstructed imagery",
+                string.Join(";", fragments), 0.35f, tick, "dream-rgb-reconstruction");
+            if (changed > 0)
+                library.NoteIdea($"hyp:{episode}", "The camera appearance may change with the viewpoint.",
+                    0.2f, tick, "dream-hypothesis-unverified");
+        }
+
         public List<DreamProp> Remix(IList<VisualObservation> memory, LibraryTwo library, SeededRandom rng)
         {
             var props = new List<DreamProp>();
@@ -127,7 +204,7 @@ namespace DreamMachine.Vision
             var used = new HashSet<string>();
             for (int i = 0; i < memory.Count; i++)
             {
-                if (memory[i] == null || string.IsNullOrEmpty(memory[i].ObjectId)) continue;
+                if (memory[i] == null || memory[i].Source == CameraSource || string.IsNullOrEmpty(memory[i].ObjectId)) continue;
                 if (!used.Add(memory[i].ObjectId)) continue;
                 seen.Add(memory[i]);
             }

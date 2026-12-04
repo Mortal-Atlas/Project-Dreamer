@@ -41,6 +41,13 @@ controls events.
 
 ## Part 2: For AI agents (Codex, Antigravity, Gemini, ChatGPT)
 
+### Development tracks
+- Continue P1-D living-world and P2 cognitive architecture in parallel.
+- Use `dreamer-integration` as the authoritative workspace and keep PR #14 in draft through visual review.
+- After three materially different unsuccessful debugging attempts, record the evidence and move to another implementation track.
+- Physical movement in ordinary play must come from the native simulation. When native steps cannot keep pace, report the achieved speed and limit advancement. Keep researcher interventions and checkpoint restoration separately sourced.
+- Store dream experiences with explicit provenance. A dream-derived idea requires waking evidence before the learner earns a physical capability.
+
 ### Ground rules
 - **Performance first.** Every tick is always simulated, even at 1000x. Never
   skip, coarsen, or approximate ticks to go faster. Don't let ticks/sec drop

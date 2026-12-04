@@ -154,6 +154,8 @@ namespace DreamMachine.Development
                     { "appearance", o.Appearance ?? "" },
                     { "pixelCount", o.PixelCount }
                 });
+                if (!string.IsNullOrEmpty(o.Source))
+                    ((Dictionary<string, object>)observations[observations.Count - 1])["source"] = o.Source;
             }
             return new Dictionary<string, object>
             {
@@ -255,7 +257,8 @@ namespace DreamMachine.Development
                         WorldY = MiniJson.AsFloat(row["worldY"]),
                         WorldZ = MiniJson.AsFloat(row["worldZ"]),
                         Appearance = MiniJson.AsString(row["appearance"]),
-                        PixelCount = MiniJson.AsInt(row["pixelCount"])
+                        PixelCount = MiniJson.AsInt(row["pixelCount"]),
+                        Source = row.TryGetValue("source", out var source) ? MiniJson.AsString(source) : null
                     });
                 }
             }

@@ -122,6 +122,8 @@ namespace DreamMachine.UnityBridge
 
         void RebindSceneToCurrentSimulation(bool resetBodiesToNewborn)
         {
+            NativePositionDiscontinuities = 0;
+            LastNativePositionDiscontinuity = null;
             for (int i = 0; i < _squireAttempts.Length; i++)
             {
                 CancelManipulation(i);

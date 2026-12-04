@@ -712,6 +712,8 @@ namespace DreamMachine.Sim
                     stageName = walker.Stage.ToString();
                     Skeleton.Memory.Minds[seat].Sleep(DayIndex);
                 }
+                DreamMachine.Vision.DreamRecombinator.ReconstructAtNight(
+                    child.State.Observations, child.State.Library, DayIndex + 1, TickCount);
                 string dreamId = "dream:consolidated:day" + (DayIndex + 1);
                 child.State.Library.NoteIdea(dreamId,
                     $"Consolidated Day {DayIndex + 1} practice ({successes}/{attempts} physical successes, stage {stageName})",
@@ -1007,7 +1009,8 @@ namespace DreamMachine.Sim
             if (child.State.Observations.Count > 0 && (TickCount % 48) == 0)
             {
                 DreamMachine.Vision.VisualObservation last = child.State.Observations[child.State.Observations.Count - 1];
-                child.State.Library.NoteIdea("dream:" + last.ObjectId, "safe", 0.12f, DayIndex, "library-II-dream");
+                if (last.Source != DreamMachine.Vision.DreamRecombinator.CameraSource)
+                    child.State.Library.NoteIdea("dream:" + last.ObjectId, "safe", 0.12f, DayIndex, "library-II-dream");
             }
         }
 
@@ -1189,6 +1192,28 @@ namespace DreamMachine.Sim
         public bool CatchingUp;
         public LifeStage CatchStage;
         bool _singleStepPending;
+        float _nativeTime;
+
+        // Publish at most one world step after fresh fixed-engine progress.
+        public int PlanNative(float realDt, float worldDt, float elapsedPhysics)
+        {
+            if (Paused)
+            {
+                _nativeTime = 0f;
+                return 0;
+            }
+            if (worldDt <= 0f) return 0;
+            float cap = 2f * worldDt;
+            Accumulator = Math.Min(cap, Accumulator + Math.Max(0f, realDt) * Math.Max(0f, TargetScale));
+            _nativeTime = Math.Min(cap, _nativeTime + Math.Max(0f, elapsedPhysics));
+            const float tolerance = 0.000001f;
+            if (elapsedPhysics <= 0f || _nativeTime + tolerance < worldDt ||
+                (!CatchingUp && Accumulator + tolerance < worldDt))
+                return 0;
+            _nativeTime = Math.Max(0f, _nativeTime - worldDt);
+            Accumulator = Math.Max(0f, Accumulator - worldDt);
+            return 1;
+        }
 
         public void RequestSingleStep()
         {

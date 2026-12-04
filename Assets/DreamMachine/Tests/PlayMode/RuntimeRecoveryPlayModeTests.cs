@@ -2638,6 +2638,54 @@ namespace DreamMachine.PlayModeTests
             Assert.AreEqual(savedBall.Position, loadedBall.Position);
         }
 
+        [UnityTest]
+        public IEnumerator FirstPersonRgbKeyframesFeedSeparateLearnerDreams()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("RGB capture requires a graphics device.");
+            _appGo = new GameObject("DreamMachineCameraDreamTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+            var sim = app.Simulation;
+            for (int n = 0; n < 320 && sim.TickCount < 82; n++)
+                yield return new WaitForFixedUpdate();
+            sim.ConsolidateNightLearning();
+            foreach (string id in new[] { "son", "daughter" })
+            {
+                var learner = sim.Find(id);
+                var dream = learner.State.Library.GetOrNull("dream:camera:day1");
+                Assert.IsNotNull(dream, id);
+                Assert.AreEqual("dream-rgb-reconstruction", dream.Source);
+                StringAssert.Contains("camera:0:0=#", dream.Appendices[0].Evidence);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator NativeHouseholdLimitsClockToObservedPhysicsUnderHighRequests()
+        {
+            _appGo = new GameObject("DreamMachineNativeClockTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+            var sim = app.Simulation;
+
+            foreach (float scale in new[] { 1f, 2f, 5f, 10f, 25f, 50f, 1000f })
+            {
+                app.SetSimulationSpeed(scale);
+                int start = sim.TickCount;
+                double fixedStart = Time.fixedTimeAsDouble;
+                for (int n = 0; n < 28; n++) yield return new WaitForFixedUpdate();
+                float elapsed = (float)(Time.fixedTimeAsDouble - fixedStart);
+                float lived = (sim.TickCount - start) * WorldSimulation.Dt;
+                Assert.Greater(lived, 0f, $"No world progress at {scale}x.");
+                Assert.LessOrEqual(lived, elapsed + WorldSimulation.Dt, $"Clock outran native physics at {scale}x.");
+            }
+        }
+
         static void ClickRuntimeButton(string name)
         {
             foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))

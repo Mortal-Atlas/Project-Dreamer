@@ -1222,6 +1222,59 @@ namespace DreamMachine.Tests
 
     public class VisionAndGrowthTests
     {
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(5)]
+        [TestCase(10)]
+        [TestCase(25)]
+        [TestCase(50)]
+        [TestCase(1000)]
+        public void NativeClockWaitsForFixedPhysicsAndBoundsUnservedWork(int requested)
+        {
+            var clock = new TimeGovernor { TargetScale = requested };
+            int consumed = 0;
+            for (int i = 0; i < 100; i++)
+            {
+                consumed += clock.PlanNative(.02f, WorldSimulation.Dt, .02f);
+                Assert.AreEqual(0, clock.PlanNative(0f, WorldSimulation.Dt, 0f));
+            }
+            Assert.AreEqual(40, consumed);
+            Assert.AreEqual(0, clock.PlanNative(100f, WorldSimulation.Dt, 0f));
+            Assert.LessOrEqual(clock.Accumulator, .1f);
+        }
+
+        [Test]
+        public void RgbReconstructionKeepsDreamEvidenceSeparateAcrossSaveAndReload()
+        {
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 21);
+            Assert.IsTrue(world.EnableHouseholdLife());
+            var son = world.Find("son");
+            var first = new byte[16 * 12 * 4];
+            var second = new byte[first.Length];
+            for (int i = 0; i < first.Length; i += 4)
+            {
+                first[i] = 160;
+                second[i + 2] = 200;
+            }
+            DreamRecombinator.ObserveCamera(first, 16, 12, 20, 0, son.State.Observations);
+            DreamRecombinator.ObserveCamera(second, 16, 12, 40, 0, son.State.Observations);
+            Assert.AreEqual(24, son.State.Observations.Count);
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var learner = restored.Find("son");
+            Assert.AreEqual(DreamRecombinator.CameraSource, learner.State.Observations[0].Source);
+            restored.ConsolidateNightLearning();
+            var dream = learner.State.Library.GetOrNull("dream:camera:day1");
+            Assert.AreEqual("dream-rgb-reconstruction", dream.Source);
+            StringAssert.Contains("#A00000@20", dream.Appendices[0].Evidence);
+            StringAssert.Contains("#0000C8@40", dream.Appendices[0].Evidence);
+            Assert.AreEqual("dream-hypothesis-unverified", learner.State.Library.GetOrNull("hyp:dream:camera:day1").Source);
+            Assert.IsNull(restored.Find("daughter").State.Library.GetOrNull("dream:camera:day1"));
+            Assert.AreEqual(24, learner.State.Observations.Count);
+            Assert.IsFalse(restored.GetInfantState("son").Milestones.Walking);
+            restored.ConsolidateNightLearning();
+            Assert.AreEqual(1, dream.Appendices.Count);
+        }
+
         [Test]
         public void MaskDecoder_FindsOneObject_AndDreamsOnlyReplayIt()
         {
