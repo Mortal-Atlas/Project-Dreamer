@@ -153,6 +153,7 @@ namespace DreamMachine.UnityBridge
         float _diagLastRDeg;
         float _diagLastTorqueMag;
         string _diagLimbContacts = "";
+        float _stimHandAmp, _stimTrunkAmp, _stimFootAmp;
 
         public int LastOverlaps { get; private set; }
         public int SelectiveCollisionIgnoredPairs { get; private set; }
@@ -208,6 +209,13 @@ namespace DreamMachine.UnityBridge
         {
             _infantCmd = cmd;
             _hasInfantCmd = true;
+        }
+
+        public void OfferStimState(float handAmp, float trunkAmp, float footAmp)
+        {
+            _stimHandAmp = Mathf.Clamp01(handAmp);
+            _stimTrunkAmp = Mathf.Clamp01(trunkAmp);
+            _stimFootAmp = Mathf.Clamp01(footAmp);
         }
 
         public void SetCaregiverHold(bool held, float supportWeight, Vector3 pelvisSupportWorldPos, Vector3 chestSupportWorldPos,
@@ -1066,7 +1074,18 @@ namespace DreamMachine.UnityBridge
                 float wantX, wantY, wantZ;
                 bool ikControlled = TryGetReachJointTarget(i, out wantX, out wantY, out wantZ);
                 if (!ikControlled)
+                {
                     TargetAnglesDegrees(i, lyingOrProneFloor, out wantX, out wantY, out wantZ);
+                    if (!_sleeping)
+                    {
+                        if (_stimHandAmp > 0.001f && (i == 4 || i == 7 || i == 5 || i == 8))
+                            wantX += Mathf.Sin(Time.fixedTime * 11f + i) * _stimHandAmp * 22f;
+                        if (_stimTrunkAmp > 0.001f && i == 1)
+                            wantZ += Mathf.Sin(Time.fixedTime * 3.8f) * _stimTrunkAmp * 12f;
+                        if (_stimFootAmp > 0.001f && (i == 11 || i == 14))
+                            wantX += Mathf.Sin(Time.fixedTime * 8.5f + i) * _stimFootAmp * 16f;
+                    }
+                }
                 float boneSmooth = ikControlled ? 0.42f : smooth;
                 float prevX = _bones[i].SmoothedX;
                 _bones[i].SmoothedX = Mathf.Lerp(_bones[i].SmoothedX, wantX, boneSmooth);

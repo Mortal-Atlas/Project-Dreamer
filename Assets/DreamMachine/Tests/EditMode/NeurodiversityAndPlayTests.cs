@@ -51,10 +51,13 @@ namespace DreamMachine.Tests
                 sharedGoalAvailable: false, energy: 0.85f, curiosity: 0.80f);
             Assert.AreEqual(SocialPlayForm.Associative, dev.CurrentPlayForm);
 
-            // 6. Cooperative (shared voluntary goal + materials)
+            // 6. Cooperative requires reciprocal participation + communicated intent (researcher test condition)
             dev.StepRegulationAndPlay(6, 0.5f, 0.15f, 0.15f, peerNearby: true, peerSharingMaterials: true,
-                sharedGoalAvailable: true, energy: 0.85f, curiosity: 0.85f);
+                sharedGoalAvailable: true, energy: 0.85f, curiosity: 0.85f,
+                reciprocalParticipation: true, communicatedIntent: true,
+                provenance: PlayObservationProvenance.ResearcherCondition);
             Assert.AreEqual(SocialPlayForm.Cooperative, dev.CurrentPlayForm);
+            Assert.AreEqual(PlayObservationProvenance.ResearcherCondition, dev.LastPlayEpisode.Provenance);
 
             for (int f = 0; f < AdaptiveDevelopmentState.PlayFormCount; f++)
                 Assert.GreaterOrEqual(dev.PlayFormCounts[f], 1, $"Play form {(SocialPlayForm)f} should be represented.");
@@ -175,6 +178,56 @@ namespace DreamMachine.Tests
                 restoredSon.State.Development.ReadInterestFor(redBox), 1e-4f);
             Assert.AreEqual(son.State.Development.ActiveAccommodations,
                 restoredSon.State.Development.ActiveAccommodations);
+        }
+
+        [Test]
+        public void SpatialDistanceOcclusionReciprocityEmbodiedStimmingAndDynamicInterestsBehaveGroundedly()
+        {
+            // 1. Spatial proximity & wall occlusion in WorldSimulation
+            var sim = CreateWorld(515);
+            var son = sim.Find("son");
+            var daughter = sim.Find("daughter");
+            son.X = -6f; son.Z = 0f;
+            daughter.X = 6f; daughter.Z = 0f; // 12m apart + blocked by wall
+            int mid = sim.GridSize / 2;
+            for (int z = 0; z < sim.GridSize; z++)
+                sim.Elements.Material[sim.Elements.Index(mid, z)] = DreamMachine.Elements.ElementGrid.Stone;
+            sim.RunTicks(16);
+            Assert.IsFalse(son.State.Development.LastPlayEpisode.PeerNearby,
+                "Distant or wall-occluded peer must not count as spatially nearby.");
+            Assert.AreEqual(PlayObservationProvenance.Autonomous, son.State.Development.LastPlayEpisode.Provenance);
+
+            // 2. Shared goal without reciprocal participation / communicated intent stays Associative, never Cooperative
+            var dev = son.State.Development;
+            dev.Profile.SocialInitiationThreshold = 0.25f;
+            dev.SensoryLoad = 0.15f;
+            dev.StepRegulationAndPlay(20, 0.3f, 0.14f, 0.14f, peerNearby: true, peerSharingMaterials: true,
+                sharedGoalAvailable: true, energy: 0.85f, curiosity: 0.85f,
+                reciprocalParticipation: false, communicatedIntent: false);
+            Assert.AreNotEqual(SocialPlayForm.Cooperative, dev.CurrentPlayForm);
+
+            // 3. Embodied stim amplitude + consequence evaluation (relief increases effectiveness, no relief lowers it)
+            dev.ActiveStim = StimBehavior.HandFlap;
+            dev.GetEmbodiedStimMotion(out float handAmp, out _, out _);
+            Assert.Greater(handAmp, 0.5f);
+            float baseEff = dev.StimEffectiveness[(int)StimBehavior.HandFlap];
+            dev.RecordObservedStimConsequence(StimBehavior.HandFlap, 0.70f, 0.45f, 0.40f, 0.25f);
+            Assert.Greater(dev.StimEffectiveness[(int)StimBehavior.HandFlap], baseEff);
+            float raisedEff = dev.StimEffectiveness[(int)StimBehavior.HandFlap];
+            dev.RecordObservedStimConsequence(StimBehavior.HandFlap, 0.50f, 0.52f, 0.30f, 0.32f);
+            Assert.Less(dev.StimEffectiveness[(int)StimBehavior.HandFlap], raisedEff);
+
+            // 4. Personal interest dynamic lifecycle: strengthens -> shifts to new object -> decays/disappears
+            var oldCue = new SensoryFeatureCue(0.8f, 0.2f, 0.2f, 0.3f, 0.1f, 0f, 0f, 1f);
+            var newCue = new SensoryFeatureCue(0.2f, 0.8f, 0.3f, 0.3f, 0.9f, 0f, 0f, 1f);
+            dev.UpdatePersonalInterest(oldCue, pleasureSignal: 0.9f, noveltySignal: 0.8f, boredomDelta: 0f);
+            Assert.Greater(dev.ReadInterestFor(oldCue), 0.20f);
+            dev.UpdatePersonalInterest(newCue, pleasureSignal: 0.95f, noveltySignal: 0.95f, boredomDelta: 0f);
+            dev.DecayUnusedInterests(0.35f);
+            Assert.AreEqual(0f, dev.ReadInterestFor(oldCue), 1e-5f, "Decayed/bored interest should disappear below 0.05.");
+            dev.RecordActualTaskPerformance(true, 0.9f, 0.25f, AccommodationFlags.ShortChunkedSteps);
+            dev.RecordActualTaskPerformance(false, 0.3f, 0.65f, AccommodationFlags.None);
+            Assert.Greater(dev.AccommodatedSuccesses, dev.UnaccommodatedSuccesses);
         }
     }
 }

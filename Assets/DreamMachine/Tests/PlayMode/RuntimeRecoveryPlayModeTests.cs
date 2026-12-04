@@ -2133,13 +2133,17 @@ namespace DreamMachine.PlayModeTests
             sonDev.SensoryLoad = 0.15f;
             sonDev.StepRegulationAndPlay(sim.TickCount + 60, .4f, .14f, .14f,
                 peerNearby: true, peerSharingMaterials: true, sharedGoalAvailable: true,
-                energy: .88f, curiosity: .90f);
+                energy: .88f, curiosity: .90f,
+                reciprocalParticipation: true, communicatedIntent: true,
+                provenance: PlayObservationProvenance.ResearcherCondition);
             Assert.AreEqual(SocialPlayForm.Cooperative, sonDev.CurrentPlayForm);
             CaptureShot("p1b_04_cooperative_play.png");
 
+            float preSaveInterest = sonDev.ReadInterestFor(blockCue);
+            Assert.Greater(preSaveInterest, 0.35f);
             WorldSimulation restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
             var restoredSonDev = restored.Find("son").State.Development;
-            Assert.AreEqual(emergedInterest, restoredSonDev.ReadInterestFor(blockCue), 1e-3f);
+            Assert.AreEqual(preSaveInterest, restoredSonDev.ReadInterestFor(blockCue), 1e-3f);
             Assert.AreEqual(matched, restoredSonDev.ActiveAccommodations);
 
             var csv = new StringBuilder();

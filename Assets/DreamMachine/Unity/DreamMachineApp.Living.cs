@@ -608,6 +608,11 @@ namespace DreamMachine.UnityBridge
                     if (infant != null)
                     {
                         driver.OfferInfantCommand(infant.MotorCommand);
+                        if (actor.State != null)
+                        {
+                            actor.State.Development.GetEmbodiedStimMotion(out float ha, out float ta, out float fa);
+                            driver.OfferStimState(ha, ta, fa);
+                        }
                         bool hasActiveHolder = infant.BeingHeld && GetActiveCaregiverSeatForInfant(life.PersonId(i)) >= 0;
                         if (driver.IsHeldByCaregiver && !hasActiveHolder)
                         {

@@ -481,17 +481,50 @@ namespace DreamMachine.Sim
             float ambientNoise = Conversation.TryGetActive(SimSeconds, out SpeechUtterance active)
                 ? active.Loudness * 0.85f
                 : 0.14f;
+            bool recentComm = Conversation.TotalUtterances > 0 &&
+                (SimSeconds - Conversation.LastUtterance.StartSimSeconds) <= 4.0f;
+
             for (int i = 0; i < Children.Count; i++)
             {
                 SimChild child = Children[i];
                 InfantState infant = GetInfantState(child.Spec.Id);
                 float cur = infant != null ? infant.PersistentCuriosity : child.State.Emotions.Curiosity;
                 float en = child.Body.Energy;
-                bool peerNear = Children.Count > 1;
-                bool sharing = Home != null && Children.Count > 1 && Home.ReadPerson(2).Activity == Home.ReadPerson(3).Activity;
-                bool sharedGoal = sharing && Home != null && Home.ReadPerson(2).Activity == HomeActivity.Stack;
+                float sx = infant != null && infant.HasSavedPhysicalPose ? infant.LastPhysicalPosX : child.X;
+                float sz = infant != null && infant.HasSavedPhysicalPose ? infant.LastPhysicalPosZ : child.Z;
+
+                bool peerNear = false;
+                bool sharing = false;
+                bool sharedGoal = false;
+                bool reciprocal = false;
+
+                if (Children.Count > 1)
+                {
+                    SimChild peer = Children[i == 0 ? 1 : 0];
+                    InfantState pInf = GetInfantState(peer.Spec.Id);
+                    float px = pInf != null && pInf.HasSavedPhysicalPose ? pInf.LastPhysicalPosX : peer.X;
+                    float pz = pInf != null && pInf.HasSavedPhysicalPose ? pInf.LastPhysicalPosZ : peer.Z;
+                    float dx = sx - px;
+                    float dz = sz - pz;
+                    float distSq = dx * dx + dz * dz;
+                    float trans = Skeleton != null && Skeleton.Occlusion != null
+                        ? Skeleton.Occlusion.Transmission(new System.Numerics.Vector3(sx, 0.3f, sz),
+                            new System.Numerics.Vector3(px, 0.3f, pz))
+                        : 1f;
+                    peerNear = distSq <= 1.85f * 1.85f && trans >= 0.50f;
+                    if (peerNear && Home != null)
+                    {
+                        var selfAct = Home.ReadPerson(FamilySeats.Son + i);
+                        var peerAct = Home.ReadPerson(FamilySeats.Son + (i == 0 ? 1 : 0));
+                        sharing = selfAct.Activity == peerAct.Activity;
+                        sharedGoal = sharing && selfAct.Activity == HomeActivity.Stack;
+                        reciprocal = sharing && selfAct.Phase == HomePhase.Act && peerAct.Phase == HomePhase.Act;
+                    }
+                }
+
                 child.State.Development.StepRegulationAndPlay(TickCount, Dt * 16f, ambientNoise, 0.25f,
-                    peerNear, sharing, sharedGoal, en, cur);
+                    peerNear, sharing, sharedGoal, en, cur, null, false,
+                    reciprocal, recentComm, PlayObservationProvenance.Autonomous);
             }
         }
 

@@ -95,12 +95,21 @@ namespace DreamMachine.Development
         }
     }
 
+    public enum PlayObservationProvenance : byte
+    {
+        Autonomous = 0,
+        ResearcherCondition = 1
+    }
+
     public struct PlayEpisodeSummary
     {
         public SocialPlayForm Form;
+        public PlayObservationProvenance Provenance;
         public int Tick;
         public float DurationSec;
         public bool PeerNearby;
+        public bool ReciprocalParticipation;
+        public bool CommunicatedIntent;
         public bool SharedMaterials;
         public bool SharedGoal;
         public bool SelfSelected;
@@ -134,10 +143,15 @@ namespace DreamMachine.Development
 
         public int IndependentGoalsAttempted;
         public int IndependentGoalsAchieved;
+        public int AccommodatedAttempts;
+        public int AccommodatedSuccesses;
+        public int UnaccommodatedAttempts;
+        public int UnaccommodatedSuccesses;
         public int AdvanceNoticesReceived;
         public int AbruptTransitionsExperienced;
         public int StimRegulationEpisodes;
         public PlayEpisodeSummary LastPlayEpisode;
+        readonly List<int> _prunedInterests = new List<int>(8);
 
         public void InitializeFromSeed(int birthSeed)
         {
@@ -147,7 +161,10 @@ namespace DreamMachine.Development
         public void StepRegulationAndPlay(int tick, float dt, float ambientNoise, float visualClutter,
             bool peerNearby, bool peerSharingMaterials, bool sharedGoalAvailable,
             float energy, float curiosity, in SensoryFeatureCue? focusedCue = null,
-            bool advanceNoticeGiven = false)
+            bool advanceNoticeGiven = false,
+            bool reciprocalParticipation = false,
+            bool communicatedIntent = false,
+            PlayObservationProvenance provenance = PlayObservationProvenance.Autonomous)
         {
             if (dt <= 0f) return;
 
@@ -178,11 +195,7 @@ namespace DreamMachine.Development
                 float before = SensoryLoad;
                 float relief = (0.18f + 0.22f * StimEffectiveness[(int)ActiveStim]) * dt;
                 SensoryLoad = Math.Max(0.12f, SensoryLoad - relief);
-                float actualRelief = Math.Max(0f, before - SensoryLoad);
-                float wbGain = actualRelief * 0.45f;
-                WellBeing = Clamp01(WellBeing + wbGain);
-                int si = (int)ActiveStim;
-                StimEffectiveness[si] = Clamp01(StimEffectiveness[si] * 0.85f + Math.Min(1f, 0.55f + actualRelief * 3.5f) * 0.15f);
+                RecordObservedStimConsequence(ActiveStim, before, SensoryLoad, 0f, 0f);
             }
             else if (SensoryLoad < 0.36f)
             {
@@ -191,20 +204,15 @@ namespace DreamMachine.Development
 
             // Select voluntary Parten play form from current regulation, curiosity, and social context.
             SocialPlayForm chosen = SelectVoluntaryPlayForm(peerNearby, peerSharingMaterials, sharedGoalAvailable,
-                energy, curiosity, parallelAllowed);
+                reciprocalParticipation, communicatedIntent, energy, curiosity, parallelAllowed);
             CurrentPlayForm = chosen;
             PlayFormCounts[(int)chosen]++;
 
+            DecayUnusedInterests(dt * 0.05f, focusedCue.HasValue ? focusedCue.Value.FeatureKey() : (int?)null);
             if (focusedCue.HasValue && focusedCue.Value.VisualSalience > 0.20f)
             {
                 var cue = focusedCue.Value;
-                int key = cue.FeatureKey();
-                float affinity = 1f - Math.Abs(cue.Roundness - Profile.PreferredRoundness) * 0.45f
-                                    - Math.Abs(cue.ColorR - Profile.PreferredColorWarmth) * 0.30f;
-                float gain = (0.04f + 0.08f * curiosity) * Math.Max(0.25f, affinity);
-                PersonalInterests[key] = PersonalInterests.TryGetValue(key, out float prev)
-                    ? Clamp01(prev + gain)
-                    : Clamp01(0.18f + gain);
+                UpdatePersonalInterest(cue, WellBeing * 0.5f, curiosity, 0f);
             }
 
             float wbDelta = (SensoryLoad < 0.50f ? 0.04f : -0.05f * (SensoryLoad - 0.50f)) * dt;
@@ -212,15 +220,92 @@ namespace DreamMachine.Development
             LastPlayEpisode = new PlayEpisodeSummary
             {
                 Form = chosen,
+                Provenance = provenance,
                 Tick = tick,
                 DurationSec = dt,
                 PeerNearby = peerNearby,
+                ReciprocalParticipation = reciprocalParticipation,
+                CommunicatedIntent = communicatedIntent,
                 SharedMaterials = peerSharingMaterials,
                 SharedGoal = sharedGoalAvailable,
                 SelfSelected = true,
                 GoalProgress = curiosity * (1f - SensoryLoad * 0.4f),
                 WellBeingDelta = wbDelta
             };
+        }
+
+        public void GetEmbodiedStimMotion(out float handWaveAmp, out float trunkRockAmp, out float footTapAmp)
+        {
+            handWaveAmp = ActiveStim == StimBehavior.HandFlap ? 0.85f : ActiveStim == StimBehavior.RhythmicTap ? 0.45f : 0f;
+            trunkRockAmp = ActiveStim == StimBehavior.GentleRock ? 0.80f : ActiveStim == StimBehavior.PaceMove ? 0.55f : 0f;
+            footTapAmp = ActiveStim == StimBehavior.RhythmicTap || ActiveStim == StimBehavior.PaceMove ? 0.65f : 0f;
+        }
+
+        public void RecordObservedStimConsequence(StimBehavior stim, float sensoryLoadBefore, float sensoryLoadAfter,
+            float cortisolBefore, float cortisolAfter)
+        {
+            if (stim == StimBehavior.None || (uint)stim >= StimCount) return;
+            float loadDrop = Math.Max(0f, sensoryLoadBefore - sensoryLoadAfter);
+            float stressDrop = Math.Max(0f, cortisolBefore - cortisolAfter);
+            float observedRelief = loadDrop + stressDrop;
+            if (observedRelief > 0.005f)
+            {
+                WellBeing = Clamp01(WellBeing + observedRelief * 0.40f);
+                float target = Math.Min(1f, 0.55f + observedRelief * 3.2f);
+                StimEffectiveness[(int)stim] = Clamp01(StimEffectiveness[(int)stim] * 0.82f + target * 0.18f);
+            }
+            else
+            {
+                StimEffectiveness[(int)stim] = Math.Max(0.10f, StimEffectiveness[(int)stim] * 0.90f);
+            }
+        }
+
+        public void UpdatePersonalInterest(in SensoryFeatureCue cue, float pleasureSignal, float noveltySignal, float boredomDelta)
+        {
+            int key = cue.FeatureKey();
+            float affinity = 1f - Math.Abs(cue.Roundness - Profile.PreferredRoundness) * 0.45f
+                                - Math.Abs(cue.ColorR - Profile.PreferredColorWarmth) * 0.30f;
+            float delta = (0.08f * pleasureSignal + 0.10f * noveltySignal) * Math.Max(0.25f, affinity) - boredomDelta;
+            float prev = PersonalInterests.TryGetValue(key, out float p) ? p : 0f;
+            float next = prev == 0f && delta > 0f ? Clamp01(0.18f + delta) : Clamp01(prev + delta);
+            if (next < 0.05f) PersonalInterests.Remove(key);
+            else PersonalInterests[key] = next;
+        }
+
+        public void DecayUnusedInterests(float decayAmount, int? excludeKey = null)
+        {
+            if (decayAmount <= 0f || PersonalInterests.Count == 0) return;
+            _prunedInterests.Clear();
+            foreach (var kv in PersonalInterests) _prunedInterests.Add(kv.Key);
+            for (int i = 0; i < _prunedInterests.Count; i++)
+            {
+                int key = _prunedInterests[i];
+                if (excludeKey.HasValue && key == excludeKey.Value) continue;
+                float next = PersonalInterests[key] - decayAmount;
+                if (next < 0.05f) PersonalInterests.Remove(key);
+                else PersonalInterests[key] = next;
+            }
+        }
+
+        public void RecordActualTaskPerformance(bool succeeded, float measuredProgress, float sensoryLoadObserved,
+            AccommodationFlags supportsUsed)
+        {
+            IndependentGoalsAttempted++;
+            if (succeeded) IndependentGoalsAchieved++;
+            if (supportsUsed != AccommodationFlags.None)
+            {
+                AccommodatedAttempts++;
+                if (succeeded) AccommodatedSuccesses++;
+            }
+            else
+            {
+                UnaccommodatedAttempts++;
+                if (succeeded) UnaccommodatedSuccesses++;
+            }
+            float wbShift = (succeeded ? 0.08f : -0.04f) - Math.Max(0f, sensoryLoadObserved - 0.50f) * 0.12f
+                + (supportsUsed != AccommodationFlags.None ? 0.03f : 0f);
+            WellBeing = Clamp01(WellBeing + wbShift);
+            if (supportsUsed != AccommodationFlags.None) AutonomyIndex = Clamp01(AutonomyIndex + 0.03f);
         }
 
         public float ReadInterestFor(in SensoryFeatureCue cue)
@@ -254,7 +339,6 @@ namespace DreamMachine.Development
         public bool EvaluateSelfSelectedGoal(float taskComplexity, float elapsedSec, bool alignedWithInterest,
             AccommodationFlags supports, out float goalProgress, out float wellBeingAfter)
         {
-            IndependentGoalsAttempted++;
             float attnPenalty = Math.Max(0f, elapsedSec * 0.14f - Profile.SustainedAttentionSpan * 0.65f)
                               * (0.4f + Profile.Distractibility);
             if ((supports & AccommodationFlags.ShortChunkedSteps) != 0) attnPenalty *= 0.35f;
@@ -275,17 +359,13 @@ namespace DreamMachine.Development
             goalProgress = Clamp01((baseCap * processingFit + interestBoost) - attnPenalty - sensoryDrag);
 
             bool achieved = goalProgress >= 0.58f;
-            if (achieved) IndependentGoalsAchieved++;
-
-            float wbShift = (achieved ? 0.08f : -0.04f) - sensoryDrag * 0.18f + (supports != AccommodationFlags.None ? 0.04f : 0f);
-            WellBeing = Clamp01(WellBeing + wbShift);
-            if (supports != AccommodationFlags.None) AutonomyIndex = Clamp01(AutonomyIndex + 0.03f);
+            RecordActualTaskPerformance(achieved, goalProgress, SensoryLoad, supports);
             wellBeingAfter = WellBeing;
             return achieved;
         }
 
         SocialPlayForm SelectVoluntaryPlayForm(bool peerNearby, bool peerSharingMaterials, bool sharedGoalAvailable,
-            float energy, float curiosity, bool parallelAllowed)
+            bool reciprocalParticipation, bool communicatedIntent, float energy, float curiosity, bool parallelAllowed)
         {
             if (energy < 0.22f || SensoryLoad > 0.78f || curiosity < 0.22f)
                 return SocialPlayForm.Unoccupied;
@@ -294,7 +374,7 @@ namespace DreamMachine.Development
                 return SocialPlayForm.Solitary;
 
             float socialComfort = (1f - SensoryLoad) - Profile.SocialInitiationThreshold * 0.70f;
-            if (sharedGoalAvailable && peerSharingMaterials && socialComfort >= 0.48f)
+            if (sharedGoalAvailable && peerSharingMaterials && reciprocalParticipation && communicatedIntent && socialComfort >= 0.48f)
                 return SocialPlayForm.Cooperative;
             if (peerSharingMaterials && socialComfort >= 0.32f)
                 return SocialPlayForm.Associative;
@@ -346,6 +426,10 @@ namespace DreamMachine.Development
                 { "interests", interests },
                 { "goalsAtt", IndependentGoalsAttempted },
                 { "goalsAch", IndependentGoalsAchieved },
+                { "accAtt", AccommodatedAttempts },
+                { "accSuc", AccommodatedSuccesses },
+                { "unaAtt", UnaccommodatedAttempts },
+                { "unaSuc", UnaccommodatedSuccesses },
                 { "notices", AdvanceNoticesReceived },
                 { "abrupt", AbruptTransitionsExperienced },
                 { "stimEps", StimRegulationEpisodes }
@@ -365,6 +449,10 @@ namespace DreamMachine.Development
             RoutineFamiliarity = data.TryGetValue("routineFam", out object rf) ? MiniJson.AsFloat(rf) : 0.35f;
             IndependentGoalsAttempted = data.TryGetValue("goalsAtt", out object ga) ? MiniJson.AsInt(ga) : 0;
             IndependentGoalsAchieved = data.TryGetValue("goalsAch", out object gc) ? MiniJson.AsInt(gc) : 0;
+            AccommodatedAttempts = data.TryGetValue("accAtt", out object aa) ? MiniJson.AsInt(aa) : 0;
+            AccommodatedSuccesses = data.TryGetValue("accSuc", out object asc) ? MiniJson.AsInt(asc) : 0;
+            UnaccommodatedAttempts = data.TryGetValue("unaAtt", out object ua) ? MiniJson.AsInt(ua) : 0;
+            UnaccommodatedSuccesses = data.TryGetValue("unaSuc", out object us) ? MiniJson.AsInt(us) : 0;
             AdvanceNoticesReceived = data.TryGetValue("notices", out object nt) ? MiniJson.AsInt(nt) : 0;
             AbruptTransitionsExperienced = data.TryGetValue("abrupt", out object ab) ? MiniJson.AsInt(ab) : 0;
             StimRegulationEpisodes = data.TryGetValue("stimEps", out object se) ? MiniJson.AsInt(se) : 0;

@@ -1,6 +1,23 @@
 # Continuation checkpoint
 
-Updated December 3, 2026.
+Updated December 4, 2026.
+
+## P1-B Behavioral Grounding Audit (`integration/dreamer-unified`)
+
+- **Spatial Proximity, Occlusion & Reciprocal Cooperative Play (`NeurodiversityAndPlay.cs`, `WorldSimulation.cs`):**
+  - Replaced hardcoded `Children.Count > 1` peer flag in `WorldSimulation.StepDevelopmentAndPlay` with real XZ Euclidean distance (`<= 1.85 m`) and `Skeleton.Occlusion.Transmission >= 0.50` line-of-sight checks.
+  - Updated `SocialPlayForm.Cooperative` to strictly require `peerNearby && peerSharingMaterials && sharedGoalAvailable && reciprocalParticipation && communicatedIntent`, falling back to `Associative` / `Parallel` / `Onlooker` otherwise, and added `PlayObservationProvenance` (`Autonomous` vs `ResearcherCondition`) to `PlayEpisodeSummary`.
+- **Embodied Stimming, Consequence Evaluation & Dynamic Interests (`NeurodiversityAndPlay.cs`, `EmbodimentDriver.cs`, `DreamMachineApp.Living.cs`):**
+  - Connected `ActiveStim` to bounded physical hand/trunk/foot oscillation (`GetEmbodiedStimMotion` → `EmbodimentDriver.OfferStimState`) and added explicit consequence-based effectiveness updates (`RecordObservedStimConsequence` using measured sensory load & cortisol deltas).
+  - Replaced monotonic interest growth with dynamic pleasure/novelty/boredom updates (`UpdatePersonalInterest`) plus unused-interest decay/removal below `0.05f` (`DecayUnusedInterests`), and added explicit `RecordActualTaskPerformance` tracking (`AccommodatedAttempts`/`Successes` vs `UnaccommodatedAttempts`/`Successes`).
+- **Verified Audit Results & Matched 3-Run Benchmarks (`NeurodiversityAndPlayTests.cs`, `RuntimeRecoveryPlayModeTests.cs`, `docs/evidence/p1b-play-neurodiversity-metrics.csv`):**
+  - Headless Release `.NET` (`DreamMachine.Core.Tests`): **235/235 passed** (`0` failed, `0` skipped, `6/6` in `NeurodiversityAndPlayTests`).
+  - Matched CLI Release benchmarks (3 consecutive runs with desktop Unity Editor PID `25080` open in background):
+    - `--benchmark`: `5,734.2`, `5,695.7`, `5,649.9` ticks/s → median **`5,695.7` ticks/s** (`284.79x` real-time).
+    - `--benchmark --living`: `5,549.4`, `5,755.4`, `5,883.2` ticks/s → median **`5,755.4` ticks/s** (`287.77x` real-time, `160` records, `394,152 B` allocated — `0 B` growth over P1-A/P1-B, `32,433 B` checkpoint).
+  - Meta/GUID & JSON gates: `0` duplicates, `0` missing, `0` orphans; JSON valid.
+  - Unity 6000.3.19f1 EditMode: **236/236 passed** (`0` failed, `0` skipped, exit `0`).
+  - Unity 6000.3.19f1 DX12 PlayMode: **12 passed, 0 failed, 1 skipped (`[Explicit] SquireMultiConfigStackingBlockerPlayMode`)** (exit `0`), with `IndependentPlayNeurodiversityAndAccommodationsPlayMode` (`1.044 s`) and all 11 prior regression tests passing.
 
 ## P1-B Independent Play, Neurodiversity & Adaptive Development (`integration/dreamer-unified`)
 
