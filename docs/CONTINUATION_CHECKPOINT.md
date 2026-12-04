@@ -2,6 +2,28 @@
 
 Updated December 4, 2026.
 
+## P1-C Olfactory Signaling, Comfort Attachment, Assisted Locomotion, Paresthesia & Independent Experimentation (`integration/dreamer-unified`)
+
+- **Olfactory & Chemical Signaling + Learned Comfort Associations (`ChemicalSenses.cs`, `LifeCycle.cs`, `WorldSimulation.cs`):**
+  - Added bounded `OlfactoryField` (`MaxEmitters = 8`, zero tick allocations) supporting `ScentSignature` emitters (`CaregiverA`, `CaregiverB`, `Bedding`, `WarmFood`, `Soap`, `Outdoors`), inverse-square radial falloff, wall transmission occlusion (`ISoundOcclusion`), perceptual detection threshold (`0.04f`), and habituation/recovery.
+  - Seeded 5 household scent emitters in `WorldSimulation.Create` and added `ComfortAttachmentMemory` (`AgentPersistentState.Attachment`) initialized to `0f` at birth; scent-to-comfort weights strengthen strictly through lived caregiving relief (`relief > 0.02f`) inside `RecordCaregivingExperience` without hardcoded caregiver identity strings or innate affection.
+- **Assisted Standing/Walking & Handholding (`AssistedLocomotion.cs`, `EmbodimentDriver.cs`, `WorldSimulation.cs`):**
+  - Implemented `SupportModality` (`None`, `FurnitureCruising`, `OneHandCaregiver`, `TwoHandCaregiver`, `StationaryActivityCenter`, `RingTrainer`) and `AssistedLocomotionState` (`AgentPersistentState.AssistedLocomotion`) tracking assisted standing/steps separately from unsupported balance (`QualifiesForIndependentStanding`, `QualifiesForIndependentWalking`), plus gradual `FadeSupport`.
+  - Added `EmbodimentDriver.SetAssistedSupport(...)` and floor-contact-gated partial root lift / hand-anchor spring stabilization in `FixedUpdate` (strictly requires `anyFootContact && grfSum > 0.1f`, zero levitation) plus assisted upright posture/leg extension in `TargetAnglesDegrees` and upright joint stiffness in `FixedUpdate`; fixed `PreservePhysicalPlacement(..., InfantPostureMode.Standing)` pelvis height when `Stage == Crawl`.
+  - Enforced inside `WorldSimulation.RecordAssistedLocomotionStep` that externally assisted time and steps never unlock independent `Standing` or `Walking` milestones.
+- **Reversible Localized Paresthesia (`SkinPainMap.cs`):**
+  - Extended `SkinPainMap` with sustained-compression paresthesia (`ParesthesiaOnsetSeconds = 4.0f`, `ParesthesiaCap = 0.85f`, `ParesthesiaPressureThreshold = 0.25f`, `ParesthesiaReleaseThreshold = 0.15f`), reducing `SensoryReliabilityOf` (down to `1 - 0.55 * p`) and `MotorReliabilityOf` (down to `1 - 0.40 * p`) under prolonged pressure, followed by benign transient `TingleOf` and complete reversible recovery on release.
+- **Independent Locomotor Experimentation (`AssistedLocomotion.cs`, `WorldSimulation.cs`):**
+  - Added `LocomotorExperimentTracker` (`AgentPersistentState.LocomotorExperiment`) adapting stride cadence, stance width, and push scale strictly from unsupported physical outcomes (`externalSupportFraction <= 0.05f`, ignoring assisted trials), compared against a `FrozenPolicy` baseline and persisted alongside `Attachment` and `AssistedLocomotion` across `WorldCheckpoint` save/restore.
+- **Verified P1-C Results (`EmbodiedSensesAndLocomotionTests.cs`, `RuntimeRecoveryPlayModeTests.cs`, `docs/evidence/p1c-senses-locomotion-metrics.csv`):**
+  - Headless Release `.NET` (`DreamMachine.Core.Tests`): **239/239 passed** (`0` failed, `0` skipped, including `4/4` in `EmbodiedSensesAndLocomotionTests`).
+  - Matched CLI Release benchmarks (3 consecutive runs with desktop Unity Editor PID `25080` open):
+    - `--benchmark`: `6,026.5`, `5,661.6`, `5,558.6` ticks/s → median **`5,661.6` ticks/s** (`283.08x` real-time).
+    - `--benchmark --living`: `6,069.5`, `5,558.7`, `5,234.6` ticks/s → median **`5,558.7` ticks/s** (`277.93x` real-time, `160` records, `394,152 B` allocated — `0 B` growth over P1-A/P1-B, `33,007 B` checkpoint).
+  - Meta/GUID & JSON gates (`verify_slice.ps1`): `0` duplicates, `0` missing, `0` orphans; JSON manifests valid.
+  - Unity `6000.3.19f1` EditMode: **240/240 passed** (`0` failed, `0` skipped, exit `0`).
+  - Unity `6000.3.19f1` DX12 PlayMode (`-CaptureFootage`): **13 passed, 0 failed, 1 skipped (`[Explicit] SquireMultiConfigStackingBlockerPlayMode`)** (exit `0`), with `EmbodiedSensesParesthesiaAndAssistedStandingPlayMode` and all 12 regression tests passing (`sampled_father_scent = 0.7039`, `earned_comfort_caregiver_a = 0.2465`, `assisted_standing_sec = 5.0000`, `assisted_steps = 20`, `unsupported_steps = 6`, `independent_trial_score = 0.6327`, `peak_paresthesia = 0.4288`, `impaired_motor_reliability = 0.8285`, `release_tingle = 0.0392`, `post_recovery_paresthesia = 0.0000`).
+
 ## P1-B Behavioral Grounding Audit (`integration/dreamer-unified`)
 
 - **Spatial Proximity, Occlusion & Reciprocal Cooperative Play (`NeurodiversityAndPlay.cs`, `WorldSimulation.cs`):**

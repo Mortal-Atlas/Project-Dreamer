@@ -76,6 +76,7 @@ namespace DreamMachine.Sim
         public HouseholdLife Home { get; private set; }
         public HouseholdSkeleton Skeleton { get; private set; }
         public readonly HouseholdConversation Conversation = new HouseholdConversation();
+        public readonly OlfactoryField Scents = new OlfactoryField();
         public readonly CaregiverNeeds Care = new CaregiverNeeds();
         public readonly InfantState[] Infants = { new InfantState(), new InfantState() };
         public readonly LearningProfile[] LearnerProfiles = new LearningProfile[2];
@@ -173,6 +174,11 @@ namespace DreamMachine.Sim
                 world.LearnerProfiles[i] = LearningProfile.FromBirthSeed(seed);
             }
             world.Skeleton = HouseholdSkeleton.For(world);
+            world.Scents.SetEmitter(0, ScentSignature.CaregiverA, -1.2f, 1.4f, 0.75f, 3.2f);
+            world.Scents.SetEmitter(1, ScentSignature.CaregiverB, 0.8f, 1.5f, 0.78f, 3.2f);
+            world.Scents.SetEmitter(2, ScentSignature.Bedding, 0f, 1.44f, 0.65f, 2.4f);
+            world.Scents.SetEmitter(3, ScentSignature.WarmFood, 0.55f, 3.05f, 0.60f, 2.5f);
+            world.Scents.SetEmitter(4, ScentSignature.Soap, -1.6f, 0.6f, 0.50f, 2.0f);
             return world;
         }
 
@@ -318,6 +324,11 @@ namespace DreamMachine.Sim
                 caregiverName = caregiverSeat == FamilySeats.Father ? "Merlin" : "Marie";
 
             float relief = infant.CompleteCareEpisode(caregiverSeat, discomfortBefore, discomfortAfter, heardVoice, heldWithHeadSupport);
+            ScentSignature cgScent = caregiverSeat == FamilySeats.Father ? ScentSignature.CaregiverA : ScentSignature.CaregiverB;
+            float sampled = Scents.Sample(child.X, child.Z, cgScent, Skeleton != null ? Skeleton.Occlusion : null,
+                child.State.Attachment.HabituationOf(cgScent));
+            if (relief > 0.02f)
+                child.State.Attachment.RecordScentComfortAssociation(cgScent, Math.Max(0.25f, sampled), relief, child.Body.Oxytocin);
             string cgKey = caregiverName.ToLowerInvariant();
             float fam = (uint)caregiverSeat < 2u ? infant.CaregiverFamiliarity[caregiverSeat] : 0f;
             float trust = (uint)caregiverSeat < 2u ? infant.CaregiverTrust[caregiverSeat] : 0f;
@@ -522,10 +533,57 @@ namespace DreamMachine.Sim
                     }
                 }
 
+                child.State.Attachment.DecayHabituation(Dt * 16f);
                 child.State.Development.StepRegulationAndPlay(TickCount, Dt * 16f, ambientNoise, 0.25f,
                     peerNear, sharing, sharedGoal, en, cur, null, false,
                     reciprocal, recentComm, PlayObservationProvenance.Autonomous);
             }
+        }
+
+        public void RecordAssistedLocomotionStep(string learnerId, float dt, bool grounded, bool balanced, float stepDistanceM)
+        {
+            SimChild child = Find(learnerId);
+            InfantState infant = GetInfantState(learnerId);
+            if (child == null || infant == null) return;
+            child.State.AssistedLocomotion.RecordStandingStep(dt, grounded, balanced, stepDistanceM);
+            if (child.State.AssistedLocomotion.IsExternallyAssisted) return;
+
+            if (child.State.AssistedLocomotion.QualifiesForIndependentStanding && !infant.Milestones.Standing)
+            {
+                infant.Milestones.Standing = true;
+                infant.Milestones.StandingDay = DayIndex + 1;
+                RecordFunctionalMilestone(learnerId, "Standing",
+                    FormattableString.Invariant($"unsupportedStandingSec={child.State.AssistedLocomotion.UnsupportedStandingSec:F2}"));
+            }
+            if (child.State.AssistedLocomotion.QualifiesForIndependentWalking && !infant.Milestones.Walking)
+            {
+                infant.Milestones.Walking = true;
+                infant.Milestones.WalkingDay = DayIndex + 1;
+                RecordFunctionalMilestone(learnerId, "Walking",
+                    FormattableString.Invariant($"unsupportedSteps={child.State.AssistedLocomotion.UnsupportedSteps}, dist={child.State.AssistedLocomotion.UnsupportedDistanceM:F2}m"));
+            }
+        }
+
+        public bool RecordIndependentLocomotorTrial(string learnerId, float measuredDistanceM,
+            float tiltErrorDeg, bool fell, bool novelCondition, out float score)
+        {
+            SimChild child = Find(learnerId);
+            if (child == null)
+            {
+                score = 0f;
+                return false;
+            }
+            bool ok = child.State.LocomotorExperiment.EvaluateLocomotorTrial(
+                child.State.AssistedLocomotion.ExternalSupportFraction,
+                measuredDistanceM, tiltErrorDeg, fell, novelCondition, out score);
+            if (!child.State.AssistedLocomotion.IsExternallyAssisted)
+            {
+                child.State.Library.AppendExperience("locomotion:experiment",
+                    ok ? "Independent upright trial progressed without external support" : "Independent upright trial challenged balance",
+                    FormattableString.Invariant($"dist={measuredDistanceM:F3}m, tilt={tiltErrorDeg:F1}deg, fell={fell}, novel={novelCondition}, score={score:F3}"),
+                    score, TickCount, "independent-locomotor-experiment");
+            }
+            return ok;
         }
 
         public void RecordHouseholdManipulation(string learnerId, HouseholdBody objectId,

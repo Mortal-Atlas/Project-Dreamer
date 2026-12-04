@@ -154,6 +154,10 @@ namespace DreamMachine.UnityBridge
         float _diagLastTorqueMag;
         string _diagLimbContacts = "";
         float _stimHandAmp, _stimTrunkAmp, _stimFootAmp;
+        SupportModality _assistedModality = SupportModality.None;
+        float _assistedSupportFraction;
+        Vector3 _assistedLeftHandAnchor;
+        Vector3 _assistedRightHandAnchor;
 
         public int LastOverlaps { get; private set; }
         public int SelectiveCollisionIgnoredPairs { get; private set; }
@@ -197,6 +201,8 @@ namespace DreamMachine.UnityBridge
         public Vector3 CenterOfMassWorld { get; private set; }
         public int FallCount { get; private set; }
         public int RecoveryCount { get; private set; }
+        public SupportModality ActiveSupportModality => _assistedModality;
+        public float ExternalSupportFraction => _assistedSupportFraction;
         public int StepCount { get; private set; }
         public float TotalStrideDistanceM { get; private set; }
         public float MeanStrideLengthM => StepCount > 0 ? TotalStrideDistanceM / StepCount : 0f;
@@ -216,6 +222,21 @@ namespace DreamMachine.UnityBridge
             _stimHandAmp = Mathf.Clamp01(handAmp);
             _stimTrunkAmp = Mathf.Clamp01(trunkAmp);
             _stimFootAmp = Mathf.Clamp01(footAmp);
+        }
+
+        public void SetAssistedSupport(SupportModality modality, float supportFraction,
+            Vector3 leftHandAnchor, Vector3 rightHandAnchor)
+        {
+            if (modality == SupportModality.None || supportFraction <= 0.001f)
+            {
+                _assistedModality = SupportModality.None;
+                _assistedSupportFraction = 0f;
+                return;
+            }
+            _assistedModality = modality;
+            _assistedSupportFraction = Mathf.Clamp01(supportFraction);
+            _assistedLeftHandAnchor = leftHandAnchor;
+            _assistedRightHandAnchor = rightHandAnchor;
         }
 
         public void SetCaregiverHold(bool held, float supportWeight, Vector3 pelvisSupportWorldPos, Vector3 chestSupportWorldPos,
@@ -488,7 +509,14 @@ namespace DreamMachine.UnityBridge
             _heldByCaregiver = false;
             _careSupportWeight = 0f;
             float groundY = SampleSupportTopY(worldPos.x, worldPos.z, false);
-            float y = lying ? Mathf.Max(groundY + 0.055f, worldPos.y) : DesiredSpawnPelvisY(false, groundY);
+            float standPelvisH = _segmented != null && _segmented.Dimensions.PelvisHeight > 0.05f
+                ? _segmented.Dimensions.PelvisHeight
+                : 0.85f * _scale;
+            float y = lying
+                ? Mathf.Max(groundY + 0.055f, worldPos.y)
+                : (posture == InfantPostureMode.Standing
+                    ? groundY + Mathf.Max(0.16f, standPelvisH)
+                    : DesiredSpawnPelvisY(false, groundY));
             Vector3 targetPos = new Vector3(worldPos.x, y, worldPos.z);
             Quaternion desiredRot = DesiredPostureRootRotation(lying, yawDeg, posture, 0f);
             BuildDefaultRelRots(lying, posture, out Quaternion[] relRots, out Vector3[] smoothDegs);
@@ -769,6 +797,8 @@ namespace DreamMachine.UnityBridge
             MaxStanceFootSlipM = 0f;
             FallCount = 0;
             RecoveryCount = 0;
+            _assistedModality = SupportModality.None;
+            _assistedSupportFraction = 0f;
             StepCount = 0;
             TotalStrideDistanceM = 0f;
             PeakLimbExcursionDeg = 0f;
@@ -851,7 +881,8 @@ namespace DreamMachine.UnityBridge
             // Prevent PhysX Rigidbody sleep from permanently freezing developing limbs after night sleep!
             if (!_sleeping) WakeUpAllBodies();
 
-            InfantPostureMode posture = _hasInfantCmd ? _infantCmd.PostureMode : InfantPostureMode.Supine;
+            bool assistedUpright = !_sleeping && !_heldByCaregiver && _assistedSupportFraction > 0.001f && _assistedModality != SupportModality.None;
+            InfantPostureMode posture = assistedUpright ? InfantPostureMode.Standing : (_hasInfantCmd ? _infantCmd.PostureMode : InfantPostureMode.Supine);
             bool infantDriven = _hasInfantCmd && !_sleeping;
             bool lyingOrProneFloor = _sleeping || posture == InfantPostureMode.Supine || posture == InfantPostureMode.SideLeft
                 || posture == InfantPostureMode.SideRight || posture == InfantPostureMode.ProneTummyTime
@@ -1116,6 +1147,16 @@ namespace DreamMachine.UnityBridge
                     else if (i == 3 || i == 6 || i == 9 || i == 12) { minSpring = 1.1f; minMaxForce = 3.6f; }
                     else if (i == 4 || i == 7 || i == 10 || i == 13) { minSpring = 0.75f; minMaxForce = 2.4f; }
                     else { minSpring = 0.25f; minMaxForce = 0.80f; }
+                }
+                else if (uprightStage)
+                {
+                    float standScale = Mathf.Clamp(_totalMass / 10f + 0.65f, 0.85f, 2.2f);
+                    if (i == 1) { minSpring = 3.2f * standScale; minMaxForce = 11.0f * standScale; }
+                    else if (i == 9 || i == 12) { minSpring = 4.2f * standScale; minMaxForce = 14.0f * standScale; }
+                    else if (i == 10 || i == 13) { minSpring = 3.4f * standScale; minMaxForce = 11.5f * standScale; }
+                    else if (i == 11 || i == 14) { minSpring = 1.6f * standScale; minMaxForce = 5.5f * standScale; }
+                    else if (i == 3 || i == 6) { minSpring = 1.2f * standScale; minMaxForce = 4.0f * standScale; }
+                    else { minSpring = 0.55f * standScale; minMaxForce = 2.2f * standScale; }
                 }
                 else
                 {
@@ -1404,6 +1445,36 @@ namespace DreamMachine.UnityBridge
                         Vector3 torque = axis.normalized * (angleDeg * Mathf.Deg2Rad * 32f * bodyInertia * strength)
                             - _root.angularVelocity * (10f * bodyInertia);
                         _root.AddTorque(Vector3.ClampMagnitude(torque, 35f * bodyInertia), ForceMode.Force);
+                    }
+
+                    if (!_sleeping && _assistedSupportFraction > 0.001f && _assistedModality != SupportModality.None)
+                    {
+                        float sup = _assistedSupportFraction;
+                        float upCap = _totalMass * 5.2f * sup;
+                        float liftForce = Mathf.Clamp(-_root.linearVelocity.y * (_totalMass * 6f) + _totalMass * 3.8f * sup, 0f, upCap);
+                        _root.AddForce(Vector3.up * liftForce, ForceMode.Force);
+
+                        void ApplyHandAnchor(int handIndex, Vector3 anchor)
+                        {
+                            if (_bones == null || handIndex >= _bones.Length || _bones[handIndex].Body == null) return;
+                            Rigidbody hb = _bones[handIndex].Body;
+                            Vector3 err = anchor - hb.position;
+                            Vector3 f = (err * (28f * _totalMass) - hb.linearVelocity * (4.5f * _totalMass)) * sup;
+                            hb.AddForce(Vector3.ClampMagnitude(f, _totalMass * 5.2f * sup), ForceMode.Force);
+                        }
+
+                        if (_assistedModality == SupportModality.OneHandCaregiver)
+                        {
+                            ApplyHandAnchor(8, _assistedRightHandAnchor);
+                        }
+                        else if (_assistedModality == SupportModality.TwoHandCaregiver ||
+                                 _assistedModality == SupportModality.FurnitureCruising ||
+                                 _assistedModality == SupportModality.RingTrainer ||
+                                 _assistedModality == SupportModality.StationaryActivityCenter)
+                        {
+                            ApplyHandAnchor(5, _assistedLeftHandAnchor);
+                            ApplyHandAnchor(8, _assistedRightHandAnchor);
+                        }
                     }
                 }
             }
@@ -1929,6 +2000,17 @@ namespace DreamMachine.UnityBridge
             yawDeg = 0f;
             rollDeg = 0f;
             string boneName = _bones[index].Name;
+
+            if (!_heldByCaregiver && !_sleeping && _assistedSupportFraction > 0.001f && _assistedModality != SupportModality.None)
+            {
+                if (boneName == "leftHip" || boneName == "rightHip") { pitchDeg = -4f; rollDeg = boneName == "leftHip" ? -4f : 4f; }
+                else if (boneName == "leftKnee" || boneName == "rightKnee") { pitchDeg = 8f; }
+                else if (boneName == "leftShoulder" || boneName == "rightShoulder") { pitchDeg = -35f; rollDeg = boneName == "leftShoulder" ? -12f : 12f; }
+                else if (boneName == "leftElbow" || boneName == "rightElbow") { pitchDeg = -22f; }
+                else if (boneName == "chest") { pitchDeg = _hasInfantCmd ? _infantCmd.ChestBreath : 0f; }
+                else if (boneName == "head") { yawDeg = _hasInfantCmd ? _infantCmd.HeadYaw * 0.4f : 0f; }
+                return;
+            }
 
             // Keep multi-axis physiological & curiosity infant commands active across ALL developing floor/cradled postures!
             if (_hasInfantCmd && !_sleeping)

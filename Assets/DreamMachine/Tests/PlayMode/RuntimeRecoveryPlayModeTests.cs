@@ -2160,6 +2160,171 @@ namespace DreamMachine.PlayModeTests
             File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p1b-play-neurodiversity-metrics.csv")), csv.ToString());
         }
 
+        [UnityTest]
+        public IEnumerator EmbodiedSensesParesthesiaAndAssistedStandingPlayMode()
+        {
+            string checkpointPath = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(checkpointPath, checkpointPath + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+
+            _appGo = new GameObject("DreamMachineP1CEmbodiedSensesTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("Reset layout");
+            ClickRuntimeButton("New Life");
+            yield return null;
+            for (int n = 0; n < 12; n++) yield return new WaitForFixedUpdate();
+
+            WorldSimulation sim = app.Simulation;
+            SimChild son = sim.Find("son");
+            var sonInfant = sim.GetInfantState("son");
+            var daughterInfant = sim.GetInfantState("daughter");
+
+            EmbodimentDriver arthur = null;
+            foreach (var d in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+            {
+                if (d.GetComponent<SegmentedBody>().PersonId == "son") { arthur = d; break; }
+            }
+            Assert.IsNotNull(arthur);
+
+            void KeepCalm()
+            {
+                son.Body.Hunger = 0f;
+                sonInfant.Loneliness = sonInfant.Discomfort = sonInfant.CryIntensity = 0f;
+                sonInfant.PrimaryNeed = InfantNeedKind.None;
+                daughterInfant.Loneliness = daughterInfant.Discomfort = daughterInfant.CryIntensity = 0f;
+                daughterInfant.PrimaryNeed = InfantNeedKind.None;
+            }
+
+            string footageDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "footage"));
+            Directory.CreateDirectory(footageDir);
+            bool render = SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null;
+            void CaptureShot(string fileName)
+            {
+                if (render && Camera.main != null)
+                    CaptureCameraPng(Camera.main, Path.Combine(footageDir, fileName), 640, 360);
+            }
+
+            // 1. Olfactory signaling + comfort attachment earned strictly from lived caregiving relief
+            Assert.AreEqual(0f, son.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverA), 1e-5f);
+            Vector3 arthurHome = arthur.WorldPosition;
+            son.Body.AgeDays = 600f;
+            sonInfant.Milestones.Crawling = true;
+            son.X = -1.1f;
+            son.Z = 1.4f;
+            float sampledFatherScent = sim.Scents.Sample(son.X, son.Z, ScentSignature.CaregiverA,
+                sim.Skeleton != null ? sim.Skeleton.Occlusion : null, 0f);
+            Assert.Greater(sampledFatherScent, 0.25f);
+
+            float relief = sim.RecordCaregivingExperience("son", FamilySeats.Father, "Merlin",
+                InfantNeedKind.Lonely, "warm_hold", 0.82f, 0.14f, heardVoice: true, heldWithHeadSupport: true);
+            Assert.Greater(relief, 0.20f);
+            float earnedComfortA = son.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverA);
+            Assert.Greater(earnedComfortA, 0.10f);
+            Assert.AreEqual(0f, son.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverB), 1e-5f);
+
+            app.SetDemoCamera(arthurHome + Vector3.up * 0.35f, 165f, 32f, 2.3f);
+            yield return new WaitForFixedUpdate();
+            CaptureShot("p1c_01_olfactory_comfort.png");
+
+            // 2. Two-hand assisted standing -> fade through one-hand -> unsupported independent trial
+            float standScale = BodyGrowth.HeightFraction(600f);
+            arthur.PreservePhysicalPlacement(arthurHome, 0f, standScale, lying: false, InfantPostureMode.Standing);
+            sonInfant.PostureMode = InfantPostureMode.Standing;
+            sonInfant.MotorCommand.PostureMode = InfantPostureMode.Standing;
+            son.State.AssistedLocomotion.BeginSupport(SupportModality.TwoHandCaregiver, 0.85f);
+            Vector3 standPos = arthur.WorldPosition;
+            arthur.SetAssistedSupport(SupportModality.TwoHandCaregiver, 0.85f,
+                standPos + new Vector3(-0.18f, 0.14f, 0.10f),
+                standPos + new Vector3(0.18f, 0.14f, 0.10f));
+            yield return new WaitForFixedUpdate();
+
+            for (int n = 0; n < 20; n++)
+            {
+                KeepCalm();
+                sonInfant.PostureMode = InfantPostureMode.Standing;
+                sonInfant.MotorCommand.PostureMode = InfantPostureMode.Standing;
+                sim.RecordAssistedLocomotionStep("son", 0.25f, arthur.HasGroundContact, arthur.CurrentTiltErrorDeg < 55f, 0.06f);
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.Greater(son.State.AssistedLocomotion.AssistedStandingSec, 1.0f);
+            Assert.AreEqual(0f, son.State.AssistedLocomotion.UnsupportedStandingSec, 1e-5f);
+            Assert.IsFalse(sonInfant.Milestones.Standing);
+            Assert.IsFalse(sonInfant.Milestones.Walking);
+            CaptureShot("p1c_02_assisted_two_hand.png");
+
+            // Fade to one-hand support, then remove external support completely
+            son.State.AssistedLocomotion.BeginSupport(SupportModality.OneHandCaregiver, 0.45f);
+            arthur.SetAssistedSupport(SupportModality.OneHandCaregiver, 0.45f,
+                Vector3.zero, standPos + new Vector3(0.18f, 0.14f, 0.10f));
+            for (int n = 0; n < 12; n++)
+            {
+                KeepCalm();
+                sonInfant.PostureMode = InfantPostureMode.Standing;
+                sonInfant.MotorCommand.PostureMode = InfantPostureMode.Standing;
+                yield return new WaitForFixedUpdate();
+            }
+
+            son.State.AssistedLocomotion.BeginSupport(SupportModality.None, 0f);
+            arthur.SetAssistedSupport(SupportModality.None, 0f, Vector3.zero, Vector3.zero);
+            for (int n = 0; n < 6; n++)
+            {
+                KeepCalm();
+                sonInfant.PostureMode = InfantPostureMode.Standing;
+                sonInfant.MotorCommand.PostureMode = InfantPostureMode.Standing;
+                sim.RecordAssistedLocomotionStep("son", 0.45f, grounded: true, balanced: true, stepDistanceM: 0.08f);
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.IsTrue(sonInfant.Milestones.Standing);
+            Assert.IsTrue(sonInfant.Milestones.Walking);
+
+            // Independent locomotor experimentation (unsupported trials adapt cadence/stance vs frozen baseline)
+            Assert.IsTrue(sim.RecordIndependentLocomotorTrial("son", 0.18f, 16f, fell: false, novelCondition: true, out float trialScore));
+            Assert.Greater(trialScore, 0.55f);
+            son.State.LocomotorExperiment.RecordPostSleepRetention(true, trialScore);
+            CaptureShot("p1c_03_unsupported_locomotion.png");
+
+            // 3. Localized paresthesia under sustained pressure + reversible release tingle recovery
+            SkinPainMap skin = sim.Skeleton.Skin[FamilySeats.Son];
+            int patch = (int)BodySegment.LeftFoot;
+            skin.SetPressure(patch, 0.32f);
+            for (int n = 0; n < 65; n++) skin.Tick(0.1f);
+            float peakParesthesia = skin.ParesthesiaOf(patch);
+            float impairedMotor = skin.MotorReliabilityOf(patch);
+            Assert.Greater(peakParesthesia, 0.15f);
+            Assert.Less(impairedMotor, 0.94f);
+
+            skin.SetPressure(patch, 0f);
+            skin.Tick(0.1f);
+            float releaseTingle = skin.TingleOf(patch);
+            Assert.Greater(releaseTingle, 0.02f);
+            for (int n = 0; n < 120; n++) skin.Tick(0.1f);
+            Assert.AreEqual(0f, skin.ParesthesiaOf(patch), 1e-4f);
+            Assert.AreEqual(1f, skin.MotorReliabilityOf(patch), 1e-4f);
+            CaptureShot("p1c_04_paresthesia_recovery.png");
+
+            // 4. Checkpoint round-trip preserves learned scent attachment, assisted counters, and locomotor experiment
+            WorldSimulation restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
+            SimChild rSon = restored.Find("son");
+            Assert.AreEqual(earnedComfortA, rSon.State.Attachment.ComfortAssociationOf(ScentSignature.CaregiverA), 1e-3f);
+            Assert.AreEqual(son.State.AssistedLocomotion.AssistedSteps, rSon.State.AssistedLocomotion.AssistedSteps);
+            Assert.AreEqual(son.State.LocomotorExperiment.GrowthTransferSuccesses, rSon.State.LocomotorExperiment.GrowthTransferSuccesses);
+
+            var csv = new StringBuilder();
+            csv.AppendLine("metric,value");
+            csv.AppendLine(System.FormattableString.Invariant($"sampled_father_scent,{sampledFatherScent:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"earned_comfort_caregiver_a,{earnedComfortA:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"assisted_standing_sec,{son.State.AssistedLocomotion.AssistedStandingSec:F4}"));
+            csv.AppendLine($"assisted_steps,{son.State.AssistedLocomotion.AssistedSteps}");
+            csv.AppendLine($"unsupported_steps,{son.State.AssistedLocomotion.UnsupportedSteps}");
+            csv.AppendLine(System.FormattableString.Invariant($"independent_trial_score,{trialScore:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"peak_paresthesia,{peakParesthesia:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"impaired_motor_reliability,{impairedMotor:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"release_tingle,{releaseTingle:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"post_recovery_paresthesia,{skin.ParesthesiaOf(patch):F4}"));
+            File.WriteAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p1c-senses-locomotion-metrics.csv")), csv.ToString());
+        }
+
         static void ClickRuntimeButton(string name)
         {
             foreach (Button button in Object.FindObjectsByType<Button>(FindObjectsSortMode.None))

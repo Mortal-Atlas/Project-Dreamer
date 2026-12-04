@@ -79,6 +79,9 @@ namespace DreamMachine.Development
         public GroundedLexicon Lexicon = new GroundedLexicon();
         public LearnerCompetenceTracker Competence = new LearnerCompetenceTracker();
         public AdaptiveDevelopmentState Development = new AdaptiveDevelopmentState();
+        public ComfortAttachmentMemory Attachment = new ComfortAttachmentMemory();
+        public AssistedLocomotionState AssistedLocomotion = new AssistedLocomotionState();
+        public LocomotorExperimentTracker LocomotorExperiment = new LocomotorExperimentTracker();
         public WalkLearner Walker;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
@@ -108,6 +111,9 @@ namespace DreamMachine.Development
             state.Competence = new LearnerCompetenceTracker();
             state.Development = new AdaptiveDevelopmentState();
             state.Development.InitializeFromSeed(person.BirthSeed);
+            state.Attachment = new ComfortAttachmentMemory();
+            state.AssistedLocomotion = new AssistedLocomotionState();
+            state.LocomotorExperiment = new LocomotorExperimentTracker();
             state.Walker.Memory = state.Muscles;
             state.Walker.Babble(new SeededRandom(person.BirthSeed ^ 0xBABB), 6);
             return state;
@@ -172,7 +178,10 @@ namespace DreamMachine.Development
                 { "infant", Infant != null ? Infant.ToData() : null },
                 { "lexicon", Lexicon != null ? Lexicon.ToData() : null },
                 { "competence", Competence != null ? Competence.ToData() : null },
-                { "development", Development != null ? Development.ToData() : null }
+                { "development", Development != null ? Development.ToData() : null },
+                { "attachment", Attachment != null ? Attachment.ToData() : null },
+                { "assistedLocomotion", AssistedLocomotion != null ? AssistedLocomotion.ToData() : null },
+                { "locomotorExperiment", LocomotorExperiment != null ? LocomotorExperiment.ToData() : null }
             };
         }
 
@@ -214,6 +223,9 @@ namespace DreamMachine.Development
             if (data.ContainsKey("competence") && data["competence"] != null) state.Competence.LoadData(MiniJson.AsObject(data["competence"]));
             state.Development.InitializeFromSeed(state.BirthSeed);
             if (data.ContainsKey("development") && data["development"] != null) state.Development.LoadData(MiniJson.AsObject(data["development"]));
+            if (data.ContainsKey("attachment") && data["attachment"] != null) state.Attachment.LoadData(MiniJson.AsObject(data["attachment"]));
+            if (data.ContainsKey("assistedLocomotion") && data["assistedLocomotion"] != null) state.AssistedLocomotion.LoadData(MiniJson.AsObject(data["assistedLocomotion"]));
+            if (data.ContainsKey("locomotorExperiment") && data["locomotorExperiment"] != null) state.LocomotorExperiment.LoadData(MiniJson.AsObject(data["locomotorExperiment"]));
             state.Walker = new WalkLearner(state.BirthSeed);
             state.Walker.Memory = state.Muscles;
             if (data.ContainsKey("genome"))
