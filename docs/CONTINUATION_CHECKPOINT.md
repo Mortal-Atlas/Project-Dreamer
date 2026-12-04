@@ -24,6 +24,8 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 - Final regression results were 250/250 Release .NET, 251/251 Unity EditMode and 18 DX12 PlayMode passes with three existing explicit research skips. The native clock PlayMode test swept all seven requested rates using elapsed fixed-engine time as its bound. An earlier standalone RGB run reported a misplaced throw and the unchanged throw case passed in the combined run.
 - Meta and JSON checks passed. Overlapping Unity runs yielded 4,257 base ticks/s and 4,456 living ticks/s in the Release CLI benchmark. The living run preserved 394,152 B of measured allocations, 160 records and a 33,107 B checkpoint.
 
+- Caregiver approach now requires reaching the staged physical position before kneeling. Ordinary assignments that exceed five seconds without arriving reopen for another approach. The parent must still be within reach of the staging position after kneeling before pickup starts. The full DX12 rerun passed 18 tests with three explicit skips. The existing support controller and atomic bedtime defect are tracked separately.
+
 ## P1-D carried outing to the town green
 
 - **Life and experience ? Outing** requests a morning outing when both parents are available and both learners are ready for supported pickup. Merlin and Marie carry the existing learner rigs through the south door to the nearby green, pause there, and return them to the mat. The physical trip uses the existing caregiver spring support and adult gait on contiguous terrain. The additive town scenes and scheduled stops remain separate.

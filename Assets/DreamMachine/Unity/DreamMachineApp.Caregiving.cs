@@ -820,10 +820,17 @@ namespace DreamMachine.UnityBridge
                     contact = null;
                     mentor.SetCaregivingPose(kneeling: false, holding: false, rocking: false, feeding: false, babyWorld);
                     infant.CarePhase = CaregivingPhase.Approaching;
-                    if (distToStand < 0.20f || job.PhaseElapsed > 5.0f)
+                    if (distToStand < 0.20f)
                     {
                         job.Phase = CaregivingPhase.KneelingCheck;
                         job.PhaseElapsed = 0f;
+                    }
+                    else if (!job.Outing && job.PhaseElapsed > 5f)
+                    {
+                        // Reopen assignment so a caregiver can try another physical approach.
+                        infant.CarePhase = CaregivingPhase.Idle;
+                        job = new CareAssignment { InfantSeat = -1, Phase = CaregivingPhase.Idle };
+                        _caregiverCooldown[parentSeat] = .4f;
                     }
                     break;
 
@@ -842,7 +849,7 @@ namespace DreamMachine.UnityBridge
                         infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, false, true, false, dt * 0.35f);
                     if (job.PhaseElapsed >= 0.85f)
                     {
-                        job.Phase = CaregivingPhase.PickingUp;
+                        job.Phase = distToStand < .30f ? CaregivingPhase.PickingUp : CaregivingPhase.Approaching;
                         job.PhaseElapsed = 0f;
                     }
                     break;
