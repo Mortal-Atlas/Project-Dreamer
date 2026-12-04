@@ -2,6 +2,11 @@
 
 Updated December 4, 2026.
 
+## Caregiving trust regression checkpoint
+
+- The prior Alice trust failure reached 0.10, the head-support contribution when the recorded relief is zero. The teaching-to-care handoff now captures distress before applying comfort and uses the same observed peak as a direct care assignment. At the end of supported soothing or feeding, the job captures discomfort before the separate return-to-mat maneuver. A completed return still gates the experience record.
+- The original Alice assertion remains above 0.12. Two complete Unity DX12 runs each passed 15 tests with the three research cases skipped. Unity EditMode passed 243/243, and Release .NET passed 242/242. The living benchmark under an overlapping Unity run measured 4,423 ticks/s with 394,152 B allocated and a 33,107 B checkpoint. This repair changes Unity caregiving timing.
+
 ## P1-D embodied neighbor checkpoint
 
 - Robin reuses the scheduled visitor roster identity and the grounded adult rig. The neighbor approaches the south doorway, and Merlin can meet her when his caregiving assignment is idle. The greeting and reply are queued after the two rigs reach speaking distance. A queued reply no longer hides the currently active greeting.

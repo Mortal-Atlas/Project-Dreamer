@@ -16,6 +16,7 @@ namespace DreamMachine.UnityBridge
             public float PhaseElapsed;
             public InfantNeedKind ActiveNeed;
             public float DiscomfortAtStart;
+            public float? DiscomfortAfterSupportedCare;
             public bool HeardVoice;
             public Vector3 ReturnSpot;
             public Vector3 StageSpot;
@@ -891,6 +892,7 @@ namespace DreamMachine.UnityBridge
                     bool settled = job.PhaseElapsed >= 1.9f && infant.Discomfort < 0.24f && (!isFeeding || (child.Body.Hunger < 0.24f && child.Body.Energy > 0.72f));
                     if (settled || job.PhaseElapsed >= 3.2f)
                     {
+                        job.DiscomfortAfterSupportedCare = infant.Discomfort;
                         job.Phase = CaregivingPhase.ReturningToMat;
                         job.PhaseElapsed = 0f;
                         job.ReleasedOnReturn = false;
@@ -966,7 +968,7 @@ namespace DreamMachine.UnityBridge
                             string caregiverName = parentSeat == FamilySeats.Father ? "Merlin" : "Marie";
                             string careAction = job.ActiveNeed == InfantNeedKind.Hungry ? "feeding-and-cradling" : "holding-and-soothing";
                             RecordNativeCaregiving(learnerId, parentSeat, caregiverName, job.ActiveNeed, careAction,
-                                job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice);
+                                job.DiscomfortAtStart, job.DiscomfortAfterSupportedCare ?? infant.Discomfort, job.HeardVoice);
                             infant.CarePhase = CaregivingPhase.Idle;
                             job.Phase = CaregivingPhase.Idle;
                             job.InfantSeat = -1;
@@ -1021,12 +1023,13 @@ namespace DreamMachine.UnityBridge
                         TriggerCaregiverSpeechBurst(parentSeat, calmRest ? 0.45f : 0.72f);
                         job.HeardVoice = true;
                     }
-                    if (arrived)
+                    bool needsCare = infant.NeedsCaregiverAttention;
+                    if (arrived && !needsCare)
                         infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, true, true, true, dt * (calmRest ? 0.35f : 0.22f));
-                    if (infant.NeedsCaregiverAttention)
+                    if (needsCare)
                     {
                         job.ActiveNeed = infant.PrimaryNeed != InfantNeedKind.None ? infant.PrimaryNeed : InfantNeedKind.Lonely;
-                        job.DiscomfortAtStart = infant.Discomfort;
+                        job.DiscomfortAtStart = Mathf.Max(infant.Discomfort, infant.LastDiscomfortPeak);
                         job.Phase = arrived ? CaregivingPhase.KneelingCheck : CaregivingPhase.Approaching;
                         job.PhaseElapsed = 0f;
                     }
