@@ -2728,6 +2728,60 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator BallFallsAndContactsTheSameSurfaceAcrossClockRequests()
+        {
+            _appGo = new GameObject("DreamMachineClockContactTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            var platform = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            platform.transform.SetParent(_appGo.transform);
+            platform.transform.position = new Vector3(2.8f, .8f, -1.35f);
+            platform.transform.localScale = new Vector3(.6f, .12f, .6f);
+            Physics.SyncTransforms();
+            int referenceSteps = -1;
+            float referenceHeight = 0f;
+            foreach (float rate in new[] { .1f, 1f, 2f, 5f, 10f, 25f, 50f, 100f, 1000f })
+            {
+                app.StartNewLife();
+                app.SetSimulationSpeed(rate);
+                for (int n = 0; n < 8; n++) yield return new WaitForFixedUpdate();
+                Rigidbody ball = GameObject.Find("Ball").GetComponent<Rigidbody>();
+                var observer = ball.GetComponent<HouseholdPropContact>();
+                Assert.IsFalse(ball.isKinematic);
+                Vector3 release = platform.transform.position + .72f * Vector3.up;
+                // The test fixes each trial's release state. PhysX determines every subsequent position.
+                ball.position = release;
+                ball.linearVelocity = Vector3.zero;
+                ball.angularVelocity = Vector3.zero;
+                ball.WakeUp();
+                int priorContacts = observer.SupportContacts;
+                int contactStep = 0;
+                for (int n = 1; n <= 35; n++)
+                {
+                    yield return new WaitForFixedUpdate();
+                    if (observer.SupportContacts <= priorContacts) continue;
+                    contactStep = n;
+                    break;
+                }
+                Assert.Greater(contactStep, 0, $"Expected a measured ball contact at {rate}x.");
+                float contactHeight = ball.position.y;
+                Assert.Less(contactHeight, release.y - .25f);
+                Assert.Greater(contactHeight, platform.transform.position.y + .06f);
+                if (referenceSteps < 0)
+                {
+                    referenceSteps = contactStep;
+                    referenceHeight = contactHeight;
+                }
+                else
+                {
+                    Assert.AreEqual(referenceSteps, contactStep);
+                    Assert.AreEqual(referenceHeight, contactHeight, .002f);
+                }
+                Debug.Log($"[ClockContact] {rate}x requested: first native contact after {contactStep} fixed steps at {contactHeight:F4}m");
+            }
+        }
+
+        [UnityTest]
         public IEnumerator MotionAuditMeasuresAnInjectedPropDiscontinuity()
         {
             _appGo = new GameObject("DreamMachineMotionAuditTest");
