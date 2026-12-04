@@ -126,7 +126,7 @@ def main():
     metadata = {"provenance": "generated-neural-video", "inputProvenance": args.input_provenance,
                 "inputSha256": hashlib.sha256(source).hexdigest(),
                 "outputSha256": hashlib.sha256(args.output.read_bytes()).hexdigest(),
-                "job": job, "checkpoint": backend.checkpoint, "encoder": backend.encoder,
+                "job": job, "seed": args.seed, "checkpoint": backend.checkpoint, "encoder": backend.encoder,
                 "frames": len(images), "framesPerSecond": FPS, "width": images[0].width,
                 "height": images[0].height, "elapsedSeconds": round(time.monotonic() - started, 2),
                 "workflow": graph}

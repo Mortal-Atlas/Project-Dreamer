@@ -37,6 +37,10 @@ namespace DreamMachine.Cli
                     if (args[i] == "--render-dream")
                         return i + 4 < args.Length && int.TryParse(args[i + 3], out int day)
                             ? LocalMediaCommand.RenderDream(args[i + 1], args[i + 2], day, args[i + 4]) : 2;
+                    if (args[i] == "--ingest-dream-video")
+                        return i + 6 < args.Length && int.TryParse(args[i + 3], out int ingestDay)
+                            ? LocalMediaCommand.IngestDreamVideo(args[i + 1], args[i + 2], ingestDay, args[i + 4],
+                                args[i + 5], args[i + 6], i + 7 < args.Length ? args[i + 7] : "ffmpeg") : 2;
                     if (args[i] == "--analyze-media")
                         return i + 1 < args.Length ? LocalMediaCommand.Run(args[i + 1],
                             i + 2 < args.Length ? args[i + 2] : "ffmpeg") : 2;

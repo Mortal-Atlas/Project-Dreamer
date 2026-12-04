@@ -150,6 +150,7 @@ namespace DreamMachine.UnityBridge
                 memory.CameraModel.Observe(_processed, width, height, _sim.TickCount, _stereo);
                 state.Observe(_stereo, memory.CameraModel.Tracks, _processed, _sim.TickCount, actor.Spec.BirthSeed);
                 DreamRecombinator.CompareWakingCameraViews(memory.Observations, memory.Library, _sim.DayIndex);
+                NeuralDreamIntake.CheckAgainstWaking(memory.Observations, memory.Library, _sim.DayIndex);
             }
             return true;
         }

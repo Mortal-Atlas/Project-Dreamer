@@ -397,7 +397,8 @@ namespace DreamMachine.Sim
             PublishCheckpoint(path, CaptureCheckpoint(), file => LoadPrimaryCheckpoint(file) != null);
         }
 
-        public static void PublishCheckpoint(string path, byte[] data, Func<string, bool> validate)
+        public static void PublishCheckpoint(string path, byte[] data, Func<string, bool> validate,
+            bool replaceExisting = true)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
             string pending = path + "." + Guid.NewGuid().ToString("N") + ".pending";
@@ -409,7 +410,7 @@ namespace DreamMachine.Sim
                     stream.Flush(true);
                 }
                 if (!validate(pending)) throw new InvalidDataException("Pending checkpoint is missing.");
-                if (validate(path)) File.Replace(pending, path, path + ".previous");
+                if (replaceExisting && validate(path)) File.Replace(pending, path, path + ".previous");
                 else File.Move(pending, path);
             }
             finally

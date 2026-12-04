@@ -284,10 +284,11 @@ namespace DreamMachine.Vision
                 return null;
             var pixels = new byte[DreamWidth * DreamHeight * 4];
             string[] fragments = dream.Appendices[0].Evidence.Split(';');
-            if (fragments.Length != 12) return null;
-            for (int cell = 0; cell < fragments.Length; cell++)
+            if (fragments.Length > 12) return null;
+            foreach (string fragment in fragments)
             {
-                string fragment = fragments[cell];
+                if (!TryCameraPatchCell(fragment.AsSpan(0, Math.Max(0, fragment.IndexOf('='))), out int cell))
+                    return null;
                 int colorStart = fragment.IndexOf('#');
                 if (colorStart < 0 || fragment.Length < colorStart + 7 ||
                     !int.TryParse(fragment.Substring(colorStart + 1, 6), NumberStyles.HexNumber,
@@ -305,6 +306,16 @@ namespace DreamMachine.Vision
                 }
             }
             return pixels;
+        }
+
+        internal static bool TryCameraPatchCell(ReadOnlySpan<char> id, out int cell)
+        {
+            cell = 0;
+            if (id.Length != 10 || !id.StartsWith("camera:".AsSpan(), StringComparison.Ordinal) ||
+                id[8] != ':' || id[7] < '0' || id[7] > '3' || id[9] < '0' || id[9] > '2')
+                return false;
+            cell = (id[9] - '0') * 4 + id[7] - '0';
+            return true;
         }
 
         public List<DreamProp> Remix(IList<VisualObservation> memory, LibraryTwo library, SeededRandom rng)
