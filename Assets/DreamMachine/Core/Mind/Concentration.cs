@@ -7,12 +7,12 @@ namespace DreamMachine.Mind
 {
     public enum ResistanceMode { None, Fixed, Adaptive }
     public enum CompetingThought { AlternativeGoal, RememberedOutcome, Doubt, Impulse }
-    public enum ConcentrationResponse { Reorient, Rehearse, SwitchGoal }
+    public enum ConcentrationResponse { Reorient, Rehearse, SwitchGoal, VerifyCue }
 
     /// <summary>A bounded interruption at a voluntary choice, with feedback from the attempted task.</summary>
     public sealed class Concentration
     {
-        public ResistanceMode Mode { get; }
+        public ResistanceMode Mode { get; private set; }
         public int Interruptions { get; private set; }
         public int ActionOutcomes { get; private set; }
         public int SuccessfulOutcomes { get; private set; }
@@ -23,12 +23,18 @@ namespace DreamMachine.Mind
 
         int _next, _started, _due, _item = -1, _inFlight = -1;
         HomeActivity _activity;
-        readonly int[] _tries = new int[3];
-        readonly int[] _successes = new int[3];
+        readonly int[] _tries = new int[4];
+        readonly int[] _successes = new int[4];
 
         public Concentration(ResistanceMode mode)
         {
+            SetMode(mode);
+        }
+
+        public void SetMode(ResistanceMode mode)
+        {
             if ((uint)mode > (uint)ResistanceMode.Adaptive) throw new ArgumentOutOfRangeException(nameof(mode));
+            if (Mode != mode) Cancel();
             Mode = mode;
         }
 
@@ -46,7 +52,9 @@ namespace DreamMachine.Mind
             LastMemory = LastThought is CompetingThought.RememberedOutcome or CompetingThought.Doubt ? memory : -1;
             LastResponse = Mode == ResistanceMode.Fixed ? ConcentrationResponse.Reorient :
                 alternateScore >= goalScore - .10f && LastThought == CompetingThought.AlternativeGoal
-                    ? ConcentrationResponse.SwitchGoal : ChooseRecovery(seed);
+                    ? ConcentrationResponse.SwitchGoal :
+                    activity == HomeActivity.Sort && doubt && WorthVerifying()
+                        ? ConcentrationResponse.VerifyCue : ChooseRecovery(seed);
             bool switching = LastResponse == ConcentrationResponse.SwitchGoal;
             _item = switching ? alternative : item;
             _activity = switching ? alternateActivity : activity;
@@ -78,6 +86,16 @@ namespace DreamMachine.Mind
         }
 
         internal void BeginAction(int item) => _inFlight = item;
+
+        bool WorthVerifying()
+        {
+            int check = (int)ConcentrationResponse.VerifyCue;
+            return _tries[check] < 2 || _successes[check] * 2 >= _tries[check];
+        }
+
+        internal bool ShouldVerifyCue(int item, bool contradictsMemory) =>
+            _inFlight == item && LastResponse == ConcentrationResponse.VerifyCue ||
+            contradictsMemory && _successes[(int)ConcentrationResponse.VerifyCue] > 0 && WorthVerifying();
 
         internal void Cancel()
         {
@@ -118,7 +136,7 @@ namespace DreamMachine.Mind
             };
             var tries = MiniJson.AsArray(data["tries"]);
             var wins = MiniJson.AsArray(data["wins"]);
-            for (int i = 0; i < focus._tries.Length; i++)
+            for (int i = 0; i < Math.Min(focus._tries.Length, Math.Min(tries.Count, wins.Count)); i++)
             {
                 focus._tries[i] = MiniJson.AsInt(tries[i]);
                 focus._successes[i] = MiniJson.AsInt(wins[i]);

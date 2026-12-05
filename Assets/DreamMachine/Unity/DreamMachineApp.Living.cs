@@ -1106,7 +1106,8 @@ namespace DreamMachine.UnityBridge
                         if (!_researchPresentation || _babies.Count == 0) return;
                         var state = _babies[_focus].State;
                         int mode = (int)(state.Concentration?.Mode ?? Mind.ResistanceMode.None);
-                        state.Concentration = new Mind.Concentration((Mind.ResistanceMode)((mode + 1) % 3));
+                        state.Concentration ??= new Mind.Concentration(Mind.ResistanceMode.None);
+                        state.Concentration.SetMode((Mind.ResistanceMode)((mode + 1) % 3));
                         RefreshLife();
                     });
                     var shelf = new GameObject("Library I controls", typeof(RectTransform)).GetComponent<RectTransform>();

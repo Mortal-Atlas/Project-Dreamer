@@ -9,6 +9,50 @@ namespace DreamMachine.Tests
     public sealed class ConcentrationTests
     {
         [Test]
+        public void WithdrawalStudyPreservesRecoveryHistoryAndReportsTransferAcrossUnfamiliarSearches()
+        {
+            foreach (var scenario in new[] { SpatialScenario.Familiar, SpatialScenario.MisleadingCue, SpatialScenario.Unavailable })
+            foreach (var mode in new[] { ResistanceMode.None, ResistanceMode.Fixed, ResistanceMode.Adaptive })
+            {
+                var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 41);
+                Assert.IsTrue(world.EnableHouseholdLife());
+                world.Home.ConfigureSpatialScenario(scenario, 1);
+                var child = world.Find("son");
+                child.State.Concentration = new Concentration(mode);
+                world.RunTicks(290);
+                world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+                child = world.Find("son");
+                var focus = child.State.Concentration;
+                int interruptionCount = focus.Interruptions;
+                focus.SetMode(ResistanceMode.None);
+                int from = world.Home.ExperienceCount;
+                world.RunTicks(3600);
+                Assert.AreEqual(interruptionCount, focus.Interruptions);
+                var view = world.Home.ReadSpatialSearch();
+                int eliminated = 0, decisions = 0;
+                for (int i = from; i < world.Home.ExperienceCount; i++)
+                {
+                    var evidence = world.Home.Experience(i);
+                    if (evidence.Evidence == HomeEvidence.SearchCandidate) decisions++;
+                    if (evidence.Evidence == HomeEvidence.ToyAbsent) eliminated++;
+                }
+                Assert.Greater(decisions, 0);
+                Assert.AreEqual(scenario == SpatialScenario.Unavailable ? SpatialStage.Exhausted : SpatialStage.Found, view.Stage);
+                TestContext.WriteLine($"{scenario},{mode},{view.Stage},{decisions},{eliminated},{focus.DelayTicks}");
+            }
+        }
+
+        [Test]
+        public void VerificationComparesAllVisibleAlternativesEvenIfTheFirstLooksCorrect()
+        {
+            var feature = SocketFeatures.Shape(0);
+            var result = SocketInspection.Choose(SocketPolicy.Verify, feature, 1, 0, 1, -1, 0, SocketFeatures.Shape);
+            Assert.AreEqual(3, result.Observations);
+            Assert.AreEqual(7, result.ObservedSlots);
+            Assert.AreEqual(0, result.Choice);
+        }
+
+        [Test]
         public void MatchedHouseholdsReportConcentrationOutcomesInThreeConditions()
         {
             foreach (ResistanceMode mode in new[] { ResistanceMode.None, ResistanceMode.Fixed, ResistanceMode.Adaptive })

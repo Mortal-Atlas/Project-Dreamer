@@ -371,7 +371,9 @@ namespace DreamMachine.Sim
             var failure = new SocketDecision(p.LastSortFailure[cue]);
             int rejected = failure.Data != 0 && failure.Marker == marker ? failure.Choice : -1;
             int explore = (int)((uint)(p.Spec.BirthSeed + p.Failed[SortingBoard] + p.SoloSuccesses[SortingBoard]) % 3);
-            var decision = SocketInspection.Choose(SocketPolicy.Contextual, SocketFeatures.Shape(cue), marker,
+            bool contradictsMemory = memorySlot >= 0 && (marker != memoryMarker || rejected == memorySlot);
+            bool verify = p.Child.State.Concentration?.ShouldVerifyCue(SortingBoard, contradictsMemory) == true;
+            var decision = SocketInspection.Choose(verify ? SocketPolicy.Verify : SocketPolicy.Contextual, SocketFeatures.Shape(cue), marker,
                 memorySlot, memoryMarker, rejected, explore, slot => SocketInspection.ObserveBoard(marker, slot));
             p.ActiveScan = Append(index, HomeActivity.Sort, SortingBoard, HomeEvidence.SocketDecision, previousId, board.Revision, false, decision.Data);
             p.Phase = HomePhase.Act;
