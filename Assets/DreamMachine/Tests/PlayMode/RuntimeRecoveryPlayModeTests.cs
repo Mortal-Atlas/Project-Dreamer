@@ -631,6 +631,69 @@ namespace DreamMachine.PlayModeTests
             var csv = new StringBuilder();
             csv.AppendLine("day,squire,age_days,posture,motor_stage,earned_milestones,highest_stage,quadruped_support,crawling_earned,curiosity,energy,hunger,care_episodes,actual_limb_motion_rad,day_limb_delta_rad,held_joint_motion_rad,max_held_bend_deg,max_roll_deg,max_chest_lift_m,total_crawl_m,goal_progress_m,alt_limb_cycles,crawl_traction_n,weight_transfer,peak_crawl_mps,sensory_obs,max_inactivity_s,min_merlin_foot_clear_m,min_marie_foot_clear_m,unsafe_step_rejections,lib3_count,lib3_appendices");
 
+            string activityPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "multiday-activity-budget.csv"));
+            Directory.CreateDirectory(Path.GetDirectoryName(activityPath));
+            File.WriteAllText(activityPath, "day,window,squire,native_s,world_s,carried_s,sleeping_s,resting_s,independent_limb_motion_s,exploration_intent_s,toy_play_intent_s,instruction_session_s,skill_intent_s,unclassified_idle_s,care_response_s,pickups,limb_delta_rad\n");
+
+            System.Action SampleActivity(int day, string window, int slot, SimChild child, InfantState infant,
+                EmbodimentDriver driver, out System.Action write)
+            {
+                double startWorld = sim.SimSeconds;
+                double lastFixed = Time.fixedTimeAsDouble;
+                long lastNative = app.CompletedNativePhysicsSteps;
+                float startMotion = driver.ActualLimbMotionRad;
+                float lastMotion = startMotion;
+                bool previousHeld = driver.IsHeldByCaregiver;
+                double native = 0, carried = 0, sleep = 0, rest = 0, moving = 0, explore = 0, play = 0;
+                double instruction = 0, skill = 0, idle = 0, care = 0;
+                int pickups = 0;
+
+                write = () => File.AppendAllText(activityPath, System.FormattableString.Invariant(
+                    $"{day},{window},{child.Spec.Id},{native:F3},{sim.SimSeconds - startWorld:F3},{carried:F3},{sleep:F3},{rest:F3},{moving:F3},{explore:F3},{play:F3},{instruction:F3},{skill:F3},{idle:F3},{care:F3},{pickups},{driver.ActualLimbMotionRad - startMotion:F4}\n"));
+
+                return () =>
+                {
+                    long nativeSteps = app.CompletedNativePhysicsSteps;
+                    double fixedTime = Time.fixedTimeAsDouble;
+                    double elapsed = nativeSteps > lastNative
+                        ? (nativeSteps - lastNative) * Time.fixedDeltaTime
+                        : nativeSteps == 0 ? fixedTime - lastFixed : 0;
+                    lastFixed = fixedTime;
+                    lastNative = nativeSteps;
+                    if (elapsed <= 0) return;
+
+                    bool held = driver.IsHeldByCaregiver;
+                    bool limbMotion = driver.ActualLimbMotionRad > lastMotion + 0.001f;
+                    lastMotion = driver.ActualLimbMotionRad;
+                    var behavior = infant.CurrentBehavior;
+                    bool sleeping = behavior == InfantMotorBehavior.Sleeping;
+                    bool resting = behavior == InfantMotorBehavior.CalmRest;
+                    bool exploring = behavior is InfantMotorBehavior.ExploreKickWave or InfantMotorBehavior.GraspExplore
+                        or InfantMotorBehavior.CrawlExplore or InfantMotorBehavior.PlayExploreToy;
+                    bool playing = behavior == InfantMotorBehavior.PlayExploreToy;
+                    bool receivingInstruction = sim.ActiveLessons[slot].IsActive && !sim.ActiveLessons[slot].LearnerDeclined;
+                    bool attemptingSkill = behavior is InfantMotorBehavior.RollAttempt or InfantMotorBehavior.SitBalance
+                        or InfantMotorBehavior.PullToStand or InfantMotorBehavior.CrawlExplore;
+
+                    native += elapsed;
+                    if (held && !previousHeld) pickups++;
+                    previousHeld = held;
+                    if (held) carried += elapsed;
+                    if (sleeping) sleep += elapsed;
+                    if (resting) rest += elapsed;
+                    if (!held && !sleeping && limbMotion) moving += elapsed;
+                    if (exploring) explore += elapsed;
+                    if (playing) play += elapsed;
+                    if (receivingInstruction) instruction += elapsed;
+                    if (attemptingSkill) skill += elapsed;
+                    if (infant.CarePhase is CaregivingPhase.Approaching or CaregivingPhase.KneelingCheck or
+                        CaregivingPhase.PickingUp or CaregivingPhase.HoldingCradling or CaregivingPhase.Feeding or
+                        CaregivingPhase.SoothingRocking or CaregivingPhase.ReturningToMat) care += elapsed;
+                    if (!held && !sleeping && !resting && !limbMotion && !exploring && !receivingInstruction &&
+                        !attemptingSkill && infant.CarePhase == CaregivingPhase.Idle) idle += elapsed;
+                };
+            }
+
             bool capturedHeldFrame = false;
             bool capturedCrawlOrProneFrame = false;
             int crawlSeqCount = 0;
@@ -638,6 +701,8 @@ namespace DreamMachine.PlayModeTests
 
             for (int day = 1; day <= 7; day++)
             {
+                var sampleArthur = SampleActivity(day, "awake", 0, arthur, arthurState, arthurDriver, out var writeArthur);
+                var sampleAlice = SampleActivity(day, "awake", 1, alice, aliceState, aliceDriver, out var writeAlice);
                 arthurDriver.ResetDailyActivityCounters();
                 aliceDriver.ResetDailyActivityCounters();
                 float startMotionA = arthurDriver.ActualLimbMotionRad;
@@ -659,6 +724,8 @@ namespace DreamMachine.PlayModeTests
                     sim.RunTicks(2);
                     yield return new WaitForFixedUpdate();
                     yield return null;
+                    sampleArthur();
+                    sampleAlice();
                     dayFrames++;
 
                     if (!capturedMidDay && dayFrames >= 45)
@@ -724,6 +791,9 @@ namespace DreamMachine.PlayModeTests
                 csv.AppendLine($"{day},Arthur,{arthur.Body.AgeDays:F2},{awakePostureA},{sim.Skeleton.Walkers[FamilySeats.Son].Stage},{arthurState.Milestones.EarnedCount},{arthurState.Milestones.HighestDemonstratedStage()},{arthurState.Milestones.QuadrupedSupport},{arthurState.Milestones.Crawling},{arthurState.PersistentCuriosity:F2},{arthur.Body.Energy:F2},{arthur.Body.Hunger:F2},{arthurState.CareEpisodesReceived},{arthurDriver.ActualLimbMotionRad:F2},{deltaMotionA:F2},{arthurDriver.HeldActiveJointMotionRad:F2},{arthurDriver.MaxHeldSpinalBendDeg:F1},{arthurState.Milestones.MaxMeasuredRollDeg:F1},{arthurState.Milestones.MaxMeasuredChestLiftM:F3},{arthurState.Milestones.TotalCrawlDistanceM:F3},{arthurState.Milestones.ForwardGoalProgressM:F3},{arthurState.Milestones.AlternatingLimbCycles},{arthurDriver.MeasuredCrawlTractionN:F2},{arthurDriver.MeasuredWeightTransferRatio:F2},{arthurState.Milestones.PeakCrawlSpeedMps:F3},{arthurState.Milestones.SensoryObservations},{arthurDriver.MaxAwakeInactivitySeconds:F2},{merlinMinClear:F3},{marieMinClear:F3},{totalRejections},{arthur.State.Library.Count},{arthur.State.Library.AppendixCount}");
                 csv.AppendLine($"{day},Alice,{alice.Body.AgeDays:F2},{awakePostureB},{sim.Skeleton.Walkers[FamilySeats.Daughter].Stage},{aliceState.Milestones.EarnedCount},{aliceState.Milestones.HighestDemonstratedStage()},{aliceState.Milestones.QuadrupedSupport},{aliceState.Milestones.Crawling},{aliceState.PersistentCuriosity:F2},{alice.Body.Energy:F2},{alice.Body.Hunger:F2},{aliceState.CareEpisodesReceived},{aliceDriver.ActualLimbMotionRad:F2},{deltaMotionB:F2},{aliceDriver.HeldActiveJointMotionRad:F2},{aliceDriver.MaxHeldSpinalBendDeg:F1},{aliceState.Milestones.MaxMeasuredRollDeg:F1},{aliceState.Milestones.MaxMeasuredChestLiftM:F3},{aliceState.Milestones.TotalCrawlDistanceM:F3},{aliceState.Milestones.ForwardGoalProgressM:F3},{aliceState.Milestones.AlternatingLimbCycles},{aliceDriver.MeasuredCrawlTractionN:F2},{aliceDriver.MeasuredWeightTransferRatio:F2},{aliceState.Milestones.PeakCrawlSpeedMps:F3},{aliceState.Milestones.SensoryObservations},{aliceDriver.MaxAwakeInactivitySeconds:F2},{merlinMinClear:F3},{marieMinClear:F3},{totalRejections},{alice.State.Library.Count},{alice.State.Library.AppendixCount}");
 
+                writeArthur();
+                writeAlice();
+
                 // Per-day non-negotiable vitality & safety assertions!
                 Assert.Greater(deltaMotionA, 1.5f, $"Arthur lost physical limb vitality on Day {day} (delta={deltaMotionA:F2} rad).");
                 Assert.Greater(deltaMotionB, 1.5f, $"Alice lost physical limb vitality on Day {day} (delta={deltaMotionB:F2} rad).");
@@ -737,6 +807,8 @@ namespace DreamMachine.PlayModeTests
                 Assert.Greater(marieMinClear, 0.08f, $"Marie stepped inside infant safety clearance on Day {day} ({marieMinClear:F3}m).");
 
                 // Overnight sleep cycle: let any active ReturningToMat lay infants gently onto the mat before fast-forwarding sleep.
+                sampleArthur = SampleActivity(day, "overnight", 0, arthur, arthurState, arthurDriver, out writeArthur);
+                sampleAlice = SampleActivity(day, "overnight", 1, alice, aliceState, aliceDriver, out writeAlice);
                 int nightFrames = 0;
                 while (sim.DayIndex < day && nightFrames < 220)
                 {
@@ -744,8 +816,12 @@ namespace DreamMachine.PlayModeTests
                     sim.RunTicks(stillLowering ? 2 : 16);
                     yield return new WaitForFixedUpdate();
                     yield return null;
+                    sampleArthur();
+                    sampleAlice();
                     nightFrames++;
                 }
+                writeArthur();
+                writeAlice();
                 Assert.GreaterOrEqual(sim.DayIndex, day, $"Day {day} did not roll cleanly into Day {day + 1}.");
             }
 

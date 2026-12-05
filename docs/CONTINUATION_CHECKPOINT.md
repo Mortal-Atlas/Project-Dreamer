@@ -2,6 +2,14 @@
 
 Updated December 5, 2026.
 
+## V7 caregiving and independent activity audit
+
+The existing seven-day DX12 fixture now writes per-Squire waking and overnight activity samples before each day's vitality assertion. Native time comes from completed scheduled steps or Unity fixed time. The fixture's direct world advances are recorded separately. Time columns can overlap. Measured hold and limb motion are physical samples. Sleep, rest, exploration, toy play and motor attempts use the current behavioral state, instruction uses the active lesson session, and unclassified idle is residual. Physical limb motion alone does not identify voluntary travel.
+
+- Arthur spent 2.220 of 6.700 native waking seconds held on Day 1 and 2.840 of 6.040 on Day 2. Day 3 recorded zero pickups and no held time, 5.540 of 6.240 seconds in caregiver-response phases, 6.020 seconds of skill intent, and 0.560 seconds with sampled unheld limb movement. Actual limb motion was 0.2331 rad against the original requirement of more than 1.5 rad. Alice was also unheld throughout Day 3 and registered 12.0343 rad.
+- The Day 3 failure occurred without concurrent lifting. Earlier support, prolonged caregiver response and motor execution remain candidate contributors. The care code currently takes a settled-position kneeling check into pickup without rechecking the original need. Verify need and response phase at each transition, test whether nearby reassurance resolves the need, and compare phase-specific exposure with retained hunger, fatigue, distress and safety care before changing assistance policy. Keep deliberate walking practice and mature-cognition research independent.
+- The focused native fixture reproduced its existing Day 3 failure in 26.1 seconds. The six core infant care tests passed. The captured waking and overnight rows run through the first failure. Raw telemetry was checked against the sampled native time totals. [Activity trace](evidence/v7-multiday-activity-budget.csv)
+
 ## Master Handoff v7 recovery and commissioning
 
 - Local and remote integration agreed at `482c0e5` before this slice. The handoff head `bb4892f` is its ancestor. The `dreamer-p1c-audit` Unity project contains the newest XML and the original inquiry prototype evidence. The older `dreamer-playverify` checkout has its own uncommitted changes and was left alone. Bedtime stash `2b7ce4b`, local edits, evidence, and saves remain preserved.
