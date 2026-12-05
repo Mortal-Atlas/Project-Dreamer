@@ -3128,7 +3128,9 @@ namespace DreamMachine.PlayModeTests
                 int sustainedTick = sim.TickCount;
                 long sustainedStep = app.CompletedNativePhysicsSteps;
                 var sustainedTimer = System.Diagnostics.Stopwatch.StartNew();
-                while (sustainedTimer.Elapsed.TotalSeconds < 3.0) yield return null;
+                bool extendedNativeRun = System.Environment.GetEnvironmentVariable("DREAMER_TEST_NATIVE_LONG") == "1";
+                double duration = extendedNativeRun ? 10.0 : 3.0;
+                while (sustainedTimer.Elapsed.TotalSeconds < duration) yield return null;
                 double sustainedWall = sustainedTimer.Elapsed.TotalSeconds;
                 int sustainedTicks = sim.TickCount - sustainedTick;
                 long sustainedSteps = app.CompletedNativePhysicsSteps - sustainedStep;

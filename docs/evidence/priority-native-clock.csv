@@ -13,3 +13,4 @@ headless,throughput,10,10.013,9.980,299,120,0.599
 headless,throughput,25,24.984,24.984,300,120,0.240
 headless,throughput,50,32.214,32.371,309,123,0.191
 headless,sustained,10,10.015,10.032,1505,601,3.000
+dx12,extended,10,10.005,10.010,5005,2001,10.000
