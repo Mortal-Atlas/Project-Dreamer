@@ -10,7 +10,14 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 
 - A separately versioned protocol runs a delayed relay, a route with a decoy, a changed mechanism tool, and an infeasible route under the same learned transition policy. The 12 matched seeds span all 32 combinations of five library channels, plus relevant, unrelated, and masked restoration at the same serialized checkpoint. The original pilot was rerun and its three CSVs matched byte for byte.
 - Mechanism experience improved first-route calibration and increased attempts. Relevant restoration had the same tradeoff. Unrelated restoration matched masked action and prediction traces in the controlled check. Preserve these results when adding independent task families. [Protocol and full results](GIDB_PHASE_II.md)
-- The CLI produces a standalone observatory of candidate decisions, forecast errors, source links, and memory revisions. Release .NET passed 278/278 and Unity EditMode passed 279/279. An original furniture regression failed before morning sampling because Marie did not seat on the sofa. Its assertion remains in place.
+- The CLI produces a standalone observatory of candidate decisions, forecast errors, source links, and memory revisions. A Chromium smoke check selected the restoration cohort and verified populated decision and journal views. Release .NET passed 278/278 and Unity EditMode passed 279/279. Three four-person Laptop benchmark rounds gave median throughput of 6,023.2 base and 6,402.9 living ticks/s with living allocation of 394,152 B and a 33,107 B checkpoint.
+
+### Native scheduler and morning approach audit
+
+- The scripted clock searched under the app for learner actuators, contact sensors and grasp points. The family lived under a separate scene root. Parenting that root under the app preserves its world transform and includes the existing rig components in the existing fixed-step loop.
+- The DX12 5× natural household trace measured peak supported heights of 1.017 m for Arthur and 1.208 m for Alice. Peak observed mattress reactions were 25.616 N and 25.563 N. The pre-fix trace stayed below 0.034 m with zero mattress reaction. Both the actuator regression and the existing throughput, pause and single-step test passed. [Pre-fix trace](evidence/gidb-phase2-native-before-registration.csv) · [Post-fix trace](evidence/gidb-phase2-native-morning.csv)
+- The 10× request achieved 10.018× over 3.005 seconds. The short tests at requested 1×, 2×, 5×, 10×, 25×, and 50× achieved 1.000×, 1.305×, 4.999×, 9.495×, 12.273×, and 12.552×. [Measured throughput](evidence/gidb-phase2-native-throughput.csv)
+- Morning pickup remains open. In the natural run both parents reached the child-bedside route leg, then stayed near z=0.27 m while en route to z=−0.486 m. Both timed out without applying caregiver support after dawn. Inspect obstruction and replan behavior in that leg before attempting pickup mechanics. The targeted original furniture run stopped at Marie's sofa assertion before morning sampling.
 
 ### General intellectual development directive
 

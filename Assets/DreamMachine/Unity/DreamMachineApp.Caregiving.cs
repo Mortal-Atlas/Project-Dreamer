@@ -715,6 +715,23 @@ namespace DreamMachine.UnityBridge
             return best;
         }
 
+        public bool TryReadCaregivingApproach(string learner, out Vector3 stage, out string route)
+        {
+            stage = default;
+            route = "";
+            if (_sim?.Home == null) return false;
+            int seat = _sim.Home.FindPerson(learner);
+            if (seat < FamilySeats.Son) return false;
+            foreach (var assignment in _careAssignments)
+            {
+                if (assignment.Phase == CaregivingPhase.Idle || assignment.InfantSeat != seat) continue;
+                stage = assignment.StageSpot;
+                route = assignment.WakeTransfer ? assignment.WakeApproach.ToString() : assignment.Phase.ToString();
+                return true;
+            }
+            return false;
+        }
+
         bool IsInfantAssignedToAnyParent(int infantSeat)
         {
             for (int p = 0; p < 2; p++)

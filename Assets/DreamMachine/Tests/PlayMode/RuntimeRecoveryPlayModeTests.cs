@@ -812,14 +812,68 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RecordsNaturalMorningApproachWithoutFurnitureInterventions()
+        {
+            _appGo = new GameObject("Natural morning approach");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            var world = app.Simulation;
+            app.SetSimulationSpeed(5f);
+            var learners = Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None);
+            var mentors = Object.FindObjectsByType<MentorEmbodiment>(FindObjectsSortMode.None);
+            var arthur = System.Array.Find(learners, driver => driver.name.Contains("Arthur"));
+            var alice = System.Array.Find(learners, driver => driver.name.Contains("Alice"));
+            var merlin = System.Array.Find(mentors, mentor => mentor.name.Contains("Merlin"));
+            var marie = System.Array.Find(mentors, mentor => mentor.name.Contains("Marie"));
+            var arthurBed = GameObject.Find("Arthur's bed").transform;
+            var aliceBed = GameObject.Find("Alice's bed").transform;
+            var rows = new StringBuilder("tick,learner,phase,stage_x,stage_z,route,parent_x,parent_z,parent_kneels,parent_bed,learner_x,learner_y,learner_z,mattress_n,carry_fraction,caregiver_vertical_n,physics_steps\n");
+            float arthurLift = 0f, aliceLift = 0f;
+            int next = 0;
+            float wallEnd = Time.realtimeSinceStartup + 40f;
+            try
+            {
+                while (world.SimSeconds < WorldSimulation.DayLength + 16f && Time.realtimeSinceStartup < wallEnd)
+                {
+                    yield return null;
+                    if (world.TickCount < next) continue;
+                    next = world.TickCount + 4;
+                    Record("son", arthur, merlin, arthurBed);
+                    Record("daughter", alice, marie, aliceBed);
+                    if (arthur.IsHeldByCaregiver) arthurLift = Mathf.Max(arthurLift, arthur.WorldPosition.y);
+                    if (alice.IsHeldByCaregiver) aliceLift = Mathf.Max(aliceLift, alice.WorldPosition.y);
+                }
+                Assert.GreaterOrEqual(world.SimSeconds, WorldSimulation.DayLength + 16f);
+                Assert.Greater(arthurLift, .55f, "Native steps must physically lift Arthur during caregiver support.");
+                Assert.Greater(aliceLift, .55f, "Native steps must physically lift Alice during caregiver support.");
+            }
+            finally
+            {
+                var folder = Path.Combine(Application.dataPath, "..", "Logs");
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, "phase2-natural-morning.csv"), rows.ToString());
+            }
+
+            void Record(string id, EmbodimentDriver learner, MentorEmbodiment parent, Transform mattress)
+            {
+                app.TryReadCaregivingApproach(id, out Vector3 stage, out string route);
+                Vector3 body = learner.WorldPosition;
+                Vector3 adult = parent.WorldPosition;
+                rows.AppendLine(System.FormattableString.Invariant(
+                    $"{world.TickCount},{id},{app.GetCaregivingPhaseForInfant(id)},{stage.x:F3},{stage.z:F3},{route},{adult.x:F3},{adult.z:F3},{parent.IsKneelingForInfant},{parent.BedPhase},{body.x:F3},{body.y:F3},{body.z:F3},{learner.MattressReactionN(mattress):F3},{learner.CareSupportWeight:F3},{learner.CaregiverVerticalForceN:F3},{app.CompletedNativePhysicsSteps}"));
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PhysicalContinuityFurnitureSittingAndSleepingPlayMode()
         {
             string checkpointPath = Path.Combine(Application.persistentDataPath, "world.checkpoint");
             string prevCheckpointPath = checkpointPath + ".previous";
             byte[] backupCheckpoint = File.Exists(checkpointPath) ? File.ReadAllBytes(checkpointPath) : null;
             byte[] backupPrev = File.Exists(prevCheckpointPath) ? File.ReadAllBytes(prevCheckpointPath) : null;
-            var transfers = new StringBuilder("transfer,tick,learner,phase,x_m,y_m,z_m,carry_fraction,applied_vertical_n,bed_reaction_n,total_ground_reaction_n\n");
-            string transferPath = Path.Combine(Application.dataPath, "..", "Logs", "priority-bed-trajectories.csv");
+            var transfers = new StringBuilder("transfer,tick,learner,phase,x_m,y_m,z_m,carry_fraction,applied_vertical_n,bed_reaction_n,total_ground_reaction_n,parent_x_m,parent_y_m,parent_z_m,parent_kneeling,parent_bed_phase,approach_leg,stage_x_m,stage_z_m\n");
+            string transferPath = Path.Combine(Application.dataPath, "..", "Logs", "phase2-bed-approach.csv");
 
 
             try
@@ -995,8 +1049,11 @@ namespace DreamMachine.PlayModeTests
                 void RecordTransfer(string transfer, string id, EmbodimentDriver driver, Transform mattress)
                 {
                     Vector3 p = driver.WorldPosition;
+                    var mentor = id == "son" ? merlin : marie;
+                    Vector3 parent = mentor.WorldPosition;
+                    app.TryReadCaregivingApproach(id, out Vector3 stage, out string approach);
                     transfers.AppendLine(System.FormattableString.Invariant(
-                        $"{transfer},{app.Simulation.TickCount},{id},{app.GetCaregivingPhaseForInfant(id)},{p.x:F4},{p.y:F4},{p.z:F4},{driver.CareSupportWeight:F3},{driver.CaregiverVerticalForceN:F3},{driver.MattressReactionN(mattress):F3},{driver.TotalGroundReactionForceN:F3}"));
+                        $"{transfer},{app.Simulation.TickCount},{id},{app.GetCaregivingPhaseForInfant(id)},{p.x:F4},{p.y:F4},{p.z:F4},{driver.CareSupportWeight:F3},{driver.CaregiverVerticalForceN:F3},{driver.MattressReactionN(mattress):F3},{driver.TotalGroundReactionForceN:F3},{parent.x:F4},{parent.y:F4},{parent.z:F4},{mentor.IsKneelingForInfant},{mentor.BedPhase},{approach},{stage.x:F4},{stage.z:F4}"));
                 }
 
                 // 5. Night transition & proper bed sleeping (NO mentors standing upright on beds!).

@@ -809,6 +809,7 @@ namespace DreamMachine.UnityBridge
         void BuildPeople(Dictionary<string, AppearanceProfile> looks)
         {
             var parent = new GameObject("People").transform;
+            parent.SetParent(transform, worldPositionStays: true);
             for (int i = 0; i < _pop.People.Count; i++)
             {
                 PersonSpec spec = _pop.People[i];
