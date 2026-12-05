@@ -1091,14 +1091,22 @@ namespace DreamMachine.UnityBridge
                     eyes.SetParent(parent, false);
                     eyes.anchorMin = new Vector2(.03f, .16f); eyes.anchorMax = new Vector2(.97f, .30f);
                     eyes.offsetMin = eyes.offsetMax = Vector2.zero;
-                    AddTimeButton(eyes, "Eye view", 0f, .5f, () =>
+                    AddTimeButton(eyes, "Eye view", 0f, .30f, () =>
                         SelectLearnerVisionView((LearnerVisionView)(((int)VisionView + 1) % 7)));
-                    AddTimeButton(eyes, "Eye experiment", .5f, 1f, () =>
+                    AddTimeButton(eyes, "Eye experiment", .30f, .67f, () =>
                     {
                         if (_babies.Count == 0) return;
                         var learner = _babies[_focus];
                         int mode = (int)(learner.State.Ocular?.Mode ?? DreamMachine.Vision.OcularMode.Adaptive);
                         SetLearnerOcularMode(learner.Spec.Id, (DreamMachine.Vision.OcularMode)((mode + 1) % 8));
+                        RefreshLife();
+                    });
+                    AddTimeButton(eyes, "Focus study", .67f, 1f, () =>
+                    {
+                        if (!_researchPresentation || _babies.Count == 0) return;
+                        var state = _babies[_focus].State;
+                        int mode = (int)(state.Concentration?.Mode ?? Mind.ResistanceMode.None);
+                        state.Concentration = new Mind.Concentration((Mind.ResistanceMode)((mode + 1) % 3));
                         RefreshLife();
                     });
                 }, () => _lifeText = null, RefreshLife);
@@ -1117,6 +1125,12 @@ namespace DreamMachine.UnityBridge
             string id = home.PersonId(_lifeFocus);
             var child = _sim.Find(id);
             var text = new StringBuilder(600);
+            if (_researchPresentation && _babies.Count > 0 && _babies[_focus].State.Concentration is { } focus)
+            {
+                text.AppendLine($"{_babies[_focus].Spec.DisplayName} focus | {focus.Mode} | {focus.Interruptions} interruptions");
+                if (focus.Interruptions > 0)
+                    text.AppendLine($"{focus.LastThought} / {focus.LastResponse} | {focus.SuccessfulOutcomes}/{focus.ActionOutcomes} outcomes");
+            }
             if (_researchPresentation && _babies.Count > 0 && _babies[_focus].State.Ocular is { } ocular)
             {
                 text.AppendLine($"{VisionCaption()} | {_babies[_focus].Spec.DisplayName} | {ocular.Mode}");

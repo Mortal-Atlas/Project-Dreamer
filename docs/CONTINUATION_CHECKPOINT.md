@@ -16,6 +16,12 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 - Release .NET passed 261/261 and Unity EditMode passed 262/262. The recovered baseline and final results are in `neural-intake-inherited.trx`, `neural-intake-verified.trx` and `neural-intake-verified-EditMode.xml` under the audit project's `Logs`.
 - The combined DX12 run passed 23 cases with three explicit skips and one failure. The existing caregiving fixture again failed Arthur's kneeling-before-pickup assertion. The visitor and camera cases passed. The pre-existing continuity blocker and its original criterion remain recorded. The same run's subsequent headless benchmark measured 6,950 base and 7,090 living ticks/s over one 2,000-tick trial each. The living run allocated 394,152 B for 160 records and a 33,107 B checkpoint. See `v74-combined-PlayMode.xml` and `v74-headless-benchmark.txt` in the audit project.
 
+### B.32 bounded concentration study
+
+- **Focus study** in **Life & experience** cycles the selected learner through off, fixed and adaptive resistance in research presentation. Ordinary household needs and care take priority. The controller samples competing goals, recent outcome memories, doubt and impulses at voluntary decisions. A bounded pause can end in reorientation, rehearsal or a switch to a close alternative. Choices and response histories are individual and checkpointed. Response preferences use subsequent household task outcomes. The study assigns no capability milestones.
+- In the matched seed-41 headless household, no added resistance yielded 56 successes in 57 attempts. Fixed yielded 58 in 59 with 16 interruptions. Adaptive yielded 57 in 58 with 13 interruptions. The groups diverged in which opportunities arose. This verifies the measurement path and checkpoint recovery. Evidence for better retention, live executive behavior and improved task performance remains open.
+- Release .NET passed 262/262 and Unity EditMode passed 263/263 for this slice. See `v74-focus.trx` and `v74-focus-EditMode.xml`.
+
 ### P2 binocular vision and ocular control
 
 - Each learner's two RGB views sample the physical eye pivots independently. The pivots inherit measured head motion and the procedural head's developmental scale. Ocular commands rotate each eye within bounded horizontal and vertical ranges. Optional checkpoint data preserves gaze, attention, optical focus, pupil response and the currently selected ocular behavior.

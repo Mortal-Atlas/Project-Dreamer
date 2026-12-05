@@ -85,6 +85,7 @@ namespace DreamMachine.Development
         public WalkLearner Walker;
         public CameraWorldModel CameraModel;
         public OcularState Ocular;
+        public Concentration Concentration;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -190,6 +191,7 @@ namespace DreamMachine.Development
             };
             if (CameraModel != null) snapshot["cameraModel"] = CameraModel.ToData();
             if (Ocular != null) snapshot["ocular"] = Ocular.ToData();
+            if (Concentration != null) snapshot["concentration"] = Concentration.ToData();
             return snapshot;
         }
 
@@ -245,6 +247,8 @@ namespace DreamMachine.Development
                 state.CameraModel = CameraWorldModel.FromData(MiniJson.AsObject(cameraModel));
             if (data.TryGetValue("ocular", out var ocular))
                 state.Ocular = OcularState.FromData(MiniJson.AsObject(ocular));
+            if (data.TryGetValue("concentration", out var concentration))
+                state.Concentration = Concentration.FromData(MiniJson.AsObject(concentration));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

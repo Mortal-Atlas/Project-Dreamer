@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using DreamMachine.Body;
+using DreamMachine.Mind;
 using DreamMachine.Social;
 using DreamMachine.World;
 
@@ -147,6 +148,7 @@ namespace DreamMachine.Sim
                 if (ballActor == index || HasActiveLook(index)) continue;
                 if (night && p.Activity != HomeActivity.Sleep)
                 {
+                    p.Child?.State.Concentration?.Cancel();
                     if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick);
                     else if (p.Phase == HomePhase.Approach || p.Phase == HomePhase.Act || p.Phase == HomePhase.Scan)
                         Record(index, HomeEvidence.Failed, p.Source, false);
@@ -185,18 +187,31 @@ namespace DreamMachine.Sim
         void Select(int index, int tick)
         {
             Person p = _people[index];
+            Concentration focus = p.Child?.State.Concentration;
             if (p.Child != null && p.Child.Body.Hunger > .43f && _items[4].Value > 0 && Available(index, 4))
-            { Assign(p, HomeActivity.Eat, 4, HomeReason.Hunger, tick); return; }
+            { focus?.Cancel(); Assign(p, HomeActivity.Eat, 4, HomeReason.Hunger, tick); return; }
             if (p.Thirst > .42f && _items[5].Value > 0 && Available(index, 5))
-            { Assign(p, HomeActivity.Drink, 5, HomeReason.Thirst, tick); return; }
+            { focus?.Cancel(); Assign(p, HomeActivity.Drink, 5, HomeReason.Thirst, tick); return; }
             if (p.Child != null && p.Child.Body.Energy < .21f && tick >= p.RestAllowedAfter)
             {
                 p.RestAllowedAfter = tick + 220;
+                focus?.Cancel();
                 Assign(p, HomeActivity.Rest, 6 + index % 2, HomeReason.Resting, tick);
                 return;
             }
 
-            if (SelectSearch(index, tick)) return;
+            if (SelectSearch(index, tick)) { focus?.Cancel(); return; }
+            if (focus?.HasPending == true)
+            {
+                int planned = focus.Take(tick, out HomeActivity plan);
+                if (planned < 0) return;
+                if (Available(index, planned))
+                {
+                    Assign(p, plan, planned, HomeReason.Curiosity, tick);
+                    focus.BeginAction(planned);
+                    return;
+                }
+            }
 
             // Recent observed actions are candidates. They never increment independent practice.
             if (p.Child != null && p.ObservedSource >= 0 && p.ObservedSource != p.LastImitation && tick - _memory[p.ObservedSource].Tick < 220)
@@ -221,8 +236,9 @@ namespace DreamMachine.Sim
                 return;
             }
             float best = float.NegativeInfinity;
-            int chosen = -1;
-            HomeActivity activity = HomeActivity.Rest;
+            float second = float.NegativeInfinity;
+            int chosen = -1, alternative = -1;
+            HomeActivity activity = HomeActivity.Rest, alternateActivity = HomeActivity.Rest;
             foreach (var candidate in Play)
             {
                 int item = candidate.Item;
@@ -237,10 +253,18 @@ namespace DreamMachine.Sim
                 float score = preference * .07f + curiosity * novelty + retained -
                     Math.Min(2f, Distance2(p.X, p.Z, x, z) * .13f) -
                     (p.LastItem == item ? 1.4f : 0f) - Math.Min(.55f, p.Practice[item] * .025f) + evidenceInterest;
-                if (score > best) { best = score; chosen = item; activity = candidate.Activity; }
+                var action = item == 3 && target.Value == 1 ? HomeActivity.Close : candidate.Activity;
+                if (score > best)
+                {
+                    second = best; alternative = chosen; alternateActivity = activity;
+                    best = score; chosen = item; activity = action;
+                }
+                else if (score > second) { second = score; alternative = item; alternateActivity = action; }
             }
             if (chosen < 0) { Rest(p, tick + 14, HomeReason.Resting); return; }
-            if (chosen == 3 && _items[3].Value == 1) activity = HomeActivity.Close;
+            bool doubt = p.LastActual >= 0 && _memory[p.LastActual].Evidence == HomeEvidence.Failed;
+            if (focus != null && focus.Divert(tick, p.Spec.BirthSeed, chosen, activity, best, alternative,
+                alternateActivity, second, p.LastActual, doubt, p.Child.Body.Energy)) return;
             bool demonstrate = p.Child == null && UsefulDemonstration(index, chosen, tick);
             Assign(p, activity, chosen, demonstrate ? HomeReason.Teach : p.Practice[chosen] == 0 ? HomeReason.Curiosity : HomeReason.Practice, tick);
         }
@@ -308,6 +332,7 @@ namespace DreamMachine.Sim
             {
                 if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick, blocked: true);
                 else Record(index, HomeEvidence.Failed, p.Source, false);
+                p.Child?.State.Concentration?.ObserveOutcome(p.Item, false);
                 Rest(p, tick + 25, HomeReason.Blocked);
                 return;
             }
@@ -422,6 +447,7 @@ namespace DreamMachine.Sim
             HomeEvidence evidence = !success ? HomeEvidence.Failed : p.Source >= 0 ? HomeEvidence.Imitation :
                 p.Child == null && p.Reason == HomeReason.Teach ? HomeEvidence.Demonstration : HomeEvidence.Firsthand;
             int eventIndex = Record(index, evidence, success ? appliedSource : p.Source, changed, details);
+            p.Child?.State.Concentration?.ObserveOutcome(p.Item, success);
             if (success)
             {
                 p.Successes++;
