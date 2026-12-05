@@ -35,6 +35,8 @@ th{background:#edf2ef}td{overflow-wrap:anywhere}summary{cursor:pointer;font-weig
 <label>Episode <select id=""episode""></select></label>
 </form>
 <section><h2>Developmental measurements</h2><div id=""summary"" class=""scroll""></div></section>
+<section><h2>Library contributions</h2>
+<p id=""contrast-description""></p><div id=""contrasts"" class=""scroll""></div></section>
 <section><h2>Library I knowledge</h2><p id=""knowledge""></p></section>
 <section><h2>Library II candidates and decisions</h2><div id=""timeline"" class=""scroll""></div></section>
 <section><h2>Library III autobiographical evidence</h2><details><summary>Open history and revisions</summary>
@@ -47,6 +49,7 @@ th{background:#edf2ef}td{overflow-wrap:anywhere}summary{cursor:pointer;font-weig
 const data = JSON.parse(document.getElementById('observations').textContent);
 const byId = id => document.getElementById(id);
 const controls = ['condition', 'seed', 'episode'].map(byId);
+const channelNames = ['Library I', 'Library II', 'Library III', 'Communication', 'Consolidation'];
 function options(control, values, label = value => value) {
   const before = control.value;
   control.replaceChildren(...[...new Set(values)].map(value => new Option(label(value), value)));
@@ -73,6 +76,56 @@ function table(target, headers, rows) {
   }
   byId(target).replaceChildren(node);
 }
+function compareLibraries(episode) {
+  const headers = ['Comparison', 'Success (pp)', 'Attempts', 'Brier loss'];
+  if (episode.startsWith('restore-')) {
+    const label = 'Restoration contrasts use the same seeds and checkpoints. Values are differences from masked access.';
+    byId('contrast-description').textContent = label;
+    const records = data.episodes.filter(row => row[1] === 'restoration');
+    const masked = new Map(records.filter(row => row[2] === 'restore-masked').map(row => [row[0], row]));
+    const differences = [
+      ['Relevant records', records.filter(row => row[2] === 'restore-relevant')],
+      ['Unrelated records', records.filter(row => row[2] === 'restore-unrelated')]
+    ];
+    table('contrasts', headers, differences.map(([label, arm]) =>
+      [label, ...meanContrast(arm.map(row => [row, masked.get(row[0])]))]));
+    return;
+  }
+  const trials = data.episodes.filter(row => row[2] === episode && row[1] !== 'restoration');
+  if (trials.length === 0) {
+    byId('contrast-description').textContent = 'This episode supplied material for the restoration control.';
+    byId('contrasts').replaceChildren();
+    return;
+  }
+  byId('contrast-description').textContent =
+    'Differences average over matched seeds and the other channel settings. Interactions show how one channel changes the effect of enabling another.';
+  const byTrial = new Map(trials.map(row => [row[0] + '/' + row[1], row]));
+  const rows = [];
+  const lookup = (seed, mask) => byTrial.get(seed + '/' + mask);
+  for (let first = 0; first < channelNames.length; first++) {
+    const a = 1 << first;
+    const single = trials.filter(row => !(Number(row[1]) & a)).map(row =>
+      [lookup(row[0], Number(row[1]) | a), row]);
+    rows.push([channelNames[first], ...meanContrast(single)]);
+    for (let second = first + 1; second < channelNames.length; second++) {
+      const b = 1 << second;
+      const pair = trials.filter(row => !(Number(row[1]) & (a | b))).map(row => {
+        const base = Number(row[1]);
+        return [lookup(row[0], base | a | b), lookup(row[0], base | b), lookup(row[0], base | a), row];
+      });
+      rows.push([channelNames[first] + ' × ' + channelNames[second], ...meanContrast(pair)]);
+    }
+  }
+  table('contrasts', headers, rows);
+}
+function meanContrast(pairs) {
+  return [4, 5, 9].map((column, index) => {
+    const total = pairs.reduce((sum, rows) => sum + Number(rows[0][column]) - Number(rows[1][column]) -
+      (rows.length === 4 ? Number(rows[2][column]) - Number(rows[3][column]) : 0), 0);
+    const scale = index === 0 ? 100 : 1;
+    return (scale * total / pairs.length).toFixed(index === 0 ? 2 : 3);
+  });
+}
 function update() {
   const mask = controls[0].value;
   const arms = data.episodes.filter(row => row[1] === mask);
@@ -84,12 +137,14 @@ function update() {
   const selected = data.decisions.filter(row => row[0] === seed && row[1] === mask && row[2] === episode);
   table('summary', ['Episode', 'Feasible', 'Effect', 'Attempts', 'Actions used', 'Chosen rollouts', 'Help requests', 'Brier'],
     matching.map(row => row.slice(2)));
+  compareLibraries(episode);
   const usedGuide = selected.some(row => row[6].includes('library-I:guide:'));
   byId('knowledge').textContent = usedGuide
     ? 'The authored guide favored establishing a reference. Candidate rows link to each application.'
     : 'The authored guide supplied no candidate in this episode.';
   table('timeline', ['Attempt', 'Tick', 'Before', 'Candidates and evidence', 'Action', 'Recall', 'Generation', 'Forecast',
-    'After', 'Effect', 'Linked outcome', 'Help'], selected.map(row => row.slice(3)));
+    'After', 'Effect', 'Linked outcome', 'Help', 'Prediction error'], selected.map(row =>
+    [...row.slice(3), row[10] === '' ? '' : (Number(row[12]) - Number(row[10])).toFixed(3)]));
   const owner = episode === 'spatial-fresh' ? 'fresh' : episode.startsWith('restore-') ? episode : 'trained';
   const records = data.library.filter(row => row[0] === seed && row[1] === mask && row[2] === owner);
   table('history', ['Record', 'Source', 'Tick', 'Previous statement', 'Statement', 'Evidence'],
