@@ -6,7 +6,7 @@ using DreamMachine.World;
 
 namespace DreamMachine.Sim
 {
-    public enum ImpactMemory : byte { Retained, Masked, Unified }
+    public enum ImpactMemory : byte { Retained, Masked, Unified, Integrated }
     public enum ImpactConfirmation : byte { Unavailable, Miss, Seen }
 
     public readonly struct ImpactInvestigation
@@ -127,7 +127,7 @@ namespace DreamMachine.Sim
             library.RecordExperience(observation, "Heard an impact", FormattableString.Invariant(
                 $"Head-local bearing {heard.Cue.Bearing:F1} deg; uncertainty {heard.Cue.Uncertainty:F1}; level {heard.Cue.Level:F5}; duration {heard.Cue.Duration:F3}s; {tone}."),
                 heard.Cue.Tick, "firsthand-h13-auditory");
-            library.RecordBallPrediction(prediction, $"Ball is one possible explanation, look toward {selected.Site}",
+            library.RecordPrediction(prediction, $"Ball is one possible explanation, look toward {selected.Site}",
                 FormattableString.Invariant($"{(assigned ? "Assigned" : "Stimulus-triggered")}. Heard {observation}. Retrieved {retrieved}. Direction {ray.Confidence:F3}; floor {floor.Confidence:F3}; shelf {shelf.Confidence:F3}. Selected {selected.Confidence:F3}."),
                 tick, "h13-preaction-prediction");
 

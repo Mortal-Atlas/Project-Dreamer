@@ -139,7 +139,8 @@ namespace DreamMachine.UnityBridge
             if (Plan != null && _setup.Active) _lab.AimInvestigation(Plan.RequestedYaw);
             if (Plan?.Confirmed == true) Finish(ImpactConfirmation.Seen);
             else if (Plan?.Exhausted == true || Tick >= 80)
-                Finish(Cue.HasValue ? ImpactConfirmation.Miss : ImpactConfirmation.Unavailable);
+                Finish(Cue.HasValue && (_setup.Memory != ImpactMemory.Integrated || _setup.Exposure != ImpactExposure.OpaqueScreen)
+                    ? ImpactConfirmation.Miss : ImpactConfirmation.Unavailable);
         }
 
         void Finish(ImpactConfirmation outcome)

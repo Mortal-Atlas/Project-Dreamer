@@ -50,6 +50,8 @@ namespace DreamMachine.Libraries
             return (color + shape + mark) / 3f;
         }
 
+        internal const float UnknownActionEffect = .5f;
+
         public static float FeaturePrior(string predicate)
         {
             if (predicate == null) return 0.45f;
@@ -141,6 +143,9 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static T Alternative<T>(T observed, T first, T second) where T : struct, Enum =>
+            EqualityComparer<T>.Default.Equals(observed, first) ? second : first;
+
         internal static float ImpactSearchWidth(float uncertainty, float confirmation) =>
             Math.Clamp(uncertainty * (confirmation >= .7f ? 1.25f : 2f), 5f, 22f);
 
@@ -384,7 +389,7 @@ namespace DreamMachine.Libraries
         internal void RecordExperience(string id, string statement, string evidence, int timestamp,
             string source = "firsthand-supported-grip") => AddRecord(id, "Experience", statement, evidence, timestamp, source);
 
-        internal void RecordBallPrediction(string id, string statement, string evidence, int timestamp,
+        internal void RecordPrediction(string id, string statement, string evidence, int timestamp,
             string source = "h12-preaction-prediction") => AddRecord(id, "Prediction", statement, evidence, timestamp, source);
 
         /// <summary>Append-only experience log: creates a record once, then appends dated amendments without editing or deleting history.</summary>

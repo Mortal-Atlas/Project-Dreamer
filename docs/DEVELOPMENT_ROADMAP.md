@@ -8,6 +8,18 @@ Run posture qualification in parallel with that supported task. H11's fresh unla
 
 Project Dreamer tests whether practical wisdom can develop through embodied practice, curiosity, education, social interaction, constructive imagination and reflection. Dreaming Machines and the Ten Lens Ontological Perspective supply the organizing research questions. The waking O2/O3 observer processes, nighttime O5 consolidation and Level 10 possibility space are experimental ideas whose effects can be measured. Artificial phronesis is a long-term research objective. See the [current implementation](ARCHITECTURE.md) and [protocols](EXPERIMENTAL_PROTOCOLS.md).
 
+## General Intellectual Development Benchmark
+
+Measure unfamiliar acquisition, sleep and extended retention, new objects and environments, cross-domain transfer, causality, abstraction, composition, metacognition, inquiry, learning efficiency, creativity, teaching and practical judgment. Expand across native physical, spatial, linguistic, mathematical, logical, social, creative and scientific tasks. Reuse the same persistent learners across longitudinal probes.
+
+Begin with the existing latch-room mechanism under matched frozen and experiential conditions. Compare learning, mentorship, reflection and retrieval separately in the engineering pilot. Next connect the same source-aware reasoning interface to native household sensing and manipulation. Independently advance culture, adult routines, neurodevelopment, self-modeling, generational continuity, assisted embodiment and native acceleration. Use read-only observatory views over actual decisions and ablation traces.
+
+### GIDB engineering pilot protocol
+
+Run exactly seeds 1?32 for each of five conditions with the same fixed-step latch room, action opportunities, and stop tick. Compare full integration against learning frozen, mentorship absent, reflection absent and firsthand retrieval absent. The frozen condition still receives the mentor demonstration and records observations. Its action forecasts remain at the Library I prior. A demonstration exposes the result of an attempted action and is recorded as witnessed evidence.
+
+Report tabletop acquisition, next-day retention, and a single transfer probe after the latch moves. Preserve first-to-last forecast error, attempts, observed help, emergence of the reflection hypothesis and the complete trial rows. The relocated latch is a held-out spatial context for the same mechanism. This pilot has no autonomous native limb manipulation or cross-domain test. Its results commission the assay and do not establish general intellectual development.
+
 ## Active research backlog (v74)
 
 Advance P1-D and P2 independently wherever dependencies allow. This backlog replaces the sequential gate in B.26. Independent walking, stacking and native-pressure recovery remain explicit research blockers. After three materially different unsuccessful investigations, record the original criterion, approaches, traces and remaining dependencies. Keep the checkpoint safe and advance another track.

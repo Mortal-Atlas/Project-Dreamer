@@ -784,6 +784,37 @@ namespace DreamMachine.Tests
     public class LatchRoomTests
     {
         [Test]
+        public void GidbFrozenForecastRecordsExperienceWithoutUsingIt()
+        {
+            const InquiryAccess full = InquiryAccess.Learning | InquiryAccess.Mentorship |
+                InquiryAccess.Reflection | InquiryAccess.Retrieval;
+            var learned = new LatchRoomSimulation(12, full);
+            var frozen = new LatchRoomSimulation(12, full & ~InquiryAccess.Learning);
+            learned.RunTicks(LatchRoomSimulation.EndTick);
+            frozen.RunTicks(LatchRoomSimulation.EndTick);
+
+            var learnedActions = learned.Trace.Where(evt => evt.Kind == RoomEventKind.Action).ToArray();
+            var frozenActions = frozen.Trace.Where(evt => evt.Kind == RoomEventKind.Action).ToArray();
+            Assert.AreEqual(learnedActions.Length, frozenActions.Length);
+            Assert.AreEqual(learnedActions[0].Action, frozenActions[0].Action);
+            Assert.IsTrue(frozenActions.All(evt => evt.Prediction == .5f));
+            Assert.IsTrue(learnedActions.Any(evt => evt.Prediction != .5f));
+            Assert.IsTrue(frozen.InquiryHistory.Beliefs.Values.Any(record =>
+                record.Source == "inquiry-firsthand-outcome"));
+            Assert.IsTrue(learned.InquiryHistory.Beliefs.Values.Any(record =>
+                record.Source == "inquiry-observed-demonstration"));
+            Assert.IsTrue(learned.InquiryHistory.Beliefs.Values.Any(record =>
+                record.Source == "library-II-room-reflection"));
+            Assert.IsFalse(frozen.InquiryHistory.Beliefs.Values.Any(record =>
+                record.Source == "library-II-room-reflection"));
+
+            var transfer = learnedActions.Single(evt => evt.Transfer);
+            Assert.AreEqual(3, transfer.Position);
+            var record = learned.InquiryHistory.GetOrNull($"room:prediction:{transfer.Id}");
+            StringAssert.Contains("inquiry:Latch:", record.Appendices[0].Evidence);
+        }
+
+        [Test]
         public void SameSeedAndSettingsProduceIdenticalTraceInDifferentBatches()
         {
             var whole = new LatchRoomSimulation(12, true, true);

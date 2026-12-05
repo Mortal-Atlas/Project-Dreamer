@@ -41,6 +41,12 @@ controls events.
 
 ## Part 2: For AI agents (Codex, Antigravity, Gemini, ChatGPT)
 
+### Scientific objective
+
+- Demonstrate general intellectual development in persistent individuals through matched longitudinal experiments. Measure unfamiliar acquisition, retention, transfer and judgment. Separate learning from program changes, maturation and assistance.
+- Make the three libraries part of the causal path from evidence to decisions. Library I supplies attributed external or inherited knowledge, Library II generates possibilities, and Library III preserves each learner's append-only autobiography. Record what each subsystem retrieves, generates, records and changes in later behavior.
+- Freeze code and predefine outcomes, cohorts, budgets and stopping rules for confirmatory runs. Preserve neutral, negative and failed results and prevent evaluator truth from entering learner inputs.
+
 ### Development tracks
 - Continue P1-D living-world and P2 cognitive architecture in parallel.
 - Use `dreamer-integration` as the authoritative workspace and keep PR #14 in draft through visual review.

@@ -70,6 +70,36 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void IntegratedImpactLookRetainsConfirmedEvidenceAndIgnoresObscuredOutcomes()
+        {
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 37);
+            Assert.IsTrue(world.EnableHouseholdLife());
+
+            float initial = Observe(world, ImpactConfirmation.Seen);
+            Observe(world, ImpactConfirmation.Seen);
+            Observe(world, ImpactConfirmation.Unavailable);
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            float later = Observe(restored, ImpactConfirmation.Miss);
+            Assert.Less(later, initial);
+            var memory = restored.Find("son").State.Library
+                .GetOrNull("inquiry:impact-dull:look:inquiry-firsthand-outcome");
+            Assert.AreEqual(3, memory.Appendices.Count);
+            Assert.AreEqual("effect", memory.Appendices[0].NewStatement);
+            Assert.AreEqual("no effect", memory.Appendices[2].NewStatement);
+            StringAssert.Contains("result:4", memory.Appendices[2].Evidence);
+            Assert.IsNull(restored.Find("daughter").State.Library.GetOrNull(memory.Id));
+
+            static float Observe(WorldSimulation world, ImpactConfirmation outcome)
+            {
+                Assert.IsTrue(world.Home.BeginActiveLook(2));
+                world.Tick();
+                var plan = world.Home.PlanActiveLook(Hear(world.TickCount), -9f, true, ImpactMemory.Integrated);
+                world.Home.CompleteActiveLook(outcome, "Controlled visual fixture.");
+                return plan.SearchHalfWidth;
+            }
+        }
+
+        [Test]
         public void AStaticHeadHoldsItsYawAndACorrectiveTurnStaysInsideTheLimit()
         {
             var gaze = new ActiveGaze(Hear(1), -9f, 8f, false);

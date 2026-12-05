@@ -11,6 +11,7 @@ namespace DreamMachine.Sim
         int _activeLookActor = -1;
         int _activeLookIndex;
         bool _activeLookPlanned, _activeLookBright;
+        ImpactMemory _activeLookMemory;
         public bool ActiveLookRunning => _activeLookActor >= 0;
         internal bool HasActiveLook(int actor) => _activeLookActor == actor;
 
@@ -38,7 +39,7 @@ namespace DreamMachine.Sim
             string tone = cue.Bright ? "bright" : "dull";
             bool? confirmation = null;
             string prior = "";
-            if (memory != ImpactMemory.Masked)
+            if (memory != ImpactMemory.Masked && memory != ImpactMemory.Integrated)
             {
                 for (int i = _activeLookIndex - 1; i > 0; i--)
                 {
@@ -50,6 +51,14 @@ namespace DreamMachine.Sim
                 }
             }
             float probability = StatisticalLibraryOne.BallGivenImpact(confirmation);
+            if (memory == ImpactMemory.Integrated)
+            {
+                var retrieved = ExperienceInquiry.Retrieve(library, "impact-" + tone, "look",
+                    StatisticalLibraryOne.BallGivenImpact(null), allowFirsthand: true, allowDemonstration: false);
+                probability = retrieved.Probability;
+                prior = retrieved.FirsthandId;
+            }
+            _activeLookMemory = memory;
             float width = memory == ImpactMemory.Unified
                 ? Math.Clamp(cue.Uncertainty * (probability >= .7f ? 1.25f : 2f), 5f, 22f)
                 : LibraryTwo.ImpactSearchWidth(cue.Uncertainty, probability);
@@ -58,7 +67,7 @@ namespace DreamMachine.Sim
             library.RecordExperience(observation, "Heard an impact", FormattableString.Invariant(
                 $"Bearing {cue.Bearing:F2}°; uncertainty {cue.Uncertainty:F2}°; level {cue.Level:F5}; ring {cue.Duration:F3}s."),
                 _world.TickCount, "firsthand-h14-auditory");
-            library.RecordBallPrediction(LookPrefix + "plan:" + _activeLookIndex, "A source may be visible along the heard bearing",
+            library.RecordPrediction(LookPrefix + "plan:" + _activeLookIndex, "A source may be visible along the heard bearing",
                 FormattableString.Invariant($"Stimulus-triggered; observed {observation}; prior {prior}; forecast {probability:F2}; yaw {plan.BearingTarget:F2}°; alternatives ±{width:F2}°; active {active}."),
                 _world.TickCount, "h14-preaction-prediction");
             _activeLookBright = cue.Bright;
@@ -76,6 +85,9 @@ namespace DreamMachine.Sim
             library.RecordExperience(LookPrefix + "result:" + _activeLookIndex, tone + ":" + state,
                 (_activeLookPlanned ? $"Prediction {LookPrefix}plan:{_activeLookIndex}. " : "") + evidence,
                 _world.TickCount, source);
+            if (_activeLookPlanned && _activeLookMemory == ImpactMemory.Integrated && outcome != ImpactConfirmation.Unavailable)
+                ExperienceInquiry.Remember(library, "impact-" + tone, "look", outcome == ImpactConfirmation.Seen,
+                    _world.TickCount, ExperienceInquiry.Firsthand, $"Linked actual visual outcome {LookPrefix}result:{_activeLookIndex}.");
             _activeLookActor = -1;
             _activeLookPlanned = false;
         }

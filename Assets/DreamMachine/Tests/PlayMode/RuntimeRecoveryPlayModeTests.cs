@@ -2999,6 +2999,50 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator NativeImpactInquiryUsesPriorSightingsWithoutTreatingOcclusionAsAMiss()
+        {
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 37);
+            Assert.IsTrue(world.EnableHouseholdLife());
+
+            var first = new ActivePerceptionSetup(-23f, .90f, 8f, ImpactMaterial.Wood, memory: ImpactMemory.Integrated);
+            var otherSide = new ActivePerceptionSetup(23f, .90f, -8f, ImpactMaterial.Wood, memory: ImpactMemory.Integrated);
+            using (var trial = new NativeActivePerception(world, 2, first))
+            {
+                Run(trial);
+                Assert.AreEqual(ImpactConfirmation.Seen, trial.Outcome);
+            }
+            using (var trial = new NativeActivePerception(world, 2, otherSide))
+            {
+                Run(trial);
+                Assert.AreEqual(ImpactConfirmation.Seen, trial.Outcome);
+            }
+
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var obscured = new ActivePerceptionSetup(-23f, .90f, 8f, ImpactMaterial.Wood,
+                exposure: ImpactExposure.OpaqueScreen, memory: ImpactMemory.Integrated);
+            using (var trial = new NativeActivePerception(world, 2, obscured))
+            {
+                Run(trial);
+                Assert.IsNotNull(trial.Plan);
+                Assert.AreEqual(ImpactConfirmation.Unavailable, trial.Outcome);
+            }
+
+            var history = world.Find("son").State.Library;
+            var memory = history.GetOrNull("inquiry:impact-dull:look:inquiry-firsthand-outcome");
+            Assert.AreEqual(2, memory.Appendices.Count);
+            StringAssert.Contains(memory.Id, history.GetOrNull("active:h14:plan:3").Appendices[0].Evidence);
+            StringAssert.Contains("forecast 0.75", history.GetOrNull("active:h14:plan:3").Appendices[0].Evidence);
+            yield return null;
+
+            static void Run(NativeActivePerception trial)
+            {
+                for (int i = 0; i < 85 && !trial.Complete; i++) trial.Step();
+                Assert.IsTrue(trial.Complete);
+                Assert.IsTrue(trial.Impact.HasValue);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PassiveHouseholdWalkerMovesUnderLoadAndKeepsItsPoseOnReload()
         {
             string path = Path.Combine(Application.persistentDataPath, "world.checkpoint");
