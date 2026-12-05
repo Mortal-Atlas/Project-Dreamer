@@ -7,7 +7,11 @@ using DreamMachine.Util;
 namespace DreamMachine.Libraries
 {
     public enum EducationalMedium { Book, Image, Music, Audio, Movie, Lesson }
-    public enum MediaClaim { Fiction, FactualClaim, Opinion }
+    public enum MediaClaim
+    {
+        Fiction, FactualClaim, Opinion, EmpiricalEvidence, EstablishedKnowledge,
+        Speculation, DisputedClaim, FaithPerspective
+    }
 
     public sealed class EducationalItem
     {
@@ -18,6 +22,7 @@ namespace DreamMachine.Libraries
         public string Topic { get; }
         public string Excerpt { get; }
         public string Rights { get; }
+        public string Attribution { get; }
         public string LocalPath { get; }
         public string Digest { get; }
         public bool HasPresentation => LocalPath != null || Medium == EducationalMedium.Book || Medium == EducationalMedium.Lesson;
@@ -35,10 +40,11 @@ namespace DreamMachine.Libraries
         }
 
         internal EducationalItem(string id, string title, EducationalMedium medium, MediaClaim claim, string topic,
-            string excerpt, string rights, string localPath = null, string digest = null)
+            string excerpt, string rights, string localPath = null, string digest = null, string attribution = null)
         {
             Id = id; Title = title; Medium = medium; Claim = claim; Topic = topic; Excerpt = excerpt;
             Rights = rights; LocalPath = localPath; Digest = digest;
+            Attribution = attribution ?? (localPath == null ? "Project Dreamer" : "unspecified");
         }
     }
 
@@ -81,23 +87,30 @@ namespace DreamMachine.Libraries
                 if (!Enum.TryParse(Field("medium"), true, out EducationalMedium medium) ||
                     !Enum.TryParse(Field("claim"), true, out MediaClaim claim)) continue;
                 if (TryAdmitLocal(directory, Field("id"), Field("file"), Field("title"), medium, claim,
-                    Field("topic"), Field("excerpt"), Field("rights"), Field("sha256"))) admitted++;
+                    Field("topic"), Field("excerpt"), Field("rights"), Field("sha256"), Field("attribution"))) admitted++;
             }
             return admitted;
         }
 
         public bool TryAdmitLocal(string directory, string id, string file, string title,
+            EducationalMedium medium, MediaClaim claim, string topic, string excerpt, string rights, string sha256) =>
+            TryAdmitLocal(directory, id, file, title, medium, claim, topic, excerpt, rights, sha256, attribution: null);
+
+        public bool TryAdmitLocal(string directory, string id, string file, string title,
             EducationalMedium medium, MediaClaim claim, string topic, string excerpt,
-            string rights, string sha256)
+            string rights, string sha256, string attribution)
         {
             if (_items.Count >= 24 || string.IsNullOrWhiteSpace(id) || id.Length > 48 || Find(id) != null ||
                 string.IsNullOrWhiteSpace(file) || Path.GetFileName(file) != file ||
                 file.IndexOf(':') >= 0 || file.IndexOf('/') >= 0 || file.IndexOf('\\') >= 0 ||
                 string.IsNullOrWhiteSpace(title) || title.Length > 100 ||
                 string.IsNullOrWhiteSpace(rights) || rights.Length > 160 || sha256?.Length != 64 ||
-                topic?.Length > 48 || excerpt?.Length > 1200 ||
-                (uint)medium > (uint)EducationalMedium.Lesson || (uint)claim > (uint)MediaClaim.Opinion)
+                topic?.Length > 48 || excerpt?.Length > 1200 || attribution?.Length > 120 ||
+                (uint)medium > (uint)EducationalMedium.Lesson || !Enum.IsDefined(typeof(MediaClaim), claim))
                 return false;
+            if (attribution != null)
+                foreach (char c in attribution)
+                    if (char.IsControl(c) || c == ';') return false;
             foreach (char c in id)
                 if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-') return false;
             string extension = Path.GetExtension(file).ToLowerInvariant();
@@ -114,7 +127,7 @@ namespace DreamMachine.Libraries
             var info = new FileInfo(path);
             if (!info.Exists || info.Length == 0 || info.Length > 64 * 1024 * 1024 ||
                 (info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
-            var item = new EducationalItem(id, title, medium, claim, topic ?? "", excerpt ?? "", rights, path, sha256);
+            var item = new EducationalItem(id, title, medium, claim, topic ?? "", excerpt ?? "", rights, path, sha256, string.IsNullOrWhiteSpace(attribution) ? null : attribution.Trim());
             if (!item.VerifyFile()) return false;
             _items.Add(item);
             return true;
@@ -190,7 +203,7 @@ namespace DreamMachine.Libraries
                 _lastExposure = $"shelf:read:{tick}";
                 _lastDay = day;
                 history.AppendExperience(_lastExposure, item.Excerpt,
-                    $"catalog={item.Id}; kind={item.Claim}; medium={item.Medium}; topic={item.Topic}; digest={item.Digest ?? "built-in"}",
+                    $"catalog={item.Id}; kind={item.Claim}; medium={item.Medium}; topic={item.Topic}; digest={item.Digest ?? "built-in"}; attribution={item.Attribution}; claimSource=catalog-declaration",
                     .6f, tick, "library-i-excerpt-exposure");
                 if (context == item.Topic)
                     history.NoteIdea($"hyp:{_lastExposure}", $"Could the passage about {item.Topic} relate to my attempt?",

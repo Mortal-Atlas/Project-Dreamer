@@ -308,7 +308,7 @@ namespace DreamMachine.UnityBridge
             if (actor.State.Library.GetOrNull(key) != null) return;
             actor.State.Library.AppendExperience(key, "Sensed a local media presentation",
                 $"catalog={_shelfPlaying.Id}; kind={_shelfPlaying.Claim}; medium={_shelfPlaying.Medium}; " +
-                $"digest={_shelfPlaying.Digest ?? "built-in"}; page={page}; selection={(_shelfRequestedByLearner ? "learner" : "researcher")}; {measurement}",
+                $"digest={_shelfPlaying.Digest ?? "built-in"}; attribution={_shelfPlaying.Attribution}; claimSource=catalog-declaration; page={page}; selection={(_shelfRequestedByLearner ? "learner" : "researcher")}; {measurement}",
                 .5f, _sim.TickCount, "firsthand-media-" + channel);
         }
 

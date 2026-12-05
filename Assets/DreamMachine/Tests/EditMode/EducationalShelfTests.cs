@@ -42,6 +42,42 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void LocalCatalogKeepsAttributedConflictingAccountsAsSeparateEntries()
+        {
+            var shelf = new EducationalShelf();
+            string dir = Path.Combine(Path.GetTempPath(), "dreamer-attribution-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var claims = new[] { MediaClaim.EmpiricalEvidence, MediaClaim.EstablishedKnowledge, MediaClaim.Speculation,
+                    MediaClaim.DisputedClaim, MediaClaim.FaithPerspective };
+                string file = Path.Combine(dir, "passage.txt");
+                File.WriteAllText(file, "Two accounts of a local story.");
+                using var sha = SHA256.Create();
+                string digest = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(file))).Replace("-", "");
+                static string Excerpt(int i) => i % 2 == 0 ? "The boat was on the bench." : "The boat never reached the bench.";
+                string[] rows = claims.Select((claim, i) =>
+                    "{\"id\":\"account-" + i + "\",\"file\":\"passage.txt\",\"title\":\"An account\"," +
+                    "\"medium\":\"book\",\"claim\":\"" + claim + "\",\"topic\":\"traditions\"," +
+                    "\"rights\":\"Original fixture\",\"sha256\":\"" + digest + "\",\"attribution\":\"Source " + i +
+                    "\",\"excerpt\":\"" + Excerpt(i) + "\"}").ToArray();
+                File.WriteAllText(Path.Combine(dir, "catalog.json"), "{\"items\":[" + string.Join(",", rows) + "]}");
+                Assert.AreEqual(claims.Length, shelf.ReadLocalCatalog(dir));
+                for (int i = 0; i < claims.Length; i++)
+                {
+                    var item = shelf.Find($"account-{i}");
+                    Assert.AreEqual(claims[i], item.Claim);
+                    Assert.AreEqual($"Source {i}", item.Attribution);
+                    Assert.AreEqual("traditions", item.Topic);
+                    Assert.AreEqual(Excerpt(i), item.Excerpt);
+                }
+                Assert.IsFalse(shelf.TryAdmitLocal(dir, "bad-claim", "passage.txt", "Example", EducationalMedium.Book,
+                    (MediaClaim)99, "", "", "Original fixture", digest));
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        [Test]
         public void VoluntaryExcerptsSurviveReloadAndStayDistinctFromWakingFacts()
         {
             var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 16);
@@ -59,6 +95,7 @@ namespace DreamMachine.Tests
             Assert.IsTrue(reads.Any(x => x.Appendices[0].Evidence.Contains("kind=Fiction")));
             Assert.IsTrue(reads.Any(x => x.Appendices[0].Evidence.Contains("kind=FactualClaim")));
             Assert.IsTrue(reads.Any(x => x.Appendices[0].Evidence.Contains("kind=Opinion")));
+            Assert.IsTrue(reads.All(x => x.Appendices[0].Evidence.Contains("attribution=Project Dreamer; claimSource=catalog-declaration")));
             Assert.IsTrue(entries.Any(x => x.Source == "recalled-media-excerpt"));
             Assert.IsTrue(entries.Any(x => x.Source == "media-linked-question-emitted"));
             Assert.IsTrue(entries.Any(x => x.Source == "media-linked-mentor-reply-emitted" &&
