@@ -2,6 +2,12 @@
 
 Updated December 5, 2026.
 
+## Master Handoff v7 recovery and commissioning
+
+- Local and remote integration agreed at `482c0e5` before this slice. The handoff head `bb4892f` is its ancestor. The `dreamer-p1c-audit` Unity project contains the newest XML and the original inquiry prototype evidence. The older `dreamer-playverify` checkout has its own uncommitted changes and was left alone. Bedtime stash `2b7ce4b`, local edits, evidence, and saves remain preserved.
+- The recovered full DX12 run at the integrated source baseline completed with 32 pass, three fail, three skip. Arthur produced zero independent Block A attempts, the furniture test found `GettingUp` where it expected `Sleeping` at clock 52.05, and Arthur's Day 3 limb delta was 0.660 rad against the 1.5 rad requirement. The latest focused DX12 result passed both trace and clock tests. Retinal inquiry remains checkpointed at zero eligible prop rays after sampling and felt-support studies. Revisit with a distinct, ordinary-life exposure opportunity and the same physical criteria.
+- The v0.1 companion ZIP and patch were unavailable locally. A separately commissioned C# network passed four targeted tests and all 292 non-explicit .NET tests. Unity EditMode passed 293 with three explicit CPU measurements skipped. The explicit CPU measurements ran separately on 128, 10,000 and 100,000 cells. The 100,000-cell run took 1.180 wall seconds per simulated second. [Protocol, resource figures and scope](SYNTHETIC_WETWARE_COMMISSIONING.md)
+
 ## Continuous development directive
 
 P1-D and P2 advance in parallel. Preserve native physical continuity and source tags for waking, researcher-supplied, and generated observations. Use the integration checkout for development and the existing disposable Unity verification project for batch tests.
