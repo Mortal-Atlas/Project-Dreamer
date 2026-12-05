@@ -167,7 +167,8 @@ namespace DreamMachine.UnityBridge
                 memory.CameraModel.Observe(_processed, width, height, _sim.TickCount, _stereo);
                 if (seat >= 2)
                 {
-                    TraceInquiry(seat, InquiryGate.Observation);
+                    TraceInquiry(seat, InquiryGate.Observation, details: System.FormattableString.Invariant(
+                        $"reference={(_stereo.RightReference ? "right" : "left")}; eyesOpen={state.LeftOpen}/{state.RightOpen}; fusion={_stereo.FusionConfidence:F3}"));
                     if (memory.CameraModel.Tracks.Count == 0) TraceInquiry(seat, InquiryGate.NoTracks);
                     foreach (var track in memory.CameraModel.Tracks)
                     {

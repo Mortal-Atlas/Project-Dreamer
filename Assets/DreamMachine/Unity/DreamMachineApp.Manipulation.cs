@@ -90,14 +90,14 @@ namespace DreamMachine.UnityBridge
                 infant.CurrentBehavior is InfantMotorBehavior.HeadTurnStimulus or InfantMotorBehavior.ExploreKickWave;
             if (!exploring && !curiousLook && !target.HasValue && !arrangingStack)
             {
-                if (audit) TraceInquiry(seat, InquiryGate.NoExploration, details: infant.CurrentBehavior.ToString());
+                if (audit) TraceOpportunity(InquiryGate.NoExploration);
                 return;
             }
             var intent = target.HasValue ? ManipulationIntent.Open : state.Activity == HomeActivity.Stack
                 ? ManipulationIntent.Stack : infant.Milestones.Crawling ? ManipulationIntent.Carry : ManipulationIntent.Explore;
             if (!target.HasValue && intent == ManipulationIntent.Explore)
             {
-                Gate(InquiryGate.Exploration);
+                if (audit) TraceOpportunity(InquiryGate.Exploration);
                 var actor = _livingActors[seat];
                 int tick = _sim.TickCount;
                 if (_lastInquiryView[slot] < 0 || tick - _lastInquiryView[slot] >= 6)
@@ -110,6 +110,13 @@ namespace DreamMachine.UnityBridge
             }
             else Gate(InquiryGate.OtherGoal);
             if (!BeginManipulation(seat, driver, infant, intent, target)) _nextExploration[slot] = DreamMachineApp.HouseholdFixedTime + .5f;
+
+            void TraceOpportunity(InquiryGate gate)
+            {
+                var eyes = _livingActors[seat].State?.Ocular;
+                TraceInquiry(seat, gate, details: System.FormattableString.Invariant(
+                    $"behavior={infant.CurrentBehavior}; curiosity={infant.PersistentCuriosity:F3}; attention={eyes?.AttentionX:F3}/{eyes?.AttentionY:F3}; fixation={eyes?.FixationConfidence:F3}"));
+            }
         }
 
         bool TryVisualReach(int seat, EmbodimentDriver driver, InfantState infant, bool audit)
@@ -122,11 +129,21 @@ namespace DreamMachine.UnityBridge
             var model = actor.State?.CameraModel;
             if (model == null) { Gate(InquiryGate.MissingFrame); return false; }
             if (_sim.TickCount - actor.ReachViewTick > 20 || model.LastObservedTick != actor.ReachViewTick)
-            { Gate(InquiryGate.StaleFrame); return false; }
+            {
+                if (audit) TraceInquiry(seat, InquiryGate.StaleFrame,
+                    details: $"viewTick={actor.ReachViewTick}; modelTick={model.LastObservedTick}");
+                return false;
+            }
             var head = actor.Body.RigPivot("head");
-            if (head == null || Vector3.Distance(head.position, actor.ReachViewPosition) > .05f ||
-                Quaternion.Angle(head.rotation, actor.ReachViewRotation) > 10f)
-            { Gate(InquiryGate.HeadMoved); return false; }
+            if (head == null) { Gate(InquiryGate.MissingRetina); return false; }
+            float translation = Vector3.Distance(head.position, actor.ReachViewPosition);
+            float rotation = Quaternion.Angle(head.rotation, actor.ReachViewRotation);
+            if (translation > .05f || rotation > 10f)
+            {
+                if (audit) TraceInquiry(seat, InquiryGate.HeadMoved, details: System.FormattableString.Invariant(
+                    $"translation={translation:F3} m; rotation={rotation:F2} deg"));
+                return false;
+            }
             var self = actor.State.ReachModel;
             var left = (Track: (CameraWorldModel.ImageTrack)null, Target: default(HouseholdBody), Option: default(InquiryOption));
             var right = left;
