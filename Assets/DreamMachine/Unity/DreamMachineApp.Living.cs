@@ -886,6 +886,7 @@ namespace DreamMachine.UnityBridge
         SpeechUtterance _neighborReply;
         float _neighborConversationUntil;
         bool _neighborReplyPending;
+        int _neighborReplySampleTick = -1;
 
         void StepNeighbor(float dt)
         {
@@ -946,13 +947,12 @@ namespace DreamMachine.UnityBridge
                 return;
             }
 
-            if (Vector3.Distance(_neighbor.WorldPosition, host) > 1.15f ||
-                Vector3.Distance(_neighbor.WorldPosition, NeighborThreshold) > .3f ||
-                _careAssignments[FamilySeats.Father].Phase != CaregivingPhase.Idle)
-                return;
-
             if (!skeleton.Visit.ParentGreeted)
             {
+                if (Vector3.Distance(_neighbor.WorldPosition, host) > 1.15f ||
+                    Vector3.Distance(_neighbor.WorldPosition, NeighborThreshold) > .3f ||
+                    _careAssignments[FamilySeats.Father].Phase != CaregivingPhase.Idle)
+                    return;
                 skeleton.Visit.ParentGreeted = true;
                 _sim.Conversation.Emit(_sim.TickCount, _sim.SimSeconds,
                     FamilySeats.Father, NeighborSpeechSeat, UtteranceKind.MentorToMentor,
@@ -961,13 +961,18 @@ namespace DreamMachine.UnityBridge
                     NeighborSpeechSeat, FamilySeats.Father, UtteranceKind.MentorToMentor,
                     SpeechProsody.Warm, "Good to see you.", .6f);
                 _neighborReplyPending = true;
+                _neighborReplySampleTick = -1;
                 _neighborConversationUntil = _neighborReply.StartSimSeconds + _neighborReply.DurationSec;
             }
-            else if (_neighborReplyPending &&
+            else if (_neighborReplyPending && _sim.SimSeconds >= _neighborConversationUntil)
+            {
+                _neighborReplyPending = false;
+            }
+            else if (_neighborReplyPending && _neighborReplySampleTick != _sim.TickCount &&
                 _sim.Conversation.TryGetActive(_sim.SimSeconds, out var reply) &&
                 reply.SequenceId == _neighborReply.SequenceId)
             {
-                _neighborReplyPending = false;
+                _neighborReplySampleTick = _sim.TickCount;
                 for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
                 {
                     var driver = _livingActors[seat].Body.GetComponent<EmbodimentDriver>();

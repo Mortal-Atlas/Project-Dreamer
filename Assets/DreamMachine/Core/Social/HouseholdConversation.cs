@@ -127,7 +127,7 @@ namespace DreamMachine.Social
         }
 
         public float DeliverToLearnerEars(in SpeechUtterance utt, PhonemeStream ears, ISoundOcclusion occlusion,
-            float sx, float sz, float lx, float lz)
+            float sx, float sz, float lx, float lz, float minimumLevel = 0f)
         {
             if (ears == null) return 0f;
             float transmission = occlusion != null
@@ -138,7 +138,7 @@ namespace DreamMachine.Social
             float dist = MathF.Sqrt(dx * dx + dz * dz);
             float atten = 1f / (1f + dist * 0.45f);
             float perceived = Math.Max(0f, Math.Min(1f, utt.Loudness * transmission * atten * 1.45f));
-            if (utt.Phonemes != null)
+            if (perceived >= minimumLevel && utt.Phonemes != null)
             {
                 for (int i = 0; i < utt.Phonemes.Length; i++)
                     ears.Push(utt.Tick + i, utt.Phonemes[i], perceived);

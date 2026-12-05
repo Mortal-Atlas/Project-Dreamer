@@ -11,6 +11,7 @@ namespace DreamMachine.UnityBridge
     {
         readonly bool[] _activeLessonNovelties = new bool[2];
         readonly float[] _attemptStartDist = new float[2];
+        readonly SquireAttempt[] _lessonAttempts = new SquireAttempt[2];
         readonly HouseholdBody[] _learnedAttemptProp = { HouseholdBody.BlockA, HouseholdBody.BlockA };
 
         public bool TryStartActiveLesson(int mentorSeat, string learnerId, HouseholdBody prop,
@@ -47,6 +48,7 @@ namespace DreamMachine.UnityBridge
 
             string concept = SpokenConceptForProp(prop);
             if (!session.BeginLesson(mentorSeat, seat, strategy, prop, concept)) return false;
+            _lessonAttempts[slot] = null;
             _learnedAttemptProp[slot] = prop;
             _activeLessonNovelties[slot] = _sim.Find(learnerId)?.State.Library.GetOrNull($"learn:attempt:{prop}") == null;
             return true;
@@ -205,17 +207,18 @@ namespace DreamMachine.UnityBridge
                             bool started = BeginManipulation(seat, driver, infant, intent, session.TargetProp,
                                 researcherAssigned: false, pressureOverride: null,
                                 initiationOverride: ManipulationInitiation.MentorPrompted);
-                            session.AttemptStarted = true;
-                            _attemptStartDist[slot] = propBody != null
-                                ? Vector3.Distance(driver.WorldPosition, propBody.position)
-                                : 0.35f;
-                            if (!started && session.PhaseElapsed >= 0.4f)
-                                session.RecordObservedAttempt(ManipulationOutcome.None, 0.05f);
+                            if (started)
+                            {
+                                session.AttemptStarted = true;
+                                _lessonAttempts[slot] = _squireAttempts[slot];
+                                _attemptStartDist[slot] = Vector3.Distance(driver.WorldPosition, propBody.position);
+                            }
+                            else if (session.PhaseElapsed >= .4f) session.RecordObserveOnly();
                         }
-                        else if (_squireAttempts[slot] == null && session.PhaseElapsed >= 0.35f)
+                        else if (_lessonAttempts[slot]?.Plan.Completed == true)
                         {
-                            ManipulationOutcome outcome = _lastManipulation[slot];
-                            float endDist = propBody != null ? Vector3.Distance(driver.WorldPosition, propBody.position) : 0.35f;
+                            ManipulationOutcome outcome = _lessonAttempts[slot].Plan.Outcome;
+                            float endDist = Vector3.Distance(driver.WorldPosition, propBody.position);
                             float progress = outcome is ManipulationOutcome.Lifted or ManipulationOutcome.Carried or
                                 ManipulationOutcome.Dropped or ManipulationOutcome.Thrown
                                 ? 0.90f
@@ -224,10 +227,12 @@ namespace DreamMachine.UnityBridge
                                     : Mathf.Clamp01(0.20f + Mathf.Abs(_attemptStartDist[slot] - endDist));
                             session.RecordObservedAttempt(outcome, progress);
                         }
-                        else if (session.PhaseElapsed >= 5.5f)
+                        else if (_lessonAttempts[slot] == null || _squireAttempts[slot] != _lessonAttempts[slot] ||
+                            session.PhaseElapsed >= 5.5f)
                         {
-                            CancelManipulation(slot);
-                            session.RecordObservedAttempt(_lastManipulation[slot], 0.15f);
+                            if (_lessonAttempts[slot] != null && _squireAttempts[slot] == _lessonAttempts[slot])
+                                CancelManipulation(slot);
+                            session.RecordObserveOnly();
                         }
                         break;
                     }
@@ -238,7 +243,7 @@ namespace DreamMachine.UnityBridge
                             bool succeeded = session.LastObservedOutcome is ManipulationOutcome.Lifted or
                                 ManipulationOutcome.Carried or ManipulationOutcome.Dropped or
                                 ManipulationOutcome.Thrown or ManipulationOutcome.Stacked or ManipulationOutcome.Opened;
-                            if (!session.LearnerDeclined && session.AttemptStarted)
+                            if (!session.LearnerDeclined && !session.LearnerObservedOnly && session.AttemptStarted)
                             {
                                 float stabilityCost = Mathf.Clamp01(driver.CurrentTiltErrorDeg / 90f);
                                 _sim.RecordAutonomousLearnerOutcome(learnerId, session.TargetProp,

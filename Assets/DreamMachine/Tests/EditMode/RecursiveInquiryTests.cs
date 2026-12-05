@@ -23,6 +23,31 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void InformationGainSelectsAnInformativeAlternativeWhenWithholdingCannotDiscriminate()
+        {
+            var journal = new LibraryThree();
+            for (int tick = 0; tick < 16; tick++)
+            {
+                bool matching = tick % 2 == 0;
+                var sample = new[] { new InquiryOption(1, matching ? 3 : 0, .13f) };
+                var outcome = ReflectiveInquiry.Plan(journal, "gate", sample,
+                    InquiryStrategy.Frequency, ReflectiveAccess.All, 0);
+                ReflectiveInquiry.Complete(journal, "gate", outcome, matching, tick, "fixture observation");
+            }
+            var options = new[]
+            {
+                new InquiryOption(0, 3, .01f, .99f),
+                new InquiryOption(1, 3, .13f),
+                new InquiryOption(2, 3, .06f)
+            };
+            var decision = ReflectiveInquiry.Plan(journal, "gate", options, InquiryStrategy.InformationGain,
+                ReflectiveAccess.All, 0, holdControl: 2, expectedTicks: 1f);
+            Assert.AreEqual(0, decision.Option.Action);
+            Assert.AreEqual(1, decision.Comparison);
+            Assert.Greater(decision.ComparisonGain, .1f);
+        }
+
+        [Test]
         public void ConjunctionWinsAgainstSingletonsAndKeepsItsCounterexample()
         {
             var journal = new LibraryThree();

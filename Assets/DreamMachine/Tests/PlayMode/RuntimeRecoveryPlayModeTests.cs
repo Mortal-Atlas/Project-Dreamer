@@ -3047,6 +3047,29 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ABlockedLessonDoesNotRecordAManipulationAttemptOrOutcome()
+        {
+            _appGo = new GameObject("Blocked teaching test");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            var sim = app.Simulation;
+            var lesson = sim.ActiveLessons[0];
+            lesson.AutonomyCooldownSec = 0f;
+            // Commission the existing lesson at its attempt phase. The cup stays at its ordinary kitchen location.
+            Assert.IsTrue(lesson.BeginLesson(FamilySeats.Mother, FamilySeats.Son,
+                TeachingStrategy.QuietIndependentSpace, HouseholdBody.Cup, "cup"));
+            lesson.Phase = LessonPhase.LearnerAttempt;
+            for (int step = 0; step < 70 && !lesson.LearnerObservedOnly; step++)
+                yield return new WaitForFixedUpdate();
+
+            Assert.IsTrue(lesson.LearnerObservedOnly, "The real reach guard prevented practice.");
+            Assert.IsFalse(lesson.AttemptStarted);
+            Assert.IsFalse(lesson.OutcomeObserved);
+            Assert.IsNull(sim.Find("son").State.Library.GetOrNull("learn:attempt:Cup"));
+        }
+
+        [UnityTest]
         public IEnumerator FirstPersonRgbKeyframesFeedSeparateLearnerDreams()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("RGB capture requires a graphics device.");
@@ -3064,8 +3087,14 @@ namespace DreamMachine.PlayModeTests
             {
                 var learner = sim.Find(id);
                 Assert.IsNotNull(learner.State.CameraModel, id);
-                Assert.Greater(learner.State.CameraModel.LastObservedTick, 0, id);
-                Assert.AreEqual(id == "son" ? 20 : 0, learner.State.CameraModel.LastObservedTick % 40, id);
+                // Inquiry can refresh its visual model sooner. Dream inputs still have the original keyframe cadence.
+                int lastKeyframe = -1;
+                foreach (var observation in learner.State.Observations)
+                    if (observation?.Source == DreamMachine.Vision.DreamRecombinator.CameraSource)
+                        lastKeyframe = System.Math.Max(lastKeyframe, observation.Trial);
+                Assert.Greater(lastKeyframe, 0, id);
+                Assert.AreEqual(id == "son" ? 20 : 0, lastKeyframe % 40, id);
+                Assert.GreaterOrEqual(learner.State.CameraModel.LastObservedTick, lastKeyframe, id);
                 var dream = learner.State.Library.GetOrNull("dream:camera:day1");
                 Assert.IsNotNull(dream, id);
                 Assert.AreEqual("dream-rgb-reconstruction", dream.Source);

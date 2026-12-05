@@ -90,11 +90,17 @@ namespace DreamMachine.Tests
             Assert.IsNull(arthur.GetOrNull("visitor:1:heard"));
             var reply = VisitorReply(world);
             world.SimSeconds = reply.StartSimSeconds;
+            int beforeSpeech = world.Skeleton.Ears[FamilySeats.Son].Count;
             world.ObserveVisitorSpeech(reply, 1, FamilySeats.Son, 0, 0, 100, 100);
             Assert.IsNull(arthur.GetOrNull("visitor:1:heard"));
+            Assert.AreEqual(beforeSpeech, world.Skeleton.Ears[FamilySeats.Son].Count);
 
+            world.SimSeconds += WorldSimulation.Dt;
             world.ObserveVisitorSpeech(reply, 1, FamilySeats.Son, 0, 0, 0, 0);
+            int heardSpeech = world.Skeleton.Ears[FamilySeats.Son].Count;
             world.ObserveVisitorSpeech(reply, 1, FamilySeats.Son, 0, 0, 0, 0);
+            Assert.Greater(heardSpeech, beforeSpeech);
+            Assert.AreEqual(heardSpeech, world.Skeleton.Ears[FamilySeats.Son].Count);
             Assert.AreEqual(1, arthur.GetOrNull("visitor:1:heard").Appendices.Count);
             Assert.IsNotNull(arthur.GetOrNull($"visitor:1:visit:{first}"));
             Assert.IsNull(world.Find("daughter").State.Library.GetOrNull("visitor:1:heard"));

@@ -413,9 +413,10 @@ namespace DreamMachine.Sim
 
             string experience = $"visitor:{visitorId}:visit:{visit.ArriveTick}";
             if (learner.State.Library.GetOrNull(experience) != null) return;
+            const float hearingThreshold = .12f;
             float level = Conversation.DeliverToLearnerEars(utterance, Skeleton.Ears[learnerSeat],
-                Skeleton.Occlusion, speakerX, speakerZ, listenerX, listenerZ);
-            if (level < 0.12f) return;
+                Skeleton.Occlusion, speakerX, speakerZ, listenerX, listenerZ, hearingThreshold);
+            if (level < hearingThreshold) return;
 
             string person = $"visitor:{visitorId}:heard";
             var previous = learner.State.Library.GetOrNull(person);
