@@ -24,6 +24,15 @@ namespace DreamMachine.Libraries
     {
         public string Name { get { return "statistical-prior"; } }
 
+        internal const string ResearcherComparison = "library-I:phase3:researcher-comparison";
+
+        internal static (string Attribution, float ComplexityCost) ConceptPrior(bool researcherComparison, string form)
+        {
+            if (researcherComparison)
+                return (ResearcherComparison, form == "order(1,3)" ? -.35f : .20f);
+            return ("library-I:phase3:prefer-simple-explanations", .20f);
+        }
+
         // A sighting supports its own site, while a miss only weakens the site that was sampled.
         internal static (float Floor, float Shelf) BallLocationPrior(bool shelf, bool seen)
         {
@@ -143,6 +152,13 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static IEnumerable<(int First, int Second)> ComparisonPairs(int channels)
+        {
+            for (int first = 0; first < channels; first++)
+                for (int second = first + 1; second < channels; second++)
+                    yield return (first, second);
+        }
+
         internal static float BestFollowUp<T>(T[] alternatives, Func<T, float> predict)
         {
             float best = 0f;

@@ -16,6 +16,8 @@ Begin with the existing latch-room mechanism under matched frozen and experienti
 
 The [Phase II protocol](GIDB_PHASE_II.md) adds factorial library controls and a matched restoration study. Keep the measured efficiency losses in subsequent comparisons. Independent semantic challenges and a native household implementation can advance alongside the physical caregiving and equipment tracks.
 
+The [Phase III protocol](GIDB_PHASE_III.md) separates an authored comparison prior from experience-selected sensor relationships. Retain the opposing efficiency and calibration results across the two indicator conditions. Subsequent protocol versions should vary decision incentives independently, test learner-designed causal interventions, and extend the existing three-library decisions to native observations and actions.
+
 ### GIDB engineering pilot protocol
 
 Run exactly seeds 1?32 for each of five conditions with the same fixed-step latch room, action opportunities, and stop tick. Compare full integration against learning frozen, mentorship absent, reflection absent and firsthand retrieval absent. The frozen condition still receives the mentor demonstration and records observations. Its action forecasts remain at the Library I prior. A demonstration exposes the result of an attempted action and is recorded as witnessed evidence.

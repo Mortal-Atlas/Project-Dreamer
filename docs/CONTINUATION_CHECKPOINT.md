@@ -6,6 +6,13 @@ Updated December 5, 2026.
 
 P1-D and P2 advance in parallel. Preserve native physical continuity and source tags for waking, researcher-supplied, and generated observations. Use the integration checkout for development and the existing disposable Unity verification project for batch tests.
 
+### GIDB Phase III
+
+- The versioned study uses separate apparatus and spatial-route rules and exposes raw sensor values to a shared experience-dependent predictor. It compares restored older and younger checkpoints, frozen and action-frequency controls, an authored prior, all 32 library configurations, matched restoration and indicator masking. Generated comparisons, their evidence, applied decisions, and completed outcomes remain linked in a persisted individual observatory. The original two protocols and the new four-table export reproduced byte for byte. [Protocol, results and checksums](GIDB_PHASE_III.md)
+- On the incidental route, older checkpoints used 7.833 attempts against 7.750 and reduced held-out Brier loss from 0.2003 to 0.1893. On the predictive route, attempts fell from 9.750 to 9.500 while held-out loss rose from 0.1677 to 0.1783. The simpler action-frequency policy completed more tasks in both. Neither result meets longitudinal learning-efficiency acceptance. The older checkpoint carries experience about model forms and delays, with an empty spatial predictor at its first route.
+- Acquired concepts in this protocol select from generic authored comparisons over sensory channels. Object continuity, independent causal intervention design, cross-domain transfer of learned concepts, native household library verification and the existing embodiment acceptance criteria remain open.
+- Release .NET passed 282/282, Unity EditMode passed 283/283, and a Chromium smoke test verified the individual timeline, condition and session filters, interventions, and history.
+
 ### GIDB Phase II
 
 - A separately versioned protocol runs a delayed relay, a route with a decoy, a changed mechanism tool, and an infeasible route under the same learned transition policy. The 12 matched seeds span all 32 combinations of five library channels, plus relevant, unrelated, and masked restoration at the same serialized checkpoint. The original pilot was rerun and its three CSVs matched byte for byte.
