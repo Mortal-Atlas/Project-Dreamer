@@ -216,6 +216,9 @@ namespace DreamMachine.UnityBridge
             bool lowRendering = System.Array.IndexOf(arguments, "-dreamer-low-rendering") >= 0;
             if (lowRendering || System.Array.IndexOf(arguments, "-dreamer-native-clock") >= 0)
                 ConfigureNativeClock(true, lowRendering);
+            int dreamSpool = System.Array.IndexOf(arguments, "-dreamer-night-spool");
+            if (dreamSpool >= 0 && dreamSpool + 1 < arguments.Length && !arguments[dreamSpool + 1].StartsWith("-"))
+                _nightSpool = arguments[dreamSpool + 1];
         }
 
         void OnGUI()
@@ -585,12 +588,22 @@ namespace DreamMachine.UnityBridge
             else actor.State.Emotions.Excite(0f, 0f, 0.06f, 0f, 0f);
         }
 
+        string _nightSpool;
+
         void BeginNight()
         {
             _night = true;
             if (_sim.Home != null)
             {
                 _sim.ConsolidateNightLearning();
+                if (!string.IsNullOrEmpty(_nightSpool))
+                {
+                    try { LocalDreamSpool.Request(_sim, _sim.DayIndex + 1, _nightSpool); }
+                    catch (System.Exception error) when (error is System.IO.IOException || error is System.UnauthorizedAccessException)
+                    {
+                        Debug.LogWarning("The local dream spool could not accept the night snapshot. " + error.Message);
+                    }
+                }
                 _banner.text = "";
                 return;
             }

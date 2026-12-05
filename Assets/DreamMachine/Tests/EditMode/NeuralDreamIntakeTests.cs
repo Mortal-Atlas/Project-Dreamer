@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using DreamMachine.Libraries;
 using DreamMachine.Sim;
 using DreamMachine.Social;
@@ -31,6 +32,29 @@ namespace DreamMachine.Tests
             world.ConsolidateNightLearning();
             Assert.IsNotNull(son.State.Library.GetOrNull("dream:camera:day1"));
             return (world, son);
+        }
+
+        [Test]
+        public void NightSpoolQueuesTheBoundSnapshotOnceWithoutChangingTheIndividuals()
+        {
+            var (world, son) = DreamingWorld();
+            var directory = Path.Combine(Path.GetTempPath(), "dreamer-night-" + System.Guid.NewGuid().ToString("N"));
+            try
+            {
+                byte[] before = world.CaptureCheckpoint();
+                string job = LocalDreamSpool.Request(world, 1, directory);
+                Assert.IsNotNull(job);
+                CollectionAssert.AreEqual(before, File.ReadAllBytes(Path.Combine(job, "source.checkpoint")));
+                CollectionAssert.AreEqual(before, world.CaptureCheckpoint());
+                StringAssert.Contains("\"learners\":[\"son\"]", File.ReadAllText(Path.Combine(job, "request.json")));
+                Assert.IsNull(LocalDreamSpool.Request(world, 1, directory));
+                Assert.IsNull(LocalDreamSpool.Request(world, 2, directory));
+                Assert.IsNull(son.State.Library.GetOrNull(NeuralDreamIntake.DreamId(1)));
+            }
+            finally
+            {
+                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+            }
         }
 
         [Test]
