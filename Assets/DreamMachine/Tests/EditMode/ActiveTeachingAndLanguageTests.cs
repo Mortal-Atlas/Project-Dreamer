@@ -44,6 +44,27 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void AdultConversationUsesEachMeasuredListenerPosition()
+        {
+            var sim = CreateWorld();
+            sim.Conversation.NativeSpeechPosition = seat => seat == FamilySeats.Daughter
+                ? new System.Numerics.Vector2(100f, 100f)
+                : new System.Numerics.Vector2(0f, 1f);
+            sim.SimSeconds = 1f;
+            sim.TickCount = 20;
+            sim.Conversation.StepAutoConversation(sim, false);
+
+            var son = sim.Skeleton.Ears[FamilySeats.Son];
+            var daughter = sim.Skeleton.Ears[FamilySeats.Daughter];
+            Assert.Greater(son.Count, 0);
+            Assert.AreEqual(son.Count, daughter.Count);
+            Assert.Greater(son.At(0).Level, .12f);
+            Assert.Less(daughter.At(0).Level, .12f);
+            Assert.AreEqual(son.At(0).Id, daughter.At(0).Id);
+            Assert.AreEqual(0, sim.Find("son").State.Lexicon.VocabularyCount);
+        }
+
+        [Test]
         public void GroundedLanguageRequiresRepeatedCoOccurrenceRetainsAcrossSleepAndGeneralizes()
         {
             var sim = CreateWorld(73);

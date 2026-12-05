@@ -1929,6 +1929,10 @@ namespace DreamMachine.PlayModeTests
             Assert.GreaterOrEqual(sim.Conversation.MentorToMentorCount, 2, "Expected audible mentor-to-mentor turn-taking.");
             Assert.Greater(sim.Skeleton.Ears[FamilySeats.Son].Count, 0, "Arthur should receive phoneme stream events.");
             Assert.AreEqual(0, son.State.Lexicon.VocabularyCount, "Mentor conversation alone must never grant vocabulary.");
+            Assert.IsNotNull(sim.Conversation.NativeSpeechPosition);
+            var ear = rig.RigPivot("leftEar").position;
+            Assert.AreEqual(new System.Numerics.Vector2(ear.x, ear.z),
+                sim.Conversation.NativeSpeechPosition(FamilySeats.Son));
 
             // Phase 2: Marie leads active lesson on Block A -> demo -> processing -> Arthur independent attempt -> feedback.
             Assert.IsTrue(app.TryStartActiveLesson(FamilySeats.Mother, "son", HouseholdBody.BlockA, TeachingStrategy.VisualDemo));

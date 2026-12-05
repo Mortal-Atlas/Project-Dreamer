@@ -8,8 +8,11 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 
 ### Latest integrated verification
 
+- The combined withdrawal, Library I, reach and visitor changes passed Release .NET 272/272, Unity EditMode 273/273, and DX12 PlayMode 27 with three explicit research skips. The original caregiving and locomotion criteria stayed in place. The caregiving case passed in this run. Asset metadata and JSON validation passed. Results are in `v74-continuation-final.trx`, `v74-continuation-EditMode.xml`, and `v74-continuation-PlayMode.xml`.
 - Full DX12 PlayMode passed 26 cases with three explicit research skips at the native continuity slice. The Arthur kneeling assertion passed in this run. Earlier instability remains documented. The later opt-in scaffolded reply change passed the complete Release .NET suite (266/266) and Unity EditMode suite (267/267). Evidence is in `v74-roadmap-PlayMode.xml`, `v74-roadmap-final.trx` and `v74-discussion-EditMode.xml` under the audit project's `Logs`.
 - One 2,000-tick Release CLI pass measured 6,327.5 base ticks/s and 6,343.3 living ticks/s. The living run allocated 394,152 B for 160 records and produced a 33,107 B checkpoint. See `v74-roadmap-headless-benchmark.txt`. This measures the default headless configuration.
+
+- Three serial Release benchmarks at this checkpoint measured medians of 7,044.9 base and 7,123.4 living ticks/s over 2,000 ticks per run. Each living run allocated 394,152 B and wrote a 33,107 B checkpoint. This is headless throughput. See `v74-native-speech-benchmark.txt`.
 
 ### v74 research extension and recovered neural dream intake
 
@@ -39,7 +42,7 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 - A learner can retain a shelf question while the speaking channel is busy. A nearby available adult emits a follow-up through the existing speech stream after the learner's turn. The response preserves the original exposure and utterance references and identifies the adult template. The fixed-seed household fixture observed both turns. Restored Unity studies reload the authorized catalog. This is scaffolded discussion with evidence of emitted speech. Open-ended interpretation and comprehension remain research criteria.
 
 - The presenter checks the local digest again, renders images and movie frames in the room, and plays local audio at the same location. Actual eye pixels and distance-attenuated decoded PCM yield separate evidence with title, digest, claim kind and selection source. A raw-only exposure supplies no excerpt or comprehension credit.
-- The DX12 fixture measured a rendered red PNG, audible PCM from a WAV and a decoded blue H.264 frame. The clip is generated locally and supplied through `DREAMER_TEST_LIBRARY_VIDEO` for that test. See `v74-media-targeted.xml` and `v74-media-video.xml`. Release .NET passed 268/268. Visible text uses page rendering and gaze-triggered page advancement. Motor page turning, text recognition, video sound, and complete playback continuity across acceleration remain open.
+- The DX12 fixture measured a rendered red PNG, audible PCM from a WAV and a decoded blue H.264 frame. The clip is generated locally and supplied through `DREAMER_TEST_LIBRARY_VIDEO` for that test. See `v74-media-targeted.xml` and `v74-media-video.xml`. Release .NET passed 268/268. Visible text uses page rendering and gaze-triggered page advancement. Motor page turning, text recognition, video sound, and complete playback continuity across acceleration remain open. The presenter currently bounds one session to 12 simulation seconds.
 
 ### B.30–B.31 learner-selected waking eye experiment
 
@@ -70,6 +73,12 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 - A DX12 fixture injects an unexplained ball displacement and verifies the recorded actor, pose change and source. Ordinary collision impulses and legitimate attachment transitions can also produce records. The visitor root now uses the same detector with a fresh baseline on embodied arrival. A DX12 fixture verified arrival without a position flag and detection of a deliberately injected displacement under Robin's visitor ID. The physical visit and live camera dream regressions also passed in `Logs/v74-visitor-and-camera.xml`. Limb coverage, visitor attachment and complete contact and support traces remain open.
 - Research presentation now adds both learners' distal hand and foot rigidbodies to the diagnostic ring. The event stores measured hand-anchor load or foot reaction with the limb sample. The DX12 fixture detected one injected foot displacement with its support context. Keyframe and ocular advancement now require a completed world tick, and the world tick selects the scheduled eye pair so the sampling order survives restore. The four targeted continuity, live RGB, gaze experiment and clock cases passed in `v74-continuity-targeted.xml`. Coordinated faster-than-real-time physics and full cross-speed equivalence remain open.
 - Unity EditMode passed 252/252. DX12 PlayMode passed 19 with three existing explicit research skips. Bedtime research remains in the untouched local stash `2b7ce4b`.
+
+### P1-D adult speech geometry
+
+- Routine adult speech now feeds the existing acoustic path using measured head and ear positions for the Unity family. The headless path retains its reference positions. The controlled test confirmed separate received levels for near and far learners and preserved the vocabulary gate for passive speech.
+- Release .NET passed 273/273 after this change. The targeted Unity EditMode language suite passed 10/10 and the DX12 active-teaching test passed with its added live ear assertion. See `v74-native-speech-final.trx`, `v74-native-speech-EditMode.xml` and `v74-native-speech-PlayMode.xml`.
+- This advances acoustic grounding of adult conversation. Independent responsibilities, meal preparation, cleaning, shared visitor activities and live adaptive dialogue remain open.
 
 ### P1-D adult furniture detours
 

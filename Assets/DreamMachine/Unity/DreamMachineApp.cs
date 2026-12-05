@@ -255,6 +255,7 @@ namespace DreamMachine.UnityBridge
             int budget = _preset == QualityPreset.Phone ? 40 : _preset == QualityPreset.Laptop ? 140 : 500;
             float budgetMs = _preset == QualityPreset.Phone ? 8f : _preset == QualityPreset.Laptop ? 14f : 22f;
             bool nativeHousehold = _sim.Home != null;
+            if (nativeHousehold) _sim.Conversation.NativeSpeechPosition ??= NativeSpeechPosition;
             int beforeTick = _sim.TickCount;
             int nativePlan = nativeHousehold ? _governor.PlanNative(real, WorldSimulation.Dt, elapsedPhysics) : 0;
             int ran = 0;

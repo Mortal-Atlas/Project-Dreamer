@@ -23,6 +23,15 @@ namespace DreamMachine.UnityBridge
         Slider _masterSlider, _voiceSlider, _ambienceSlider, _musicSlider;
         Text _muteButtonLabel;
 
+        System.Numerics.Vector2? NativeSpeechPosition(int seat)
+        {
+            var rig = _livingActors[seat]?.Body;
+            var pose = rig == null ? null : rig.RigPivot(seat < FamilySeats.Son ? "head" : "leftEar");
+            if (pose == null) return null;
+            Vector3 point = pose.position;
+            return new System.Numerics.Vector2(point.x, point.z);
+        }
+
         void LateUpdate()
         {
             if (!_ready || _sim == null || _sim.Skeleton == null) return;

@@ -69,6 +69,7 @@ namespace DreamMachine.Social
         public int MentorToLearnerCount { get; private set; }
         public int LearnerVocalizationCount { get; private set; }
         public SpeechUtterance LastUtterance { get; private set; }
+        public Func<int, System.Numerics.Vector2?> NativeSpeechPosition { get; set; }
 
         public bool TryGetActive(float simSeconds, out SpeechUtterance utterance)
         {
@@ -184,11 +185,18 @@ namespace DreamMachine.Social
 
         void DeliverToAvailableLearners(WorldSimulation sim, in SpeechUtterance utt)
         {
+            System.Numerics.Vector2? speaker = NativeSpeechPosition == null
+                ? new System.Numerics.Vector2(-1.2f + utt.SpeakerSeat * .8f, 1.4f)
+                : NativeSpeechPosition(utt.SpeakerSeat);
+            if (!speaker.HasValue) return;
             for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
             {
+                System.Numerics.Vector2? listener = NativeSpeechPosition == null
+                    ? new System.Numerics.Vector2(seat == FamilySeats.Son ? -.44f : .44f, 1.42f)
+                    : NativeSpeechPosition(seat);
+                if (!listener.HasValue) continue;
                 DeliverToLearnerEars(utt, sim.Skeleton.Ears[seat], sim.Skeleton.Occlusion,
-                    -1.2f + utt.SpeakerSeat * 0.8f, 1.4f,
-                    seat == FamilySeats.Son ? -0.44f : 0.44f, 1.42f);
+                    speaker.Value.X, speaker.Value.Y, listener.Value.X, listener.Value.Y);
             }
         }
     }
