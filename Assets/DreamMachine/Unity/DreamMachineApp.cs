@@ -310,6 +310,7 @@ namespace DreamMachine.UnityBridge
             OrbitCamera();
             BillboardLabels();
             bool livedTick = nativeHousehold && _sim.TickCount > beforeTick;
+            UpdateShelfPlayback(livedTick);
             if (livedTick) StepLearnerEyes();
             if (livedTick && !_sim.IsNight && _sim.TickCount % 20 == 0)
                 CaptureDreamKeyframe();
@@ -1533,6 +1534,7 @@ namespace DreamMachine.UnityBridge
 
         void OnDestroy()
         {
+            StopShelfPlayback();
             if (_dreamKeyframe != null) Destroy(_dreamKeyframe);
             if (_ocularPreview != null) Destroy(_ocularPreview);
             if (_ocularDream != null) Destroy(_ocularDream);

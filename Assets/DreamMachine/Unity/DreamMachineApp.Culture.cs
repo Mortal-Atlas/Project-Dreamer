@@ -28,12 +28,11 @@ namespace DreamMachine.UnityBridge
             RefreshLife();
         }
 
-        void OpenShelfFile()
+        void PlaySelectedShelfTitle()
         {
             if (!_researchPresentation || !_shelfVisible) return;
             var items = _sim.Home.LibraryShelf.Items;
-            string path = items[_shelfCursor % items.Count].LocalPath;
-            if (path != null) Application.OpenURL(new Uri(path).AbsoluteUri);
+            TryPlayShelfTitle(items[_shelfCursor % items.Count].Id);
         }
 
         void LoadShelf()

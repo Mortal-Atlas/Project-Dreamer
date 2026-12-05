@@ -20,6 +20,19 @@ namespace DreamMachine.Libraries
         public string Rights { get; }
         public string LocalPath { get; }
         public string Digest { get; }
+        public bool HasPresentation => LocalPath != null || Medium == EducationalMedium.Book || Medium == EducationalMedium.Lesson;
+
+        public bool VerifyFile()
+        {
+            if (LocalPath == null) return false;
+            var file = new FileInfo(LocalPath);
+            if (!file.Exists || file.Length == 0 || file.Length > 64 * 1024 * 1024 ||
+                (file.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            using var stream = file.OpenRead();
+            using var hash = SHA256.Create();
+            string digest = BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "");
+            return string.Equals(Digest, digest, StringComparison.OrdinalIgnoreCase);
+        }
 
         internal EducationalItem(string id, string title, EducationalMedium medium, MediaClaim claim, string topic,
             string excerpt, string rights, string localPath = null, string digest = null)
@@ -101,11 +114,9 @@ namespace DreamMachine.Libraries
             var info = new FileInfo(path);
             if (!info.Exists || info.Length == 0 || info.Length > 64 * 1024 * 1024 ||
                 (info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
-            using var stream = File.OpenRead(path);
-            using var hashing = SHA256.Create();
-            string digest = BitConverter.ToString(hashing.ComputeHash(stream)).Replace("-", "");
-            if (!string.Equals(sha256, digest, StringComparison.OrdinalIgnoreCase)) return false;
-            _items.Add(new EducationalItem(id, title, medium, claim, topic ?? "", excerpt ?? "", rights, path, digest));
+            var item = new EducationalItem(id, title, medium, claim, topic ?? "", excerpt ?? "", rights, path, sha256);
+            if (!item.VerifyFile()) return false;
+            _items.Add(item);
             return true;
         }
     }
@@ -113,12 +124,20 @@ namespace DreamMachine.Libraries
     public sealed class CulturalStudy
     {
         string _pending = "", _lastItem = "", _lastExposure = "";
+        string _requestedPresentation = "";
+        int _requestedAt;
         int _next, _lastDay = -1, _recalledDay = -1;
         int _questionTick = -1, _questionSequence;
         string _questionTopic = "";
         public string LatestItem => _lastItem;
         public string LatestExposure => _lastExposure;
         public string PendingItem => _pending;
+        public string TakePresentationRequest(int tick)
+        {
+            string requested = _requestedPresentation;
+            _requestedPresentation = "";
+            return tick - _requestedAt <= 200 ? requested : "";
+        }
         internal string QuestionTopic => _questionTopic;
         internal bool QuestionWasEmitted => _questionSequence > 0;
 
@@ -145,7 +164,7 @@ namespace DreamMachine.Libraries
         }
 
         internal bool SelectOrRead(EducationalShelf shelf, LibraryThree history, int tick, int day, float energy,
-            float curiosity, int seed, string context, out EducationalItem read)
+            float curiosity, int seed, string context, out EducationalItem read, bool presentable = false)
         {
             read = null;
             if (tick < _next) return false;
@@ -162,6 +181,12 @@ namespace DreamMachine.Libraries
                     return false;
                 }
                 _lastItem = item.Id;
+                if (presentable && item.HasPresentation)
+                {
+                    _requestedPresentation = item.Id;
+                    _requestedAt = tick;
+                }
+                if (item.Excerpt.Length == 0) return true;
                 _lastExposure = $"shelf:read:{tick}";
                 _lastDay = day;
                 history.AppendExperience(_lastExposure, item.Excerpt,
@@ -200,7 +225,7 @@ namespace DreamMachine.Libraries
             for (int i = 0; i < shelf.Items.Count; i++)
             {
                 var item = shelf.Items[i];
-                if (item.Excerpt.Length == 0) continue;
+                if (item.Excerpt.Length == 0 && (!presentable || !item.HasPresentation)) continue;
                 int score = ((seed + tick / 250 + 3 * i) & 7) - (item.Id == _lastItem ? 6 : 0) +
                     (item.Topic == context ? 5 : 0);
                 if (score <= best) continue;
@@ -218,7 +243,8 @@ namespace DreamMachine.Libraries
         {
             ["pending"] = _pending, ["item"] = _lastItem, ["exposure"] = _lastExposure, ["next"] = _next,
             ["day"] = _lastDay, ["recall"] = _recalledDay, ["questionTick"] = _questionTick,
-            ["questionSequence"] = _questionSequence, ["questionTopic"] = _questionTopic
+            ["questionSequence"] = _questionSequence, ["questionTopic"] = _questionTopic,
+            ["presentation"] = _requestedPresentation, ["requestedAt"] = _requestedAt
         };
 
         internal static CulturalStudy FromData(Dictionary<string, object> data) => new CulturalStudy
@@ -228,7 +254,9 @@ namespace DreamMachine.Libraries
             _lastDay = MiniJson.AsInt(data["day"]), _recalledDay = MiniJson.AsInt(data["recall"]),
             _questionTick = data.TryGetValue("questionTick", out var tick) ? MiniJson.AsInt(tick) : -1,
             _questionSequence = data.TryGetValue("questionSequence", out var sequence) ? MiniJson.AsInt(sequence) : 0,
-            _questionTopic = data.TryGetValue("questionTopic", out var topic) ? MiniJson.AsString(topic) : ""
+            _questionTopic = data.TryGetValue("questionTopic", out var topic) ? MiniJson.AsString(topic) : "",
+            _requestedPresentation = data.TryGetValue("presentation", out var requested) ? MiniJson.AsString(requested) : "",
+            _requestedAt = data.TryGetValue("requestedAt", out var time) ? MiniJson.AsInt(time) : 0
         };
     }
 }

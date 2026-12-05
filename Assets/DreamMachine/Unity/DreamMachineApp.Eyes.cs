@@ -143,6 +143,7 @@ namespace DreamMachine.UnityBridge
                 preferRight: state != null && state.EyePreference > 0f);
             if (remember && state != null && (state.LeftOpen || state.RightOpen))
             {
+                if (actor.State.Culture != null) ObserveShelfImage(actor);
                 _stereo.ApplyOptics(_stereo.Fused, _processed, state, tangent);
                 Vector3 forward = head.forward;
                 float? heading = forward.x * forward.x + forward.z * forward.z >= .04f

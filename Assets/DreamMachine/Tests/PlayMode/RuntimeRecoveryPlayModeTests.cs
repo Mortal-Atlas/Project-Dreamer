@@ -2779,6 +2779,118 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ShelfPlaybackProducesRetinalAndAcousticEvidenceFromLocalFiles()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Shelf image needs rendering.");
+            _appGo = new GameObject("DreamMachineShelfPlaybackTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            var world = app.Simulation;
+            var student = world.Find("son").State;
+            student.Culture = new DreamMachine.Libraries.CulturalStudy();
+            SegmentedBody rig = null;
+            foreach (var candidate in Object.FindObjectsByType<SegmentedBody>(FindObjectsSortMode.None))
+                if (candidate.PersonId == "son") rig = candidate;
+            Assert.IsNotNull(rig);
+
+            string folder = Path.Combine(Application.temporaryCachePath, "shelf-" + System.Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            string imagePath = Path.Combine(folder, "card.png"), audioPath = Path.Combine(folder, "tone.wav");
+            string videoFixture = System.Environment.GetEnvironmentVariable("DREAMER_TEST_LIBRARY_VIDEO");
+            try
+            {
+                var image = new Texture2D(8, 8, TextureFormat.RGBA32, false);
+                var red = new Color32[64];
+                for (int i = 0; i < red.Length; i++) red[i] = new Color32(230, 15, 10, 255);
+                image.SetPixels32(red);
+                image.Apply();
+                File.WriteAllBytes(imagePath, image.EncodeToPNG());
+                Object.Destroy(image);
+                using (var wave = new BinaryWriter(File.OpenWrite(audioPath)))
+                {
+                    const int rate = 16000, bytes = rate * 3 * 2;
+                    wave.Write(Encoding.ASCII.GetBytes("RIFF")); wave.Write(36 + bytes);
+                    wave.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); wave.Write(16);
+                    wave.Write((short)1); wave.Write((short)1); wave.Write(rate); wave.Write(rate * 2);
+                    wave.Write((short)2); wave.Write((short)16);
+                    wave.Write(Encoding.ASCII.GetBytes("data")); wave.Write(bytes);
+                    for (int i = 0; i < rate * 3; i++) wave.Write((short)(12000 * Mathf.Sin(i * 2f * Mathf.PI * 440f / rate)));
+                }
+
+                Add("color-card", imagePath, DreamMachine.Libraries.EducationalMedium.Image);
+                Add("test-tone", audioPath, DreamMachine.Libraries.EducationalMedium.Audio);
+                Assert.IsTrue(app.TryPlayShelfTitle("color-card"));
+                for (int i = 0; i < 210 && Find("firsthand-media-vision", "color-card") == null; i++)
+                {
+                    PlaceForView();
+                    yield return new WaitForFixedUpdate();
+                    yield return null;
+                }
+                var visual = Find("firsthand-media-vision", "color-card");
+                Assert.IsNotNull(visual);
+                var color = System.Text.RegularExpressions.Regex.Match(visual.Appendices[0].Evidence, "retinalRgb=#([0-9A-F]{6})");
+                Assert.IsTrue(color.Success);
+                int rgb = System.Convert.ToInt32(color.Groups[1].Value, 16);
+                Assert.Greater(rgb >> 16, ((rgb >> 8) & 255) + 40, "The eye sample must contain the actual red card.");
+
+                Assert.IsTrue(app.TryPlayShelfTitle("test-tone"));
+                for (int i = 0; i < 210 && Find("firsthand-media-audio", "test-tone") == null; i++)
+                {
+                    PlaceForView();
+                    yield return new WaitForFixedUpdate();
+                    yield return null;
+                }
+                Assert.IsNotNull(Find("firsthand-media-audio", "test-tone"));
+                Assert.IsNull(Find("library-i-excerpt-exposure", "test-tone"));
+                Assert.IsFalse(student.Infant.Milestones.Walking);
+                if (!string.IsNullOrEmpty(videoFixture))
+                {
+                    Add("blue-clip", videoFixture, DreamMachine.Libraries.EducationalMedium.Movie, Path.GetDirectoryName(videoFixture));
+                    Assert.IsTrue(app.TryPlayShelfTitle("blue-clip"));
+                    for (int i = 0; i < 400 && Find("firsthand-media-vision", "blue-clip") == null; i++)
+                    {
+                        PlaceForView();
+                        yield return new WaitForFixedUpdate();
+                        yield return null;
+                    }
+                    var video = Find("firsthand-media-vision", "blue-clip");
+                    Assert.IsNotNull(video);
+                    var frame = System.Text.RegularExpressions.Regex.Match(video.Appendices[0].Evidence, "retinalRgb=#([0-9A-F]{6})");
+                    Assert.IsTrue(frame.Success);
+                    int videoRgb = System.Convert.ToInt32(frame.Groups[1].Value, 16);
+                    Assert.Greater(videoRgb & 255, (videoRgb >> 16) + 40, "The eye sample must contain the decoded blue frame.");
+                }
+            }
+            finally
+            {
+                File.Delete(imagePath);
+                File.Delete(audioPath);
+                Directory.Delete(folder);
+            }
+
+            void PlaceForView()
+            {
+                var head = rig.RigPivot("head");
+                var stage = app.ShelfPresentation;
+                if (stage != null) stage.SetPositionAndRotation(head.position + head.forward * .32f, head.rotation);
+            }
+            void Add(string id, string path, DreamMachine.Libraries.EducationalMedium medium, string root = null)
+            {
+                using var hash = System.Security.Cryptography.SHA256.Create();
+                string digest = System.BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(path))).Replace("-", "");
+                Assert.IsTrue(world.Home.LibraryShelf.TryAdmitLocal(root ?? folder, id, Path.GetFileName(path), id, medium,
+                    DreamMachine.Libraries.MediaClaim.FactualClaim, "", "", "Original test fixture", digest));
+            }
+            DreamMachine.Libraries.BeliefRecord Find(string source, string id)
+            {
+                foreach (var item in student.Library.Beliefs.Values)
+                    if (item.Source == source && item.Appendices[0].Evidence.Contains($"catalog={id};")) return item;
+                return null;
+            }
+        }
+
+        [UnityTest]
         public IEnumerator DreamHypothesisSelectsAnActualBinocularGazeCommand()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Waking RGB requires rendering.");

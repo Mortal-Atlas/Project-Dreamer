@@ -8,6 +8,7 @@ namespace DreamMachine.Sim
     {
         EducationalShelf _educationalShelf;
         public EducationalShelf LibraryShelf => _educationalShelf ??= new EducationalShelf();
+        public bool CanPresentShelfMedia { get; set; }
 
         internal void StepCulturalReplies(int tick)
         {
@@ -53,7 +54,7 @@ namespace DreamMachine.Sim
             string context = person.LastActual >= 0 ? Topic(_memory[person.LastActual].Activity) : "";
             var study = child.State.Culture;
             if (!study.SelectOrRead(LibraryShelf, child.State.Library, tick, _world.DayIndex, child.Body.Energy,
-                    child.State.Emotions.Curiosity, person.Spec.BirthSeed, context, out var read))
+                    child.State.Emotions.Curiosity, person.Spec.BirthSeed, context, out var read, CanPresentShelfMedia))
                 return false;
 
             if (read != null && (read.Topic == "containers" || read.Topic == "patterns") &&

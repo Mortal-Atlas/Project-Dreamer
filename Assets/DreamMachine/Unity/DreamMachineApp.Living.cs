@@ -1116,7 +1116,7 @@ namespace DreamMachine.UnityBridge
                     shelf.offsetMin = shelf.offsetMax = Vector2.zero;
                     AddTimeButton(shelf, "Shelf study", 0f, .34f, ToggleShelfStudy);
                     AddTimeButton(shelf, "Next title", .34f, .67f, NextShelfTitle);
-                    AddTimeButton(shelf, "Open file", .67f, 1f, OpenShelfFile);
+                    AddTimeButton(shelf, "Play title", .67f, 1f, PlaySelectedShelfTitle);
                 }, () => _lifeText = null, RefreshLife);
         }
 
