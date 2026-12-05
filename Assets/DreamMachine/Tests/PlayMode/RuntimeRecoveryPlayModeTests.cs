@@ -2596,12 +2596,16 @@ namespace DreamMachine.PlayModeTests
             Assert.IsTrue(heardReply, "Robin must answer after the greeting.");
             Assert.IsTrue(robin == null, $"Robin must walk out (position={robin?.WorldPosition}, " +
                 $"clock={sim.SimSeconds:F2}, present={sim.Skeleton.Visit.Present}).");
+            string episode = $"visitor:1:visit:{sim.Skeleton.Visit.ArriveTick}";
+            string witness = sim.Find("son").State.Library.GetOrNull(episode) != null ? "son" : "daughter";
+            Assert.IsNotNull(sim.Find(witness).State.Library.GetOrNull(episode), "At least one learner in the house must hear the visit.");
             app.PauseSimulation();
             app.SaveAll();
             app.RestoreWorld();
             yield return null;
             Assert.AreNotSame(sim, app.Simulation);
             Assert.IsTrue(app.Simulation.Skeleton.Visit.ParentGreeted);
+            Assert.AreEqual("native-visitor-episode", app.Simulation.Find(witness).State.Library.GetOrNull(episode).Source);
             Assert.AreEqual(sim.Skeleton.Visit.LeaveTick, app.Simulation.Skeleton.Visit.LeaveTick);
         }
 

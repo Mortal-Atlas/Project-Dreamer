@@ -401,16 +401,31 @@ namespace DreamMachine.Sim
         public void ObserveVisitorSpeech(in SpeechUtterance utterance, int visitorId, int learnerSeat,
             float speakerX, float speakerZ, float listenerX, float listenerZ)
         {
-            if (Skeleton == null || visitorId <= 0 || learnerSeat < FamilySeats.Son || learnerSeat >= FamilySeats.Count)
+            if (Skeleton == null || visitorId <= 0 || learnerSeat < FamilySeats.Son || learnerSeat >= FamilySeats.Count ||
+                utterance.SpeakerSeat != FamilySeats.Count || utterance.Phonemes == null || utterance.Phonemes.Length == 0)
+                return;
+            var visit = Skeleton.Visit;
+            if (visit.VisitorNameId != visitorId || !visit.ParentGreeted || utterance.Tick < visit.ArriveTick ||
+                SimSeconds < utterance.StartSimSeconds || SimSeconds >= utterance.StartSimSeconds + utterance.DurationSec)
                 return;
             SimChild learner = Find(FamilySeats.Keys[learnerSeat]);
             if (learner == null) return;
+
+            string experience = $"visitor:{visitorId}:visit:{visit.ArriveTick}";
+            if (learner.State.Library.GetOrNull(experience) != null) return;
             float level = Conversation.DeliverToLearnerEars(utterance, Skeleton.Ears[learnerSeat],
                 Skeleton.Occlusion, speakerX, speakerZ, listenerX, listenerZ);
-            if (level >= 0.12f)
-                learner.State.Library.AppendExperience($"visitor:{visitorId}:heard", "Heard the neighbor",
-                    FormattableString.Invariant($"heardLevel={level:F3}, utterance={utterance.SequenceId}"),
-                    level, TickCount, "native-visitor-speech");
+            if (level < 0.12f) return;
+
+            string person = $"visitor:{visitorId}:heard";
+            var previous = learner.State.Library.GetOrNull(person);
+            int? previousTick = previous == null ? null : previous.Appendices[previous.Appendices.Count - 1].Timestamp;
+            string evidence = FormattableString.Invariant(
+                $"heardLevel={level:F3}, utterance={utterance.SequenceId}, episode={experience}, previousHeardAt={previousTick}");
+            learner.State.Library.AppendExperience(experience, "Heard the neighbor during a visit",
+                evidence, level, TickCount, "native-visitor-episode");
+            learner.State.Library.AppendExperience(person, "Heard the neighbor",
+                evidence, level, TickCount, "native-visitor-speech");
         }
 
         /// <summary>

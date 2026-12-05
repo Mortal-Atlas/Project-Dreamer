@@ -142,6 +142,9 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 
 ## P1-D embodied neighbor checkpoint
 
+- Each learner's Library III now keeps an individual record of an audible visit and links it to the last visit they heard. An active visitor utterance and the existing measured acoustic threshold are required. Scheduling alone and inaudible speech leave no visit memory. Repeated delivery during the same visit yields one encounter.
+- The full Release .NET suite passed 270/270. A controlled test checked two audible visits linked across reload and rejected an inaudible visit. The targeted DX12 case recorded a learner hearing actual Robin speech at the doorway and restored the record after Robin physically departed. See `v74-visitor-final.trx` and `v74-visitor-episodes-PlayMode.xml`. Shared visitor activities and independent adult routines remain open.
+
 - Robin reuses the scheduled visitor roster identity and the grounded adult rig. The neighbor approaches the south doorway, and Merlin can meet her when his caregiving assignment is idle. The greeting and reply are queued after the two rigs reach speaking distance. A queued reply no longer hides the currently active greeting.
 - The active visitor utterance can reach each learner through the existing acoustic occlusion model using the actors' measured positions. Audible replies append a source-tagged experience to the learner's Library III. This records exposure to speech.
 - Release .NET passed 242/242. Matched CLI medians were 5,834.8 ticks/s base and 5,782.4 ticks/s living, versus 5,775.6 and 5,680.0 at `0146906`. The living run still allocated 394,152 B and wrote a 33,107 B checkpoint.

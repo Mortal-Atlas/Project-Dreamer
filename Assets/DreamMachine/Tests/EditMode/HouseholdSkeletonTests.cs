@@ -80,6 +80,44 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void HeardVisitorEpisodesLinkOnlyActualAudibleVisitsAcrossRestore()
+        {
+            WorldSimulation world = World();
+            world.Tick();
+            int first = world.TickCount;
+            Assert.IsTrue(VisitorRoster.TryArrive(TownContract.AttachmentAgeDays, 0, first, out world.Skeleton.Visit));
+            var arthur = world.Find("son").State.Library;
+            Assert.IsNull(arthur.GetOrNull("visitor:1:heard"));
+            var reply = VisitorReply(world);
+            world.SimSeconds = reply.StartSimSeconds;
+            world.ObserveVisitorSpeech(reply, 1, FamilySeats.Son, 0, 0, 100, 100);
+            Assert.IsNull(arthur.GetOrNull("visitor:1:heard"));
+
+            world.ObserveVisitorSpeech(reply, 1, FamilySeats.Son, 0, 0, 0, 0);
+            world.ObserveVisitorSpeech(reply, 1, FamilySeats.Son, 0, 0, 0, 0);
+            Assert.AreEqual(1, arthur.GetOrNull("visitor:1:heard").Appendices.Count);
+            Assert.IsNotNull(arthur.GetOrNull($"visitor:1:visit:{first}"));
+            Assert.IsNull(world.Find("daughter").State.Library.GetOrNull("visitor:1:heard"));
+
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            world.Tick();
+            int second = world.TickCount;
+            Assert.IsTrue(VisitorRoster.TryArrive(TownContract.AttachmentAgeDays, 0, second, out world.Skeleton.Visit));
+            reply = VisitorReply(world);
+            world.SimSeconds = reply.StartSimSeconds;
+            world.ObserveVisitorSpeech(reply, 1, FamilySeats.Son, 0, 0, 0, 0);
+            arthur = world.Find("son").State.Library;
+            Assert.AreEqual(2, arthur.GetOrNull("visitor:1:heard").Appendices.Count);
+            var encounter = arthur.GetOrNull($"visitor:1:visit:{second}");
+            Assert.AreEqual("native-visitor-episode", encounter.Source);
+            StringAssert.Contains($"previousHeardAt={first}", encounter.Appendices[0].Evidence);
+
+            static SpeechUtterance VisitorReply(WorldSimulation world) => world.Conversation.Emit(world.TickCount,
+                world.SimSeconds, FamilySeats.Count, FamilySeats.Father, UtteranceKind.MentorToMentor,
+                SpeechProsody.Warm, "Good to see you.", .6f);
+        }
+
+        [Test]
         public void EndRunStopsTheClockAndBlockedClipsDoNotMoveTheBaby()
         {
             WorldSimulation world = World();
