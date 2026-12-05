@@ -212,6 +212,7 @@ namespace DreamMachine.Sim
                     return;
                 }
             }
+            if (p.Child?.State.Culture != null && TryCulture(index, tick)) return;
 
             // Recent observed actions are candidates. They never increment independent practice.
             if (p.Child != null && p.ObservedSource >= 0 && p.ObservedSource != p.LastImitation && tick - _memory[p.ObservedSource].Tick < 220)

@@ -22,6 +22,12 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 - In the matched seed-41 headless household, no added resistance yielded 56 successes in 57 attempts. Fixed yielded 58 in 59 with 16 interruptions. Adaptive yielded 57 in 58 with 13 interruptions. The groups diverged in which opportunities arose. This verifies the measurement path and checkpoint recovery. Evidence for better retention, live executive behavior and improved task performance remains open.
 - Release .NET passed 262/262 and Unity EditMode passed 263/263 for this slice. See `v74-focus.trx` and `v74-focus-EditMode.xml`.
 
+### B.33 offline Library I shelf
+
+- In research presentation, **Shelf study** enables the current learner. The learner can choose a short original story, lesson or opinion, leave without reading and recall an earlier shelf exposure. Relevant lived household attempts can prompt a question or an unverified interpretation. Questions use the existing local speech stream with a nearby adult and keep their template and exposure source in the record.
+- The researcher can add an authorized book, image, music, audio, movie or lesson to the local `education/catalog.json` under Unity persistent data. Each `items` row uses `id`, `file`, `title`, `medium`, `claim`, `topic`, optional `excerpt`, `rights` and `sha256`. Files reside next to the catalog. **Next title** browses admitted entries, and **Open file** opens a researcher-selected local file in its system viewer. The learner's current input is the labeled excerpt. Raw audio and image/movie observation, responsive discussion and held-out interpretation remain open.
+- The controlled household chose and recalled excerpts through reload and retained separate fiction, factual-claim, opinion and personal experience sources. The catalog tests covered all six media types as declarations, along with rights and digest rejection. Unity EditMode passed 265/265. See `v74-shelf-EditMode.xml`.
+
 ### P2 binocular vision and ocular control
 
 - Each learner's two RGB views sample the physical eye pivots independently. The pivots inherit measured head motion and the procedural head's developmental scale. Ocular commands rotate each eye within bounded horizontal and vertical ranges. Optional checkpoint data preserves gaze, attention, optical focus, pupil response and the currently selected ocular behavior.

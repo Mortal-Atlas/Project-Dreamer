@@ -86,6 +86,7 @@ namespace DreamMachine.Development
         public CameraWorldModel CameraModel;
         public OcularState Ocular;
         public Concentration Concentration;
+        public CulturalStudy Culture;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -192,6 +193,7 @@ namespace DreamMachine.Development
             if (CameraModel != null) snapshot["cameraModel"] = CameraModel.ToData();
             if (Ocular != null) snapshot["ocular"] = Ocular.ToData();
             if (Concentration != null) snapshot["concentration"] = Concentration.ToData();
+            if (Culture != null) snapshot["culture"] = Culture.ToData();
             return snapshot;
         }
 
@@ -249,6 +251,8 @@ namespace DreamMachine.Development
                 state.Ocular = OcularState.FromData(MiniJson.AsObject(ocular));
             if (data.TryGetValue("concentration", out var concentration))
                 state.Concentration = Concentration.FromData(MiniJson.AsObject(concentration));
+            if (data.TryGetValue("culture", out var culture))
+                state.Culture = CulturalStudy.FromData(MiniJson.AsObject(culture));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

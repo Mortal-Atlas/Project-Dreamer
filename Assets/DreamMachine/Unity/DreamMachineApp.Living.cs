@@ -1071,7 +1071,7 @@ namespace DreamMachine.UnityBridge
                     _lifeText.resizeTextForBestFit = true;
                     _lifeText.resizeTextMinSize = 12;
                     _lifeText.resizeTextMaxSize = 20;
-                    _lifeText.rectTransform.anchorMin = new Vector2(.05f, .30f);
+                    _lifeText.rectTransform.anchorMin = new Vector2(.05f, .39f);
                     _lifeText.rectTransform.anchorMax = new Vector2(.95f, .96f);
                     _lifeText.rectTransform.offsetMin = _lifeText.rectTransform.offsetMax = Vector2.zero;
                     var controls = new GameObject("Experience controls", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -1109,6 +1109,13 @@ namespace DreamMachine.UnityBridge
                         state.Concentration = new Mind.Concentration((Mind.ResistanceMode)((mode + 1) % 3));
                         RefreshLife();
                     });
+                    var shelf = new GameObject("Library I controls", typeof(RectTransform)).GetComponent<RectTransform>();
+                    shelf.SetParent(parent, false);
+                    shelf.anchorMin = new Vector2(.03f, .30f); shelf.anchorMax = new Vector2(.97f, .39f);
+                    shelf.offsetMin = shelf.offsetMax = Vector2.zero;
+                    AddTimeButton(shelf, "Shelf study", 0f, .34f, ToggleShelfStudy);
+                    AddTimeButton(shelf, "Next title", .34f, .67f, NextShelfTitle);
+                    AddTimeButton(shelf, "Open file", .67f, 1f, OpenShelfFile);
                 }, () => _lifeText = null, RefreshLife);
         }
 
@@ -1130,6 +1137,16 @@ namespace DreamMachine.UnityBridge
                 text.AppendLine($"{_babies[_focus].Spec.DisplayName} focus | {focus.Mode} | {focus.Interruptions} interruptions");
                 if (focus.Interruptions > 0)
                     text.AppendLine($"{focus.LastThought} / {focus.LastResponse} | {focus.SuccessfulOutcomes}/{focus.ActionOutcomes} outcomes");
+            }
+            if (_researchPresentation && _shelfVisible)
+            {
+                var entry = home.LibraryShelf.Items[_shelfCursor % home.LibraryShelf.Items.Count];
+                var learner = _babies.Count == 0 ? null : _babies[_focus];
+                var study = learner?.State.Culture;
+                text.AppendLine($"Library I | {entry.Title} | {entry.Medium}, {entry.Claim}");
+                if (entry.Excerpt.Length > 0) text.AppendLine(entry.Excerpt);
+                if (learner != null)
+                    text.AppendLine($"{learner.Spec.DisplayName} | {(study == null ? "study off" : study.PendingItem.Length > 0 ? study.PendingItem : study.LatestItem)}");
             }
             if (_researchPresentation && _babies.Count > 0 && _babies[_focus].State.Ocular is { } ocular)
             {
