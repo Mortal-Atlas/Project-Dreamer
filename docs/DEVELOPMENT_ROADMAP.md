@@ -12,7 +12,7 @@ Project Dreamer tests whether practical wisdom can develop through embodied prac
 
 Advance P1-D and P2 independently wherever dependencies allow. This backlog replaces the sequential gate in B.26. Independent walking, stacking and native-pressure recovery remain explicit research blockers. After three materially different unsuccessful investigations, record the original criterion, approaches, traces and remaining dependencies. Keep the checkpoint safe and advance another track.
 
-The current [checkpoint](CONTINUATION_CHECKPOINT.md) records the first concentration comparison, offline shelf and scaffolded dialogue, dream-selected waking gaze experiment, and native limb observations. Advance these into held-out tasks, raw audiovisual intake and comparable physical outcomes. Keep physical chores, adult responsibilities, town activities and the causally complete native clock on independent work paths.
+The current [checkpoint](CONTINUATION_CHECKPOINT.md) records matched concentration withdrawal with a neutral result, local audio and rendered image and video exposure, scaffolded shelf discussion, dream-selected waking gaze, and the first contact-based self-model. Advance these into held-out tasks, book manipulation, comprehension, and physical exploration under changed conditions. Keep physical chores, adult responsibilities, town activities and the causally complete native clock on independent work paths.
 
 | Track | Next implementation slice | Acceptance evidence |
 | --- | --- | --- |

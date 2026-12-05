@@ -50,6 +50,9 @@ namespace DreamMachine.UnityBridge
             public HouseholdAvatar LocalAvatar;
             public OcularState EyeState;
             public Vector3 EyeHeadAngles;
+            public Vector3 ReachViewPosition;
+            public Quaternion ReachViewRotation;
+            public int ReachViewTick = -1;
             public int EyeTick;
             public readonly List<PoseFrame> Seen = new List<PoseFrame>();
         }

@@ -1,6 +1,8 @@
 using DreamMachine.Body;
 using DreamMachine.Development;
+using DreamMachine.Mind;
 using DreamMachine.Sim;
+using DreamMachine.Vision;
 using UnityEngine;
 
 namespace DreamMachine.UnityBridge
@@ -17,6 +19,7 @@ namespace DreamMachine.UnityBridge
             public Vector3 StartObject, StartPalm, FilteredGoal, Direction, PerceivedObject, PerceivedStack, ReachJitter;
             public float Pressure;
             public int SupportAtRelease, ContactAtStart;
+            public ReachPrediction? ReachPrediction;
         }
 
         readonly SquireAttempt[] _squireAttempts = new SquireAttempt[2];
@@ -72,7 +75,61 @@ namespace DreamMachine.UnityBridge
             if (!exploring && !target.HasValue && (!acting || state.Activity != HomeActivity.Stack)) return;
             var intent = target.HasValue ? ManipulationIntent.Open : state.Activity == HomeActivity.Stack
                 ? ManipulationIntent.Stack : infant.Milestones.Crawling ? ManipulationIntent.Carry : ManipulationIntent.Explore;
+            if (!target.HasValue && intent == ManipulationIntent.Explore && TryVisualReach(seat, driver, infant)) return;
             if (!BeginManipulation(seat, driver, infant, intent, target)) _nextExploration[slot] = Time.fixedTime + .5f;
+        }
+
+        bool TryVisualReach(int seat, EmbodimentDriver driver, InfantState infant)
+        {
+            var actor = _livingActors[seat];
+            var model = actor.State?.CameraModel;
+            if (model == null || _sim.TickCount - actor.ReachViewTick > 20 ||
+                model.LastObservedTick != actor.ReachViewTick) return false;
+            var head = actor.Body.RigPivot("head");
+            if (head == null || Vector3.Distance(head.position, actor.ReachViewPosition) > .05f ||
+                Quaternion.Angle(head.rotation, actor.ReachViewRotation) > 10f) return false;
+            var self = actor.State.ReachModel;
+            CameraWorldModel.ImageTrack selected = null;
+            HouseholdBody target = default;
+            float best = float.NegativeInfinity;
+            foreach (var track in model.Tracks)
+            {
+                if (track.MissedViews != 0 || track.Tick != actor.ReachViewTick || track.Confidence < .50f) continue;
+                var expected = self?.Predict(track);
+                float score = track.Confidence + .15f * (expected?.Probability ?? .5f) +
+                    .10f * (expected?.Uncertainty ?? 1f);
+                if (score <= best) continue;
+                float optical = EyeProjectionTangent;
+                Vector3 ray = actor.ReachViewRotation * new Vector3(
+                    (2f * track.X - 1f) * optical * BinocularVision.Width / BinocularVision.Height,
+                    (2f * track.Y - 1f) * optical, 1f);
+                if (!ReadTouchableRay(actor, head.position, ray.normalized, out var hit)) continue;
+                selected = track; target = hit; best = score;
+            }
+            if (selected == null || !BeginManipulation(seat, driver, infant, ManipulationIntent.Explore, target)) return false;
+            self ??= new ReachSelfModel();
+            actor.State.ReachModel = self;
+            _squireAttempts[seat - 2].ReachPrediction = self.Predict(selected);
+            return true;
+        }
+
+        bool ReadTouchableRay(Actor actor, Vector3 origin, Vector3 direction, out HouseholdBody body)
+        {
+            body = default;
+            int hits = Physics.RaycastNonAlloc(origin, direction, _toySightHits, .75f, ~0, QueryTriggerInteraction.Ignore);
+            if (hits == _toySightHits.Length) return false;
+            float nearest = float.PositiveInfinity;
+            HouseholdPropContact prop = null;
+            for (int i = 0; i < hits; i++)
+            {
+                var hit = _toySightHits[i];
+                if (hit.distance >= nearest || hit.collider.GetComponentInParent<SegmentedBody>() == actor.Body) continue;
+                nearest = hit.distance;
+                prop = hit.rigidbody != null ? hit.rigidbody.GetComponent<HouseholdPropContact>() : null;
+            }
+            if (prop == null) return false;
+            body = prop.Id;
+            return true;
         }
 
         bool BeginManipulation(int seat, EmbodimentDriver driver, InfantState infant, ManipulationIntent intent,
@@ -371,7 +428,10 @@ namespace DreamMachine.UnityBridge
             string id = _sim.Home.PersonId(slot + 2);
             var learner = _sim.Find(id);
             if (learner == null) return;
-            _sim.RecordHouseholdManipulation(id, attempt.Prop.Id, plan, attempt.Palm.ContactCount - attempt.ContactAtStart);
+            int contacts = attempt.Palm.ContactCount - attempt.ContactAtStart;
+            _sim.RecordHouseholdManipulation(id, attempt.Prop.Id, plan, contacts);
+            if (attempt.ReachPrediction.HasValue)
+                learner.State.ReachModel?.Observe(learner.State.Library, attempt.ReachPrediction.Value, plan, contacts, _sim.TickCount);
             _practiceStatus = $"{LivingName(learner.Spec)} · {plan.Intent}: {plan.Outcome}";
         }
 

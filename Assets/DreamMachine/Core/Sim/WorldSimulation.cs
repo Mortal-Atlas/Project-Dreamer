@@ -714,6 +714,7 @@ namespace DreamMachine.Sim
                 }
                 DreamMachine.Vision.DreamRecombinator.ReconstructAtNight(
                     child.State.Observations, child.State.Library, DayIndex + 1, TickCount);
+                child.State.ReachModel?.Consolidate(child.State.Library, DayIndex + 1, TickCount);
                 string dreamId = "dream:consolidated:day" + (DayIndex + 1);
                 child.State.Library.NoteIdea(dreamId,
                     $"Consolidated Day {DayIndex + 1} practice ({successes}/{attempts} physical successes, stage {stageName})",

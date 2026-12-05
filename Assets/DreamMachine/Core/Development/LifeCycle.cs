@@ -88,6 +88,7 @@ namespace DreamMachine.Development
         public Concentration Concentration;
         public CulturalStudy Culture;
         public WakingViewExperiment WakingViewTrial;
+        public ReachSelfModel ReachModel;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -196,6 +197,7 @@ namespace DreamMachine.Development
             if (Concentration != null) snapshot["concentration"] = Concentration.ToData();
             if (Culture != null) snapshot["culture"] = Culture.ToData();
             if (WakingViewTrial?.Active == true) snapshot["wakingViewTrial"] = WakingViewTrial.ToData();
+            if (ReachModel != null) snapshot["reachModel"] = ReachModel.ToData();
             return snapshot;
         }
 
@@ -257,6 +259,8 @@ namespace DreamMachine.Development
                 state.Culture = CulturalStudy.FromData(MiniJson.AsObject(culture));
             if (data.TryGetValue("wakingViewTrial", out var wakingViewTrial))
                 state.WakingViewTrial = WakingViewExperiment.FromData(MiniJson.AsObject(wakingViewTrial));
+            if (data.TryGetValue("reachModel", out var reachModel))
+                state.ReachModel = ReachSelfModel.FromData(MiniJson.AsObject(reachModel));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

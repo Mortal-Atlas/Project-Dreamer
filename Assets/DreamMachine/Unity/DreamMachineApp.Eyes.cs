@@ -153,6 +153,9 @@ namespace DreamMachine.UnityBridge
                     memory.Observations, heading, respectRetinalMask: true);
                 memory.CameraModel ??= new CameraWorldModel();
                 memory.CameraModel.Observe(_processed, width, height, _sim.TickCount, _stereo);
+                actor.ReachViewTick = _sim.TickCount;
+                actor.ReachViewPosition = head.position;
+                actor.ReachViewRotation = head.rotation;
                 SampleWakingViewExperiment(actor, head, left, right, state);
                 state.Observe(_stereo, memory.CameraModel.Tracks, _processed, _sim.TickCount, actor.Spec.BirthSeed,
                     allowProbe: memory.WakingViewTrial?.Active != true);

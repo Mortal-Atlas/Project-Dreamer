@@ -1387,6 +1387,56 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void SelfSelectedReachRevisesExpectationsAndRetainsSourceAfterRestore()
+        {
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 5);
+            var learner = sim.Find("son").State;
+            learner.ReachModel = new DreamMachine.Mind.ReachSelfModel();
+            learner.CameraModel = new CameraWorldModel();
+            const int width = 32, height = 24;
+            var frame = new byte[width * height * 4];
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int pixel = (y * width + x) * 4;
+                frame[pixel] = x >= 12 && x < 20 && y >= 8 && y < 16 ? (byte)220 : (byte)30;
+                frame[pixel + 3] = 255;
+            }
+            learner.CameraModel.Observe(frame, width, height, 10);
+            Assert.IsNotEmpty(learner.CameraModel.Tracks);
+            var image = learner.CameraModel.Tracks[0];
+            var initial = learner.ReachModel.Predict(image);
+            Assert.AreEqual(.5f, initial.Probability);
+
+            var controlled = Miss(DreamMachine.Body.ManipulationInitiation.ControlledMotor);
+            Assert.IsFalse(learner.ReachModel.Observe(learner.Library, initial, controlled, 0, 55));
+            var miss = Miss(DreamMachine.Body.ManipulationInitiation.SelfInitiated);
+            Assert.IsTrue(learner.ReachModel.Observe(learner.Library, initial, miss, 0, 55));
+            Assert.IsFalse(learner.ReachModel.Observe(learner.Library, initial, miss, 0, 55));
+            var revised = learner.ReachModel.Predict(image);
+            Assert.Less(revised.Probability, initial.Probability);
+            var touched = Miss(DreamMachine.Body.ManipulationInitiation.SelfInitiated);
+            Assert.IsTrue(learner.ReachModel.Observe(learner.Library, revised, touched, 1, 110));
+            Assert.AreEqual(.5f, learner.ReachModel.Predict(image).Probability);
+            learner.ReachModel.Consolidate(learner.Library, 0, 120);
+
+            var restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
+            var state = restored.Find("son").State;
+            Assert.AreEqual(.5f, state.ReachModel.Predict(state.CameraModel.Tracks[0]).Probability);
+            Assert.Less(state.ReachModel.Predict(state.CameraModel.Tracks[0]).Uncertainty, initial.Uncertainty);
+            Assert.AreEqual("self-observed-native-reach", state.Library.GetOrNull($"reach-self:55:{image.Id}").Source);
+            Assert.AreEqual("overnight-native-reach-review", state.Library.GetOrNull("reach-self:review:0").Source);
+            Assert.IsNull(restored.Find("daughter").State.ReachModel);
+
+            static DreamMachine.Body.HouseholdManipulation Miss(DreamMachine.Body.ManipulationInitiation source)
+            {
+                var action = new DreamMachine.Body.HouseholdManipulation(DreamMachine.Body.ManipulationIntent.Explore, source);
+                action.Advance(2.2f, false, 0f, 0f, 0f, false, false, false, false, false);
+                return action;
+            }
+        }
+
+        [Test]
         public void PursuitRetainsMoreDetailOnAMovingPatternThanFixedGaze()
         {
             const int width = BinocularVision.Width, height = BinocularVision.Height;
