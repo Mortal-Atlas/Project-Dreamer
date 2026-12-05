@@ -1,5 +1,6 @@
 using DreamMachine.Body;
 using DreamMachine.Development;
+using DreamMachine.Libraries;
 using DreamMachine.Mind;
 using DreamMachine.Sim;
 using DreamMachine.Vision;
@@ -20,6 +21,7 @@ namespace DreamMachine.UnityBridge
             public float Pressure;
             public int SupportAtRelease, ContactAtStart;
             public ReachPrediction? ReachPrediction;
+            public InquiryDecision? Inquiry;
         }
 
         readonly SquireAttempt[] _squireAttempts = new SquireAttempt[2];
@@ -89,27 +91,44 @@ namespace DreamMachine.UnityBridge
             if (head == null || Vector3.Distance(head.position, actor.ReachViewPosition) > .05f ||
                 Quaternion.Angle(head.rotation, actor.ReachViewRotation) > 10f) return false;
             var self = actor.State.ReachModel;
-            CameraWorldModel.ImageTrack selected = null;
-            HouseholdBody target = default;
-            float best = float.NegativeInfinity;
+            var left = (Track: (CameraWorldModel.ImageTrack)null, Target: default(HouseholdBody), Option: default(InquiryOption));
+            var right = left;
             foreach (var track in model.Tracks)
             {
                 if (track.MissedViews != 0 || track.Tick != actor.ReachViewTick || track.Confidence < .50f) continue;
                 var expected = self?.Predict(track);
-                float score = track.Confidence + .15f * (expected?.Probability ?? .5f) +
-                    .10f * (expected?.Uncertainty ?? 1f);
-                if (score <= best) continue;
+                var prior = StatisticalLibraryOne.ObserveReachPrior(track.Confidence,
+                    expected?.Probability ?? .5f, expected?.Uncertainty ?? 1f);
+                bool onRight = track.X >= .5f;
+                if (onRight ? right.Track != null && prior.Estimate <= right.Option.Prior :
+                    left.Track != null && prior.Estimate <= left.Option.Prior) continue;
                 float optical = EyeProjectionTangent;
                 Vector3 ray = actor.ReachViewRotation * new Vector3(
                     (2f * track.X - 1f) * optical * BinocularVision.Width / BinocularVision.Height,
                     (2f * track.Y - 1f) * optical, 1f);
                 if (!ReadTouchableRay(actor, head.position, ray.normalized, out var hit)) continue;
-                selected = track; target = hit; best = score;
+                int cues = (track.DepthConfidence >= .15f ? 1 : 0) |
+                    (track.EstimatedDepth is float depth && depth < .35f ? 2 : 0) |
+                    (track.Confidence >= .75f ? 4 : 0) |
+                    (Mathf.Abs(track.DxPerTick) + Mathf.Abs(track.DyPerTick) >= .04f ? 8 : 0) |
+                    (track.Reappearances > 0 ? 16 : 0);
+                var option = new InquiryOption(onRight ? 1 : 0, cues, .08f, prior.Estimate, prior.Source);
+                if (onRight) right = (track, hit, option);
+                else left = (track, hit, option);
             }
-            if (selected == null || !BeginManipulation(seat, driver, infant, ManipulationIntent.Explore, target)) return false;
+            if (left.Track == null && right.Track == null) return false;
+            InquiryOption[] options = left.Track == null ? new[] { right.Option } : right.Track == null
+                ? new[] { left.Option } : new[] { left.Option, right.Option };
+            var decision = ReflectiveInquiry.Plan(actor.State.Library, "visual-reach", options,
+                InquiryStrategy.Reflective, ReflectiveAccess.All, 0);
+            var selected = decision.Option.Action == 0 ? left : right;
+            if (!BeginManipulation(seat, driver, infant, ManipulationIntent.Explore, selected.Target)) return false;
             self ??= new ReachSelfModel();
             actor.State.ReachModel = self;
-            _squireAttempts[seat - 2].ReachPrediction = self.Predict(selected);
+            _squireAttempts[seat - 2].ReachPrediction = self.Predict(selected.Track);
+            _squireAttempts[seat - 2].Inquiry = decision;
+            ReflectiveInquiry.RecordDecision(actor.State.Library, "visual-reach", decision, _sim.TickCount,
+                "self-initiated retinal reach");
             return true;
         }
 
@@ -432,6 +451,10 @@ namespace DreamMachine.UnityBridge
             _sim.RecordHouseholdManipulation(id, attempt.Prop.Id, plan, contacts);
             if (attempt.ReachPrediction.HasValue)
                 learner.State.ReachModel?.Observe(learner.State.Library, attempt.ReachPrediction.Value, plan, contacts, _sim.TickCount);
+            if (attempt.Inquiry.HasValue)
+                ReflectiveInquiry.Complete(learner.State.Library, "visual-reach", attempt.Inquiry.Value,
+                    contacts > 0 || plan.Grasped, _sim.TickCount,
+                    System.FormattableString.Invariant($"contact samples {contacts}; grasp {plan.Grasped}; duration {plan.Elapsed:F3} s"));
             _practiceStatus = $"{LivingName(learner.Spec)} · {plan.Intent}: {plan.Outcome}";
         }
 

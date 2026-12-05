@@ -6,7 +6,7 @@ using DreamMachine.World;
 
 namespace DreamMachine.Sim
 {
-    public enum ImpactMemory : byte { Retained, Masked, Unified, Integrated }
+    public enum ImpactMemory : byte { Retained, Masked, Unified, Integrated, Reflective }
     public enum ImpactConfirmation : byte { Unavailable, Miss, Seen }
 
     public readonly struct ImpactInvestigation

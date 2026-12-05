@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using DreamMachine.Body;
 using DreamMachine.Development;
+using DreamMachine.Libraries;
 using DreamMachine.Sim;
 using DreamMachine.Social;
 using DreamMachine.UnityBridge;
@@ -853,6 +854,20 @@ namespace DreamMachine.PlayModeTests
                 var folder = Path.Combine(Application.dataPath, "..", "Logs");
                 Directory.CreateDirectory(folder);
                 File.WriteAllText(Path.Combine(folder, "phase2-natural-morning.csv"), rows.ToString());
+                var inquiry = new StringBuilder("learner,tick,record,statement,evidence\n");
+                foreach (string learner in new[] { "son", "daughter" })
+                {
+                    var journal = world.Find(learner).State.Library;
+                    foreach (string recordId in new[] { "phase4:decisions:visual-reach", "phase4:effects:visual-reach" })
+                    {
+                        var record = journal.GetOrNull(recordId);
+                        if (record == null) continue;
+                        foreach (var entry in record.Appendices)
+                            inquiry.AppendLine(string.Join(",", learner, entry.Timestamp.ToString(), recordId,
+                                DreamMachine.Util.CsvTable.Escape(entry.NewStatement), DreamMachine.Util.CsvTable.Escape(entry.Evidence)));
+                    }
+                }
+                File.WriteAllText(Path.Combine(folder, "phase4-ordinary-inquiry.csv"), inquiry.ToString());
             }
 
             void Record(string id, EmbodimentDriver learner, MentorEmbodiment parent, Transform mattress)
@@ -3096,6 +3111,46 @@ namespace DreamMachine.PlayModeTests
                 for (int i = 0; i < 85 && !trial.Complete; i++) trial.Step();
                 Assert.IsTrue(trial.Complete);
                 Assert.IsTrue(trial.Impact.HasValue);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator NativeReflectiveLookUsesThreeLibrariesAndKeepsUnavailableEvidenceOut()
+        {
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 37);
+            Assert.IsTrue(world.EnableHouseholdLife());
+            float first = Trial(world, ReflectiveAccess.All, ImpactExposure.Natural, out var outcome);
+            Assert.AreEqual(ImpactConfirmation.Seen, outcome);
+            byte[] saved = world.CaptureCheckpoint();
+            float learned = Trial(WorldSimulation.RestoreCheckpoint(saved), ReflectiveAccess.All, ImpactExposure.Natural, out _);
+            float masked = Trial(WorldSimulation.RestoreCheckpoint(saved), ReflectiveAccess.All & ~ReflectiveAccess.Autobiography,
+                ImpactExposure.Natural, out _);
+            Assert.That(learned, Is.LessThan(masked));
+            float noPrior = Trial(WorldSimulation.RestoreCheckpoint(saved), ReflectiveAccess.Generation, ImpactExposure.Natural, out _);
+            float noAlternatives = Trial(WorldSimulation.RestoreCheckpoint(saved), 0, ImpactExposure.Natural, out _);
+            Assert.Less(noPrior, noAlternatives);
+            Assert.Greater(first, noPrior);
+            Trial(world, ReflectiveAccess.All, ImpactExposure.OpaqueScreen, out var obscured);
+            Assert.AreEqual(ImpactConfirmation.Unavailable, obscured);
+            var journal = world.Find("son").State.Library;
+            Assert.AreEqual(1, journal.GetOrNull("phase4:effects:auditory-search").Appendices.Count);
+            Assert.AreEqual(2, journal.GetOrNull("phase4:decisions:auditory-search").Appendices.Count);
+            Assert.IsNull(world.Find("daughter").State.Library.GetOrNull("phase4:effects:auditory-search"));
+            Debug.Log(System.FormattableString.Invariant(
+                $"[Reflective look] initial {first:F4}; recall {learned:F4}; masked {masked:F4}; no prior {noPrior:F4}; no generation {noAlternatives:F4}."));
+            yield return null;
+
+            static float Trial(WorldSimulation sim, ReflectiveAccess access, ImpactExposure exposure, out ImpactConfirmation outcome)
+            {
+                var setup = new ActivePerceptionSetup(-23f, .90f, 8f, ImpactMaterial.Wood, exposure: exposure,
+                    memory: ImpactMemory.Reflective, inquiryAccess: access);
+                using var trial = new NativeActivePerception(sim, 2, setup);
+                for (int step = 0; step < 85 && !trial.Complete; step++) trial.Step();
+                Assert.IsTrue(trial.Complete);
+                Assert.IsTrue(trial.Impact.HasValue);
+                Assert.IsNotNull(trial.Plan);
+                outcome = trial.Outcome;
+                return trial.Plan.SearchHalfWidth;
             }
         }
 

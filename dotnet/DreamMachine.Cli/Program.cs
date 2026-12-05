@@ -51,6 +51,7 @@ namespace DreamMachine.Cli
                     if (args[i] == "--gidb") return GidbCommand.Run(args);
                     if (args[i] == "--gidb-phase2") return GidbPhaseTwoCommand.Run(args);
                     if (args[i] == "--gidb-phase3") return GidbPhaseThreeCommand.Run(args);
+                    if (args[i] == "--gidb-phase4") return GidbPhaseFourCommand.Run(args);
                     if (args[i] == "--discover") return DiscoveryCommand.Run(args);
                     if (args[i] == "--lower-body") return RunLowerBodyReference();
                     if (args[i] == "--retention" && i + 1 < args.Length) return RunHouseholdRetention(args[i + 1]);

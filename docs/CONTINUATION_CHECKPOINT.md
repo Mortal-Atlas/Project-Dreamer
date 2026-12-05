@@ -6,6 +6,12 @@ Updated December 5, 2026.
 
 P1-D and P2 advance in parallel. Preserve native physical continuity and source tags for waking, researcher-supplied, and generated observations. Use the integration checkout for development and the existing disposable Unity verification project for batch tests.
 
+### GIDB Phase IV
+
+- The shared inquiry policy compares pooled and compositional forecasts against completed outcomes. It can use bounded recalled evidence, abandon a retrieval when local observations contradict it, request more evidence, or select an alternative intervention on a matched cue. The phase measured 108 sessions. Older and younger reflective learners each completed 3/12 with recall masked. The frequency control completed 4/12. Relevant recall improved held-out calibration and increased attempts. Misleading recall increased calibration error. Both earlier experimental results and new unfavorable results remain reproducible. [Protocol, evidence and limitations](GIDB_PHASE_IV.md)
+- The ordinary retinal reach path in both Squires uses the shared policy when actual candidate tracks are available. A separate native auditory station measured a 7.9456° initial search half-width, 7.6171° after recall, and 7.9456° with recall masked. Removing attributed knowledge favored a 5.0500° alternative, while removing alternative generation in that same control restored an 8.0800° sweep. Actual occlusion remained unavailable and added no completion evidence. This is controlled native evidence for the three libraries. It leaves ordinary household causal ablations and mentor-driven investigations open.
+- Release .NET passed 285/285, and Unity EditMode passed 286/286. The final release exports reproduced the earlier protocol hashes. Phase IV uses five binary sensory predicates and two-condition compositions. Unrestricted category formation and cross-domain longitudinal validation remain open.
+
 ### GIDB Phase III
 
 - The versioned study uses separate apparatus and spatial-route rules and exposes raw sensor values to a shared experience-dependent predictor. It compares restored older and younger checkpoints, frozen and action-frequency controls, an authored prior, all 32 library configurations, matched restoration and indicator masking. Generated comparisons, their evidence, applied decisions, and completed outcomes remain linked in a persisted individual observatory. The original two protocols and the new four-table export reproduced byte for byte. [Protocol, results and checksums](GIDB_PHASE_III.md)

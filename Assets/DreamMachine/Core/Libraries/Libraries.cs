@@ -26,6 +26,13 @@ namespace DreamMachine.Libraries
 
         internal const string ResearcherComparison = "library-I:phase3:researcher-comparison";
 
+        public static (float Estimate, string Source) ObserveReachPrior(float imageConfidence, float contactExpectation, float uncertainty) =>
+            ((imageConfidence + .15f * contactExpectation + .10f * uncertainty) / 1.25f,
+                "library-I:qualify-reach-from-visual-confidence");
+
+        internal static (float Broad, float Narrow, string Source) ImpactInquiryPrior(float uncertainty) =>
+            (uncertainty > 12f ? .62f : .56f, .40f, "library-I:broader-search-under-auditory-uncertainty");
+
         internal static (string Attribution, float ComplexityCost) ConceptPrior(bool researcherComparison, string form)
         {
             if (researcherComparison)
@@ -152,6 +159,23 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static InquiryOption[] ImpactInquiryOptions(int evidence, (float Broad, float Narrow, string Source) prior,
+            bool alternatives)
+        {
+            var broad = new InquiryOption(0, evidence, .12f, prior.Broad, prior.Source);
+            return alternatives ? new[] { broad, new InquiryOption(1, evidence, .06f, prior.Narrow, prior.Source) } : new[] { broad };
+        }
+
+        internal static IEnumerable<int> ComposeConditions(int count)
+        {
+            for (int first = 0; first < count; first++)
+            {
+                yield return 1 << first;
+                for (int second = first + 1; second < count; second++)
+                    yield return (1 << first) | (1 << second);
+            }
+        }
+
         internal static IEnumerable<(int First, int Second)> ComparisonPairs(int channels)
         {
             for (int first = 0; first < channels; first++)

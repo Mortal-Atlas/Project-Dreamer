@@ -18,6 +18,8 @@ The [Phase II protocol](GIDB_PHASE_II.md) adds factorial library controls and a 
 
 The [Phase III protocol](GIDB_PHASE_III.md) separates an authored comparison prior from experience-selected sensor relationships. Retain the opposing efficiency and calibration results across the two indicator conditions. Subsequent protocol versions should vary decision incentives independently, test learner-designed causal interventions, and extend the existing three-library decisions to native observations and actions.
 
+The [Phase IV protocol](GIDB_PHASE_IV.md) compares predictive strategies using completed outcomes, bounded compositions and learner-selected matched interventions. Preserve the finding that improved calibration accompanied lower task completion. Vary intervention cost and ambiguity in the next protocol before expanding the cohort. The retinal reaching and controlled auditory integrations share the same policy used in the experiment.
+
 ### GIDB engineering pilot protocol
 
 Run exactly seeds 1?32 for each of five conditions with the same fixed-step latch room, action opportunities, and stop tick. Compare full integration against learning frozen, mentorship absent, reflection absent and firsthand retrieval absent. The frozen condition still receives the mentor demonstration and records observations. Its action forecasts remain at the Library I prior. A demonstration exposes the result of an attempted action and is recorded as witnessed evidence.
