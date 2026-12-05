@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using DreamMachine.Util;
 
 namespace DreamMachine.Libraries
 {
     [Flags]
     public enum ReflectiveAccess { Knowledge = 1, Generation = 2, Autobiography = 4, All = 7 }
-    public enum InquiryStrategy { Fixed, Frequency, Reflective }
+    public enum InquiryStrategy { Fixed, Frequency, Reflective, Random, InformationGain, AdaptiveInformation }
 
     public readonly struct InquiryOption
     {
@@ -24,18 +25,19 @@ namespace DreamMachine.Libraries
     public readonly struct InquiryDecision
     {
         public readonly InquiryOption Option;
-        public readonly float Forecast, Pooled, Conditional, Uncertainty;
+        public readonly float Forecast, Pooled, Conditional, Uncertainty, ComparisonGain;
         public readonly int Rule, Comparison;
         public readonly string Strategy, Reason, Supporting, Contradicting, Alternatives;
         public readonly bool SeekHelp;
 
         internal InquiryDecision(InquiryOption option, float forecast, float pooled, float conditional, float uncertainty,
             int rule, int comparison, string strategy, string reason, string supporting, string contradicting,
-            string alternatives, bool seekHelp = false)
+            string alternatives, bool seekHelp = false, float comparisonGain = 0f)
         {
             Option = option; Forecast = forecast; Pooled = pooled; Conditional = conditional; Uncertainty = uncertainty;
             Rule = rule; Comparison = comparison; Strategy = strategy; Reason = reason; Supporting = supporting;
             Contradicting = contradicting; Alternatives = alternatives; SeekHelp = seekHelp;
+            ComparisonGain = comparisonGain;
         }
     }
 
@@ -51,6 +53,7 @@ namespace DreamMachine.Libraries
         {
             internal readonly int Action, Evidence;
             internal readonly bool Effect;
+            internal readonly bool Compared;
             internal readonly float Pooled, Conditional;
             internal readonly string Link;
 
@@ -61,6 +64,7 @@ namespace DreamMachine.Libraries
                 Effect = fields[2] == "1";
                 Pooled = float.Parse(fields[3], CultureInfo.InvariantCulture);
                 Conditional = float.Parse(fields[4], CultureInfo.InvariantCulture);
+                Compared = fields[5].StartsWith("learner matched comparison ", StringComparison.Ordinal);
                 Link = link;
             }
         }
@@ -80,24 +84,40 @@ namespace DreamMachine.Libraries
         public static InquiryDecision Plan(LibraryThree history, string question, IReadOnlyList<InquiryOption> options,
             InquiryStrategy strategy, ReflectiveAccess access, int opportunity, string recall = null,
             int holdControl = -1, int comparisons = 0, int misses = 0, int recallLimit = RecallLimit,
-            string strategyExperience = null)
+            string strategyExperience = null, float expectedTicks = 0f, float opportunityCost = 0f)
         {
             if (options.Count == 0) throw new ArgumentException("An inquiry needs an available option.", nameof(options));
-            if (strategy == InquiryStrategy.Fixed)
+            if (strategy is InquiryStrategy.Fixed or InquiryStrategy.Random)
             {
-                var choice = options[opportunity % options.Count];
-                return new InquiryDecision(choice, .5f, .5f, .5f, 1f, 0, -1, "fixed",
-                    "balanced schedule", "", "", "");
+                bool random = strategy == InquiryStrategy.Random;
+                var choice = options[random ? new SeededRandom(opportunity).NextInt(options.Count) : opportunity % options.Count];
+                return new InquiryDecision(choice, .5f, .5f, .5f, 1f, 0, -1, random ? "random" : "fixed",
+                    random ? "seeded random action" : "balanced schedule", "", "", "");
             }
             bool autobiographical = Has(ReflectiveAccess.Autobiography);
             var current = autobiographical ? Read(history, question, RecallLimit) : Array.Empty<Sample>();
             var older = autobiographical && recall != null ? Read(history, recall, Math.Clamp(recallLimit, 0, RecallLimit)) :
                 Array.Empty<Sample>();
-            bool compose = strategy == InquiryStrategy.Reflective && Has(ReflectiveAccess.Generation);
+            bool information = strategy is InquiryStrategy.InformationGain or InquiryStrategy.AdaptiveInformation;
+            bool compose = (strategy == InquiryStrategy.Reflective || information) && Has(ReflectiveAccess.Generation);
+            var strategySamples = compose && autobiographical && strategyExperience != null
+                ? Read(history, strategyExperience, 8) : Array.Empty<Sample>();
             float pastChange = compose && autobiographical && strategyExperience != null
-                ? Math.Clamp(-ForecastDifference(Read(history, strategyExperience, 8)), -.16f, .16f) : 0f;
+                ? Math.Clamp(-ForecastDifference(strategySamples), -.16f, .16f) : 0f;
             float recentChange = ForecastDifference(current);
             float allowedLoss = .40f + pastChange;
+            float baseWeight = Math.Clamp(.5f + recentChange * .5f, .15f, .85f);
+            float informationValue = 1.35f;
+            if (strategy == InquiryStrategy.AdaptiveInformation)
+            {
+                var completedPairs = current.Concat(strategySamples).Where(row => row.Compared).TakeLast(8).ToArray();
+                if (completedPairs.Length > 0)
+                {
+                    float realized = completedPairs.Average(row =>
+                        Math.Abs(Loss(row.Pooled, row.Effect) - Loss(row.Conditional, row.Effect)));
+                    informationValue = Math.Clamp(.65f + 4f * realized, .65f, 2.5f);
+                }
+            }
             var decisions = new InquiryDecision[options.Count];
             int best = 0;
             float bestUtility = float.NegativeInfinity;
@@ -133,14 +153,35 @@ namespace DreamMachine.Libraries
                     useConditional ? context.Mask : 0, -1, useConditional ? "conditional" : "frequency",
                     reason, supporting, counterexample, "");
                 float disagreement = Math.Abs(context.Value - pooled.Value);
-                float utility = probability - option.Effort + (compose ? .12f * disagreement : 0f);
+                float incentive = !compose ? 0f : information
+                    ? informationValue * Math.Max(0f, InquiryInformation.Gain(pooled.Value, context.Value, baseWeight))
+                    : .12f * disagreement;
+                float utility = probability - option.Effort + incentive;
                 if (utility <= bestUtility) continue;
                 best = i;
                 bestUtility = utility;
             }
             var selected = decisions[best];
             int comparison = -1;
-            if (compose && holdControl >= 0 && comparisons < 3 && selected.Option.Action != holdControl)
+            float comparisonGain = 0f;
+            if (compose && holdControl >= 0 && comparisons < 3 && information)
+            {
+                float bestNetGain = 0f;
+                foreach (var alternate in decisions)
+                {
+                    if (alternate.Option.Action == selected.Option.Action) continue;
+                    float gain = InquiryInformation.AdditionalGain(selected.Pooled, selected.Conditional,
+                        alternate.Pooled, alternate.Conditional, baseWeight);
+                    float cost = alternate.Option.Effort + .02f * expectedTicks + opportunityCost +
+                        .25f * Math.Max(0f, selected.Forecast - alternate.Forecast);
+                    float net = informationValue * gain - cost;
+                    if (net <= bestNetGain) continue;
+                    bestNetGain = net;
+                    comparisonGain = gain;
+                    comparison = alternate.Option.Action;
+                }
+            }
+            else if (compose && holdControl >= 0 && comparisons < 3 && selected.Option.Action != holdControl)
             {
                 int matching = current.Count(row => row.Evidence == selected.Option.Evidence);
                 var alternate = decisions
@@ -154,10 +195,13 @@ namespace DreamMachine.Libraries
             bool help = misses >= 7 && selected.Forecast < .40f;
             string alternatives = string.Join(" | ", decisions.Select(d => FormattableString.Invariant(
                 $"{d.Option.Action}:p={d.Pooled:F3}/{d.Conditional:F3};mask={d.Rule};uncertainty={d.Uncertainty:F3}")));
+            string selectionReason = selected.Reason;
+            if (information) selectionReason += FormattableString.Invariant(
+                $"; comparison gain {comparisonGain:F4} bits; information value {informationValue:F3}");
             return new InquiryDecision(selected.Option, selected.Forecast, selected.Pooled, selected.Conditional,
                 selected.Uncertainty, selected.Rule, comparison, selected.Strategy,
-                help ? "repeated failed attempts and weak forecasts" : selected.Reason,
-                selected.Supporting, selected.Contradicting, alternatives, help);
+                help ? "repeated failed attempts and weak forecasts" : selectionReason,
+                selected.Supporting, selected.Contradicting, alternatives, help, comparisonGain);
 
             bool Has(ReflectiveAccess bit) => (access & bit) == bit;
         }

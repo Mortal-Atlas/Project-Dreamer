@@ -11,22 +11,29 @@ namespace DreamMachine.Cli
 {
     static class GidbPhaseFourCommand
     {
-        internal static int Run(string[] args)
+        internal static int Run(string[] args, bool information = false)
         {
-            if (args.Length != 2 || args[0] != "--gidb-phase4" || string.IsNullOrWhiteSpace(args[1]))
+            string command = information ? "--gidb-information" : "--gidb-phase4";
+            if (args.Length != 2 || args[0] != command || string.IsNullOrWhiteSpace(args[1]))
             {
-                Console.Error.WriteLine("Usage: --gidb-phase4 <output-directory>");
+                Console.Error.WriteLine($"Usage: {command} <output-directory>");
                 return 2;
             }
             var sessions = new List<IList<string>>();
             var timeline = new List<IList<string>>();
             var history = new List<IList<string>>();
-            for (int seed = RecursiveInquiryStudy.FirstSeed; seed < RecursiveInquiryStudy.FirstSeed + RecursiveInquiryStudy.SeedCount; seed++)
-                foreach (var strategy in new[] { InquiryStrategy.Fixed, InquiryStrategy.Frequency, InquiryStrategy.Reflective })
+            int first = information ? 401 : RecursiveInquiryStudy.FirstSeed;
+            int count = information ? 4 : RecursiveInquiryStudy.SeedCount;
+            var strategies = information
+                ? new[] { InquiryStrategy.Random, InquiryStrategy.Frequency, InquiryStrategy.Reflective,
+                    InquiryStrategy.InformationGain, InquiryStrategy.AdaptiveInformation }
+                : new[] { InquiryStrategy.Fixed, InquiryStrategy.Frequency, InquiryStrategy.Reflective };
+            for (int seed = first; seed < first + count; seed++)
+                foreach (var strategy in strategies)
                 {
                     Add(seed, strategy, false, "masked");
                     Add(seed, strategy, true, "masked");
-                    if (strategy != InquiryStrategy.Reflective) continue;
+                    if (information || strategy != InquiryStrategy.Reflective) continue;
                     foreach (string condition in new[] { "relevant", "unrelated", "misleading" })
                         Add(seed, strategy, true, condition);
                 }
@@ -35,11 +42,11 @@ namespace DreamMachine.Cli
             Write("timeline", timeline, "source", "submitted", "completed", "comparison", "cue", "action", "effect",
                 "forecast", "pooled", "conditional", "rule", "selected_strategy", "reason", "support", "counterexample", "alternatives");
             Write("history", history, "tick", "record", "source", "statement", "evidence", "uncertainty");
-            Console.WriteLine($"Phase IV exported {sessions.Count} sessions, {timeline.Count} interventions and {history.Count} journal entries.");
+            Console.WriteLine($"{command} exported {sessions.Count} sessions, {timeline.Count} interventions and {history.Count} journal entries.");
             return 0;
 
             void Write(string name, List<IList<string>> rows, params string[] columns) =>
-                CsvTable.Write(Path.Combine(args[1], "phase4_" + name + ".csv"),
+                CsvTable.Write(Path.Combine(args[1], (information ? "information_" : "phase4_") + name + ".csv"),
                     new[] { "seed", "strategy", "checkpoint", "recall" }.Concat(columns).ToArray(), rows);
 
             void Add(int seed, InquiryStrategy strategy, bool older, string access)

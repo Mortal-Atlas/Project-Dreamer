@@ -78,7 +78,7 @@ namespace DreamMachine.Experiment
                     session.Effects < Completion - 1;
                 var plan = ReflectiveInquiry.Plan(journal, name, options, strategy, ReflectiveAccess.All,
                     seed + frame, recall, pairBudget ? 2 : -1, session.Comparisons, misses, recallLimit: 8,
-                    strategyExperience: experience);
+                    strategyExperience: experience, expectedTicks: 3f, opportunityCost: .03f * (tick - start) / TimeBudget);
                 if (plan.SeekHelp)
                 {
                     ReflectiveInquiry.RecordDecision(journal, name, plan, tick, "learner requested further evidence");

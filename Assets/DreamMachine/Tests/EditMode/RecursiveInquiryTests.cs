@@ -8,6 +8,21 @@ namespace DreamMachine.Tests
     public sealed class RecursiveInquiryTests
     {
         [Test]
+        public void InformationGainValuesDisagreementAndDiscountsRedundantObservations()
+        {
+            Assert.That(InquiryInformation.Gain(.5f, .5f, .5f), Is.EqualTo(0f).Within(.00001f));
+            Assert.That(InquiryInformation.Gain(.1f, .9f, .5f), Is.GreaterThan(.5f));
+            Assert.That(InquiryInformation.AdditionalGain(0f, 1f, .1f, .9f, .5f), Is.EqualTo(0f).Within(.00001f));
+            Assert.That(InquiryInformation.AdditionalGain(.5f, .5f, .1f, .9f, .5f), Is.GreaterThan(.5f));
+            var empty = new LibraryThree();
+            var choices = new[] { new InquiryOption(0, 1, .03f), new InquiryOption(1, 1, .04f), new InquiryOption(2, 1, .06f) };
+            var decision = ReflectiveInquiry.Plan(empty, "test", choices, InquiryStrategy.InformationGain,
+                ReflectiveAccess.All, 0, holdControl: 2, expectedTicks: 3f);
+            Assert.AreEqual(0, decision.Option.Action);
+            Assert.AreEqual(-1, decision.Comparison);
+        }
+
+        [Test]
         public void ConjunctionWinsAgainstSingletonsAndKeepsItsCounterexample()
         {
             var journal = new LibraryThree();
