@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using DreamMachine.Body;
+using DreamMachine.Mind;
 using DreamMachine.Social;
 using DreamMachine.World;
 
@@ -83,7 +85,8 @@ namespace DreamMachine.Sim
         public (float X, float Z, int Value, int Revision) ReadItem(int index)
         {
             var i = _items[index];
-            return (i.X, i.Z, i.Value, i.Revision);
+            var (x, z) = ItemPosition(index);
+            return (x, z, i.Value, i.Revision);
         }
 
         internal HouseholdLife(WorldSimulation world)
@@ -124,7 +127,7 @@ namespace DreamMachine.Sim
             int tick = _world.TickCount;
             AdvanceSearchFixture(tick);
             var ball = _items[BallItem];
-            if (Math.Abs(ball.V) > .001f)
+            if (!HasPhysicalBodies && Math.Abs(ball.V) > .001f)
             {
                 float next = ball.X + ball.V * WorldSimulation.Dt;
                 ball.X = Math.Max(-1.20f, Math.Min(1.23f, next));
@@ -145,6 +148,7 @@ namespace DreamMachine.Sim
                 if (ballActor == index || HasActiveLook(index)) continue;
                 if (night && p.Activity != HomeActivity.Sleep)
                 {
+                    p.Child?.State.Concentration?.Cancel();
                     if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick);
                     else if (p.Phase == HomePhase.Approach || p.Phase == HomePhase.Act || p.Phase == HomePhase.Scan)
                         Record(index, HomeEvidence.Failed, p.Source, false);
@@ -170,6 +174,8 @@ namespace DreamMachine.Sim
                 }
                 if (p.Child != null) { p.Child.X = p.X; p.Child.Z = p.Z; p.Child.Yaw = p.Yaw; }
             }
+            if (!night && (_people[FamilySeats.Son].Child?.State.Culture != null ||
+                _people[FamilySeats.Daughter].Child?.State.Culture != null)) StepCulturalReplies(tick);
             _wasNight = night;
         }
 
@@ -183,18 +189,32 @@ namespace DreamMachine.Sim
         void Select(int index, int tick)
         {
             Person p = _people[index];
+            Concentration focus = p.Child?.State.Concentration;
             if (p.Child != null && p.Child.Body.Hunger > .43f && _items[4].Value > 0 && Available(index, 4))
-            { Assign(p, HomeActivity.Eat, 4, HomeReason.Hunger, tick); return; }
+            { focus?.Cancel(); Assign(p, HomeActivity.Eat, 4, HomeReason.Hunger, tick); return; }
             if (p.Thirst > .42f && _items[5].Value > 0 && Available(index, 5))
-            { Assign(p, HomeActivity.Drink, 5, HomeReason.Thirst, tick); return; }
+            { focus?.Cancel(); Assign(p, HomeActivity.Drink, 5, HomeReason.Thirst, tick); return; }
             if (p.Child != null && p.Child.Body.Energy < .21f && tick >= p.RestAllowedAfter)
             {
                 p.RestAllowedAfter = tick + 220;
+                focus?.Cancel();
                 Assign(p, HomeActivity.Rest, 6 + index % 2, HomeReason.Resting, tick);
                 return;
             }
 
-            if (SelectSearch(index, tick)) return;
+            if (SelectSearch(index, tick)) { focus?.Cancel(); return; }
+            if (focus?.HasPending == true)
+            {
+                int planned = focus.Take(tick, out HomeActivity plan);
+                if (planned < 0) return;
+                if (Available(index, planned))
+                {
+                    Assign(p, plan, planned, HomeReason.Curiosity, tick);
+                    focus.BeginAction(planned);
+                    return;
+                }
+            }
+            if (p.Child?.State.Culture != null && TryCulture(index, tick)) return;
 
             // Recent observed actions are candidates. They never increment independent practice.
             if (p.Child != null && p.ObservedSource >= 0 && p.ObservedSource != p.LastImitation && tick - _memory[p.ObservedSource].Tick < 220)
@@ -219,25 +239,35 @@ namespace DreamMachine.Sim
                 return;
             }
             float best = float.NegativeInfinity;
-            int chosen = -1;
-            HomeActivity activity = HomeActivity.Rest;
+            float second = float.NegativeInfinity;
+            int chosen = -1, alternative = -1;
+            HomeActivity activity = HomeActivity.Rest, alternateActivity = HomeActivity.Rest;
             foreach (var candidate in Play)
             {
                 int item = candidate.Item;
                 if ((item == BallItem && BallManaged) || !Available(index, item) || (item == ToyBin && _items[2].Value == 0)) continue;
                 Item target = _items[item];
+                var (x, z) = ItemPosition(item);
                 int preference = (p.Spec.BirthSeed + 3 * item) & 7;
                 float novelty = p.Practice[item] == 0 ? .30f : 0f;
                 float retained = p.Replay >= 0 && _memory[p.Replay].Target == item ? .16f : 0f;
                 float curiosity = p.Child == null ? .45f : p.Child.State.Emotions.Curiosity;
                 float evidenceInterest = Math.Min(.24f, .05f * p.SoloSuccesses[item]) - Math.Min(.35f, .08f * p.Failed[item]);
                 float score = preference * .07f + curiosity * novelty + retained -
-                    Math.Min(2f, Distance2(p.X, p.Z, target.X, target.Z) * .13f) -
+                    Math.Min(2f, Distance2(p.X, p.Z, x, z) * .13f) -
                     (p.LastItem == item ? 1.4f : 0f) - Math.Min(.55f, p.Practice[item] * .025f) + evidenceInterest;
-                if (score > best) { best = score; chosen = item; activity = candidate.Activity; }
+                var action = item == 3 && target.Value == 1 ? HomeActivity.Close : candidate.Activity;
+                if (score > best)
+                {
+                    second = best; alternative = chosen; alternateActivity = activity;
+                    best = score; chosen = item; activity = action;
+                }
+                else if (score > second) { second = score; alternative = item; alternateActivity = action; }
             }
             if (chosen < 0) { Rest(p, tick + 14, HomeReason.Resting); return; }
-            if (chosen == 3 && _items[3].Value == 1) activity = HomeActivity.Close;
+            bool doubt = p.LastActual >= 0 && _memory[p.LastActual].Evidence == HomeEvidence.Failed;
+            if (focus != null && focus.Divert(tick, p.Spec.BirthSeed, chosen, activity, best, alternative,
+                alternateActivity, second, p.LastActual, doubt, p.Child.Body.Energy)) return;
             bool demonstrate = p.Child == null && UsefulDemonstration(index, chosen, tick);
             Assign(p, activity, chosen, demonstrate ? HomeReason.Teach : p.Practice[chosen] == 0 ? HomeReason.Curiosity : HomeReason.Practice, tick);
         }
@@ -275,10 +305,24 @@ namespace DreamMachine.Sim
         void Approach(int index, int tick)
         {
             Person p = _people[index];
-            Item target = _items[p.Item];
-            float dx = target.X - p.X, dz = target.Z - p.Z;
+            var (goalX, goalZ) = ItemPosition(p.Item);
+            if (p.Activity == HomeActivity.Sleep)
+            {
+                BedSlot slot = BedRest.Select(index);
+                if (BedRest.UseApproach(p.X, p.Z, slot))
+                {
+                    goalX = slot.ApproachX;
+                    goalZ = slot.ApproachZ;
+                }
+                else
+                {
+                    goalX = slot.LieX;
+                    goalZ = slot.LieZ;
+                }
+            }
+            float dx = goalX - p.X, dz = goalZ - p.Z;
             float distance = (float)Math.Sqrt(dx * dx + dz * dz);
-            Face(p, target.X, target.Z);
+            Face(p, goalX, goalZ);
             float reach = p.Activity == HomeActivity.Sleep || p.Activity == HomeActivity.Rest ? .10f : p.Child == null ? .54f : .32f;
             if (distance <= reach + .004f)
             {
@@ -291,6 +335,7 @@ namespace DreamMachine.Sim
             {
                 if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick, blocked: true);
                 else Record(index, HomeEvidence.Failed, p.Source, false);
+                p.Child?.State.Concentration?.ObserveOutcome(p.Item, false);
                 Rest(p, tick + 25, HomeReason.Blocked);
                 return;
             }
@@ -299,7 +344,7 @@ namespace DreamMachine.Sim
             {
                 float edge = p.X < 0f ? -1.52f : 1.52f;
                 if (Math.Abs(p.X) < 1.45f) { dx = edge - p.X; dz = 0f; }
-                else { dx = edge - p.X; dz = Math.Max(.25f, target.Z) - p.Z; }
+                else { dx = edge - p.X; dz = Math.Max(.25f, goalZ) - p.Z; }
                 distance = (float)Math.Sqrt(dx * dx + dz * dz);
             }
             if (distance <= .001f) return;
@@ -326,7 +371,9 @@ namespace DreamMachine.Sim
             var failure = new SocketDecision(p.LastSortFailure[cue]);
             int rejected = failure.Data != 0 && failure.Marker == marker ? failure.Choice : -1;
             int explore = (int)((uint)(p.Spec.BirthSeed + p.Failed[SortingBoard] + p.SoloSuccesses[SortingBoard]) % 3);
-            var decision = SocketInspection.Choose(SocketPolicy.Contextual, SocketFeatures.Shape(cue), marker,
+            bool contradictsMemory = memorySlot >= 0 && (marker != memoryMarker || rejected == memorySlot);
+            bool verify = p.Child.State.Concentration?.ShouldVerifyCue(SortingBoard, contradictsMemory) == true;
+            var decision = SocketInspection.Choose(verify ? SocketPolicy.Verify : SocketPolicy.Contextual, SocketFeatures.Shape(cue), marker,
                 memorySlot, memoryMarker, rejected, explore, slot => SocketInspection.ObserveBoard(marker, slot));
             p.ActiveScan = Append(index, HomeActivity.Sort, SortingBoard, HomeEvidence.SocketDecision, previousId, board.Revision, false, decision.Data);
             p.Phase = HomePhase.Act;
@@ -343,9 +390,21 @@ namespace DreamMachine.Sim
             bool changed = false;
             int appliedSource = p.Source;
             int details = 0;
-            bool reached = Distance2(p.X, p.Z, target.X, target.Z) <= (p.Child == null ? .34f : .15f);
+            var (x, z) = ItemPosition(p.Item);
+            bool reached = Distance2(p.X, p.Z, x, z) <= (p.Child == null ? .34f : .15f);
             bool success = reached;
-            if (reached)
+            if (HasPhysicalBodies && IsNativeManipulation(p.Activity))
+            {
+                success = changed = MeasureManipulation(index, p, target, tick);
+                if (_physicalContactTicks != null)
+                    Array.Clear(_physicalContactTicks, index * (int)HouseholdBody.Count, (int)HouseholdBody.Count);
+                if (p.Activity == HomeActivity.Sort && p.ActiveScan >= 0)
+                {
+                    details = _memory[p.ActiveScan].Details;
+                    if (p.Source < 0) appliedSource = p.ActiveScan;
+                }
+            }
+            else if (reached)
             {
                 switch (p.Activity)
                 {
@@ -393,6 +452,7 @@ namespace DreamMachine.Sim
             HomeEvidence evidence = !success ? HomeEvidence.Failed : p.Source >= 0 ? HomeEvidence.Imitation :
                 p.Child == null && p.Reason == HomeReason.Teach ? HomeEvidence.Demonstration : HomeEvidence.Firsthand;
             int eventIndex = Record(index, evidence, success ? appliedSource : p.Source, changed, details);
+            p.Child?.State.Concentration?.ObserveOutcome(p.Item, success);
             if (success)
             {
                 p.Successes++;

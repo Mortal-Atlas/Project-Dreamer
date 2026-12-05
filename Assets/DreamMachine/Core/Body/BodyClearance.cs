@@ -128,6 +128,20 @@ namespace DreamMachine.Body
             return len * 0.12f + skin;
         }
 
+        public static int CountOverlaps(ProceduralMotor motor)
+        {
+            if (motor == null) return 0;
+            int count = 0;
+            for (int p = 0; p < PairCount; p++)
+            {
+                int a = PairA[p];
+                int b = PairB[p];
+                if (Adjacent(a, b)) continue;
+                if (Gap(motor, a, b) < -PenetrationSlop) count++;
+            }
+            return count;
+        }
+
         public static float MaxPenetration(ProceduralMotor motor, SelfTouch[] touches, ref int touchCount, int touchCapacity)
         {
             touchCount = 0;

@@ -66,6 +66,18 @@ namespace DreamMachine.EditorTools
                 Transform grip = _body.RigPivot("leftGrip");
                 if (gaze != null) EditorGUILayout.LabelField("Live gaze location", gaze.position.ToString("F3"));
                 if (grip != null) EditorGUILayout.LabelField("Live left grip", grip.position.ToString("F3"));
+                var driver = _body.GetComponent<EmbodimentDriver>();
+                if (driver != null)
+                {
+                    EditorGUILayout.Space(4f);
+                    EditorGUILayout.LabelField("Live physics embodiment", EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField("Motor stage", driver.ShownStage.ToString());
+                    EditorGUILayout.LabelField("Physically stable", driver.IsPhysicallyStable ? "Yes" : "Stabilizing");
+                    EditorGUILayout.LabelField("Mean joint error", $"{driver.CurrentMeanJointErrorRad:F3} rad");
+                    EditorGUILayout.LabelField("Peak angular speed", $"{driver.CurrentPeakAngularSpeed:F2} rad/s");
+                    EditorGUILayout.LabelField("Root tilt error", $"{driver.CurrentTiltErrorDeg:F1}°");
+                    EditorGUILayout.LabelField("Body self-overlaps", driver.LastOverlaps.ToString());
+                }
             }
             EditorGUILayout.EndScrollView();
         }

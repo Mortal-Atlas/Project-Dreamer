@@ -1,0 +1,6 @@
+phase,outcome,adaptation,metric_a,metric_b
+imperfect_slip,Slipped,0.050,11,0.0700
+carry,Carried,0.050,0.2910,25
+throw,Thrown,0.050,1.8299,0.2880
+reachability,Evaluated,0.050,0.3744,0.1821
+save_load,Restored,0.050,0.00000,0.00000

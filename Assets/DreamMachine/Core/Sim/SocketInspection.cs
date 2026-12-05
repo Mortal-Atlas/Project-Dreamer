@@ -2,7 +2,7 @@ using System;
 
 namespace DreamMachine.Sim
 {
-    public enum SocketPolicy { Exploration, Direct, Inspect, Contextual, Unified, Confirmed }
+    public enum SocketPolicy { Exploration, Direct, Inspect, Contextual, Unified, Confirmed, Verify }
 
     // Quantized visible proportions. Edge is missing in shade, with no socket identity on the sensor side.
     public readonly struct SocketFeatures
@@ -47,7 +47,8 @@ namespace DreamMachine.Sim
             int before = remembered ? 1 : 3, after = before;
             int choice = policy != SocketPolicy.Exploration && memorySlot >= 0 ? memorySlot : fallback;
 
-            if (policy == SocketPolicy.Inspect || policy == SocketPolicy.Unified || policy == SocketPolicy.Contextual && !remembered)
+            if (policy == SocketPolicy.Inspect || policy == SocketPolicy.Unified || policy == SocketPolicy.Verify ||
+                policy == SocketPolicy.Contextual && !remembered)
             {
                 int best = int.MaxValue, runner = int.MaxValue;
                 int first = memorySlot >= 0 ? memorySlot : fallback;
@@ -64,7 +65,7 @@ namespace DreamMachine.Sim
                     if (policy == SocketPolicy.Unified && remembered && slot == memorySlot) score--;
                     if (score < best) { runner = best; best = score; choice = slot; }
                     else if (score < runner) runner = score;
-                    if (distance <= 1 && slot != rejectedSlot) break;
+                    if (policy != SocketPolicy.Verify && distance <= 1 && slot != rejectedSlot) break;
                 }
                 after = best <= 2 || runner - best >= 4 && observations == 3 ? 1 : 2;
             }

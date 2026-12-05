@@ -34,7 +34,24 @@ namespace DreamMachine.Cli
             {
                 for (int i = 0; i < args.Length; i++)
                 {
+                    if (args[i] == "--render-dream")
+                        return i + 4 < args.Length && int.TryParse(args[i + 3], out int day)
+                            ? LocalMediaCommand.RenderDream(args[i + 1], args[i + 2], day, args[i + 4]) : 2;
+                    if (args[i] == "--ingest-dream-video")
+                        return i + 6 < args.Length && int.TryParse(args[i + 3], out int ingestDay)
+                            ? LocalMediaCommand.IngestDreamVideo(args[i + 1], args[i + 2], ingestDay, args[i + 4],
+                                args[i + 5], args[i + 6], i + 7 < args.Length ? args[i + 7] : "ffmpeg") : 2;
+                    if (args[i] == "--analyze-media")
+                        return i + 1 < args.Length ? LocalMediaCommand.Run(args[i + 1],
+                            i + 2 < args.Length ? args[i + 2] : "ffmpeg") : 2;
+                    if (args[i] == "--analyze-generated-video")
+                        return i + 2 < args.Length ? LocalMediaCommand.AnalyzeGenerated(args[i + 1], args[i + 2],
+                            i + 3 < args.Length ? args[i + 3] : "ffmpeg") : 2;
                     if (args[i] == "--room") return RoomExperimentCommand.Run(args);
+                    if (args[i] == "--gidb") return GidbCommand.Run(args);
+                    if (args[i] == "--gidb-phase2") return GidbPhaseTwoCommand.Run(args);
+                    if (args[i] == "--gidb-phase3") return GidbPhaseThreeCommand.Run(args);
+                    if (args[i] == "--gidb-phase4") return GidbPhaseFourCommand.Run(args);
                     if (args[i] == "--discover") return DiscoveryCommand.Run(args);
                     if (args[i] == "--lower-body") return RunLowerBodyReference();
                     if (args[i] == "--retention" && i + 1 < args.Length) return RunHouseholdRetention(args[i + 1]);

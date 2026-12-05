@@ -1,3 +1,4 @@
+using DreamMachine.Brain;
 using DreamMachine.Sim;
 
 namespace DreamMachine.Social
@@ -113,6 +114,7 @@ namespace DreamMachine.Social
 
     public struct VisitState
     {
+        public int VisitorNameId;
         public bool Present;
         public bool ParentGreeted;
         public bool SaidGoodbye;
@@ -128,12 +130,14 @@ namespace DreamMachine.Social
             new VisitorPersona { NameId = 2, Role = 2, VoicePitch = 210f, VoiceLoudness = 0.3f, SignatureMotifId = 0, Recurring = false }
         };
 
-        public static bool TryArrive(int ageDays, int index, int tick, out VisitState visit)
+        public static bool TryArrive(int ageDays, int index, int tick, out VisitState visit,
+            bool parentGreetingObserved = true)
         {
             visit = default;
             if (ageDays < TownContract.AttachmentAgeDays || index < 0 || index >= All.Length) return false;
+            visit.VisitorNameId = All[index].NameId;
             visit.Present = true;
-            visit.ParentGreeted = true;
+            visit.ParentGreeted = parentGreetingObserved;
             visit.ArriveTick = tick;
             return true;
         }
@@ -142,9 +146,9 @@ namespace DreamMachine.Social
 
         public static bool TryLeave(ref VisitState visit, int tick)
         {
-            if (!visit.Present || !visit.ParentGreeted) return false;
+            if (!visit.Present) return false;
             visit.Present = false;
-            visit.SaidGoodbye = true;
+            visit.SaidGoodbye = visit.ParentGreeted;
             visit.LeaveTick = tick;
             return true;
         }
@@ -196,52 +200,133 @@ namespace DreamMachine.Social
         }
     }
 
-    /// <summary>Short public separation. Reunion is guaranteed. It can run only once.</summary>
+    /// <summary>
+    /// Accidental crowd separation for one walking, talking child. Pending welfare review.
+    /// The helper never touches or moves the child. A few sim minutes is the hard cap.
+    /// </summary>
     public sealed class LostEpisode
     {
-        public const int MaxTicks = 6;
-        enum Phase : byte { Separated, WithStaff, Reunited, Comfort, Talk, Done }
+        public const int MaxTicks = 3600;
+        public const float MaxParentDistance = 6f;
+        public const float DistressCeiling = 1f;
+        public const float DistressSettle = 0.55f;
+        public const float DistressCalm = 0.2f;
+        public const int PinWhat = 4101;
+        enum Phase : byte { Separated, Helper, Reunited, Explain, Done }
 
-        public bool Used { get; private set; }
+        readonly bool[] _used = new bool[FamilySeats.Count];
+        public bool Enabled;
+        public int Logged;
         public bool Active { get; private set; }
-        public bool WithStaff { get; private set; }
+        public bool Previewing { get; private set; }
+        public bool Accidental { get; private set; }
+        public bool ParentVisible { get; private set; }
+        public bool ParentLeftOnPurpose { get; private set; }
+        public bool HelperStayed { get; private set; }
+        public bool TouchedChild { get; private set; }
+        public bool LedChildAway { get; private set; }
+        public bool HelperIsSafe { get; private set; }
         public bool Reunited { get; private set; }
         public bool Comforted { get; private set; }
+        public bool Explained { get; private set; }
+        public bool NoScolding { get; private set; }
+        public bool WithStaff { get; private set; }
         public bool TalkAfter { get; private set; }
+        public bool Pinned { get; private set; }
+        public float ParentDistance { get; private set; }
+        public float Distress { get; private set; }
         public int Ticks { get; private set; }
+        public byte Child { get; private set; }
         Phase _phase;
 
-        public bool TryBegin(FamilyDirector director, LocationId where)
+        public bool UsedBy(byte child) => child < _used.Length && _used[child];
+
+        public bool TryBegin(FamilyDirector director, LocationId where, byte child, int motorStage, bool preview = false)
         {
-            if (Used || director == null || where == LocationId.Home) return false;
+            if (!Enabled || director == null || where == LocationId.Home) return false;
+            if (motorStage < TownContract.WalkStage) return false;
+            if (child >= _used.Length || (_used[child] && !preview)) return false;
             director.Watch(DistressSign.Crying);
             if (!director.Comforting) return false;
-            Used = true;
+            if (!preview) _used[child] = true;
+            Previewing = preview;
             Active = true;
+            Child = child;
+            Accidental = true;
+            ParentLeftOnPurpose = false;
+            ParentVisible = true;
+            ParentDistance = 3f;
+            HelperStayed = true;
+            HelperIsSafe = true;
+            TouchedChild = false;
+            LedChildAway = false;
+            NoScolding = true;
+            Distress = 0.35f;
+            Ticks = 0;
             _phase = Phase.Separated;
             return true;
         }
 
-        public void Step()
+        public void Step() => Step(true);
+
+        public void Step(bool distressSettled)
         {
-            if (!Active) return;
+            if (!Active)
+            {
+                Fade();
+                return;
+            }
             Ticks++;
-            if (_phase == Phase.Separated) { _phase = Phase.WithStaff; WithStaff = true; }
-            else if (_phase == Phase.WithStaff) { _phase = Phase.Reunited; Reunited = true; }
-            else if (_phase == Phase.Reunited) { _phase = Phase.Comfort; Comforted = true; }
-            else if (_phase == Phase.Comfort) { _phase = Phase.Talk; TalkAfter = true; }
-            else { _phase = Phase.Done; Active = false; }
-            if (Ticks >= MaxTicks && Active) Finish();
+            ParentVisible = true;
+            if (ParentDistance > MaxParentDistance) ParentDistance = MaxParentDistance;
+            TouchedChild = false;
+            LedChildAway = false;
+            HelperStayed = true;
+            if (!distressSettled)
+            {
+                Distress += 0.3f;
+                if (Distress > DistressCeiling) Distress = DistressCeiling;
+                if (Distress >= DistressSettle) ReuniteNow();
+                return;
+            }
+            Fade();
+            if (_phase == Phase.Separated) { _phase = Phase.Helper; WithStaff = true; }
+            else if (_phase == Phase.Helper) { _phase = Phase.Reunited; Reunited = true; Comforted = true; ParentDistance = 0.5f; }
+            else if (_phase == Phase.Reunited) { _phase = Phase.Explain; Explained = true; TalkAfter = true; NoScolding = true; }
+            else Finish();
+            if (Ticks >= MaxTicks && Active) ReuniteNow();
         }
 
-        void Finish()
+        public void Fade()
+        {
+            Distress *= 0.5f;
+            if (Distress < 0.01f) Distress = 0f;
+        }
+
+        void ReuniteNow()
         {
             WithStaff = true;
             Reunited = true;
             Comforted = true;
+            Explained = true;
             TalkAfter = true;
+            NoScolding = true;
+            ParentDistance = 0.5f;
+            Finish();
+        }
+
+        void Finish()
+        {
             _phase = Phase.Done;
             Active = false;
+            if (!Previewing) Logged++;
+        }
+
+        public bool LogPin(BoundedMind mind)
+        {
+            if (mind == null || Previewing || !Reunited) return false;
+            Pinned = mind.Pin(Child, PinWhat, Ticks, Distress, (int)LocationId.Store, 0);
+            return Pinned;
         }
     }
 

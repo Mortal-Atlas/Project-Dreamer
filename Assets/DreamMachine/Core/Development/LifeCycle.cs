@@ -75,7 +75,20 @@ namespace DreamMachine.Development
         public MuscleMemoryLibrary Muscles = new MuscleMemoryLibrary();
         public EmotionState Emotions = new EmotionState();
         public PhysiologyState Physiology = new PhysiologyState(1);
+        public InfantState Infant = new InfantState();
+        public GroundedLexicon Lexicon = new GroundedLexicon();
+        public LearnerCompetenceTracker Competence = new LearnerCompetenceTracker();
+        public AdaptiveDevelopmentState Development = new AdaptiveDevelopmentState();
+        public ComfortAttachmentMemory Attachment = new ComfortAttachmentMemory();
+        public AssistedLocomotionState AssistedLocomotion = new AssistedLocomotionState();
+        public LocomotorExperimentTracker LocomotorExperiment = new LocomotorExperimentTracker();
         public WalkLearner Walker;
+        public CameraWorldModel CameraModel;
+        public OcularState Ocular;
+        public Concentration Concentration;
+        public CulturalStudy Culture;
+        public WakingViewExperiment WakingViewTrial;
+        public ReachSelfModel ReachModel;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -99,6 +112,14 @@ namespace DreamMachine.Development
                 Physiology = new PhysiologyState(person.BirthSeed),
                 Walker = new WalkLearner(person.BirthSeed)
             };
+            state.Infant.Reset();
+            state.Lexicon = new GroundedLexicon();
+            state.Competence = new LearnerCompetenceTracker();
+            state.Development = new AdaptiveDevelopmentState();
+            state.Development.InitializeFromSeed(person.BirthSeed);
+            state.Attachment = new ComfortAttachmentMemory();
+            state.AssistedLocomotion = new AssistedLocomotionState();
+            state.LocomotorExperiment = new LocomotorExperimentTracker();
             state.Walker.Memory = state.Muscles;
             state.Walker.Babble(new SeededRandom(person.BirthSeed ^ 0xBABB), 6);
             return state;
@@ -139,8 +160,11 @@ namespace DreamMachine.Development
                     { "appearance", o.Appearance ?? "" },
                     { "pixelCount", o.PixelCount }
                 });
+                var row = (Dictionary<string, object>)observations[observations.Count - 1];
+                if (!string.IsNullOrEmpty(o.Source)) row["source"] = o.Source;
+                if (o.CameraHeadingDeg.HasValue) row["cameraHeadingDeg"] = o.CameraHeadingDeg.Value;
             }
-            return new Dictionary<string, object>
+            var snapshot = new Dictionary<string, object>
             {
                 { "agentId", AgentId ?? "" },
                 { "displayName", DisplayName ?? "" },
@@ -159,8 +183,22 @@ namespace DreamMachine.Development
                 { "energy", Physiology == null ? 0f : Physiology.Energy },
                 { "library", Library.ToData() },
                 { "muscles", Muscles.ToData() },
-                { "observations", observations }
+                { "observations", observations },
+                { "infant", Infant != null ? Infant.ToData() : null },
+                { "lexicon", Lexicon != null ? Lexicon.ToData() : null },
+                { "competence", Competence != null ? Competence.ToData() : null },
+                { "development", Development != null ? Development.ToData() : null },
+                { "attachment", Attachment != null ? Attachment.ToData() : null },
+                { "assistedLocomotion", AssistedLocomotion != null ? AssistedLocomotion.ToData() : null },
+                { "locomotorExperiment", LocomotorExperiment != null ? LocomotorExperiment.ToData() : null }
             };
+            if (CameraModel != null) snapshot["cameraModel"] = CameraModel.ToData();
+            if (Ocular != null) snapshot["ocular"] = Ocular.ToData();
+            if (Concentration != null) snapshot["concentration"] = Concentration.ToData();
+            if (Culture != null) snapshot["culture"] = Culture.ToData();
+            if (WakingViewTrial?.Active == true) snapshot["wakingViewTrial"] = WakingViewTrial.ToData();
+            if (ReachModel != null) snapshot["reachModel"] = ReachModel.ToData();
+            return snapshot;
         }
 
         public static AgentPersistentState FromJson(string json, bool beginNewSession)
@@ -195,6 +233,15 @@ namespace DreamMachine.Development
             state.Physiology.SetGeneration(state.Generation);
             if (data.ContainsKey("library")) state.Library = LibraryThree.FromData(MiniJson.AsObject(data["library"]));
             if (data.ContainsKey("muscles")) state.Muscles = MuscleMemoryLibrary.FromData(MiniJson.AsArray(data["muscles"]));
+            if (data.ContainsKey("infant") && data["infant"] != null) state.Infant.LoadData(MiniJson.AsObject(data["infant"]));
+            else state.Infant.Reset();
+            if (data.ContainsKey("lexicon") && data["lexicon"] != null) state.Lexicon.LoadData(MiniJson.AsArray(data["lexicon"]));
+            if (data.ContainsKey("competence") && data["competence"] != null) state.Competence.LoadData(MiniJson.AsObject(data["competence"]));
+            state.Development.InitializeFromSeed(state.BirthSeed);
+            if (data.ContainsKey("development") && data["development"] != null) state.Development.LoadData(MiniJson.AsObject(data["development"]));
+            if (data.ContainsKey("attachment") && data["attachment"] != null) state.Attachment.LoadData(MiniJson.AsObject(data["attachment"]));
+            if (data.ContainsKey("assistedLocomotion") && data["assistedLocomotion"] != null) state.AssistedLocomotion.LoadData(MiniJson.AsObject(data["assistedLocomotion"]));
+            if (data.ContainsKey("locomotorExperiment") && data["locomotorExperiment"] != null) state.LocomotorExperiment.LoadData(MiniJson.AsObject(data["locomotorExperiment"]));
             state.Walker = new WalkLearner(state.BirthSeed);
             state.Walker.Memory = state.Muscles;
             if (data.ContainsKey("genome"))
@@ -202,6 +249,18 @@ namespace DreamMachine.Development
                 float best = data.ContainsKey("bestDistance") ? MiniJson.AsFloat(data["bestDistance"]) : state.Walker.BestDistance;
                 state.Walker.LoadGenome(MiniJson.AsArray(data["genome"]), best);
             }
+            if (data.TryGetValue("cameraModel", out var cameraModel))
+                state.CameraModel = CameraWorldModel.FromData(MiniJson.AsObject(cameraModel));
+            if (data.TryGetValue("ocular", out var ocular))
+                state.Ocular = OcularState.FromData(MiniJson.AsObject(ocular));
+            if (data.TryGetValue("concentration", out var concentration))
+                state.Concentration = Concentration.FromData(MiniJson.AsObject(concentration));
+            if (data.TryGetValue("culture", out var culture))
+                state.Culture = CulturalStudy.FromData(MiniJson.AsObject(culture));
+            if (data.TryGetValue("wakingViewTrial", out var wakingViewTrial))
+                state.WakingViewTrial = WakingViewExperiment.FromData(MiniJson.AsObject(wakingViewTrial));
+            if (data.TryGetValue("reachModel", out var reachModel))
+                state.ReachModel = ReachSelfModel.FromData(MiniJson.AsObject(reachModel));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);
@@ -224,7 +283,10 @@ namespace DreamMachine.Development
                         WorldY = MiniJson.AsFloat(row["worldY"]),
                         WorldZ = MiniJson.AsFloat(row["worldZ"]),
                         Appearance = MiniJson.AsString(row["appearance"]),
-                        PixelCount = MiniJson.AsInt(row["pixelCount"])
+                        PixelCount = MiniJson.AsInt(row["pixelCount"]),
+                        Source = row.TryGetValue("source", out var source) ? MiniJson.AsString(source) : null,
+                        CameraHeadingDeg = row.TryGetValue("cameraHeadingDeg", out var heading)
+                            ? MiniJson.AsFloat(heading) : (float?)null
                     });
                 }
             }

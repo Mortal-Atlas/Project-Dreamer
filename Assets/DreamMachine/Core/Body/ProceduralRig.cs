@@ -115,6 +115,13 @@ namespace DreamMachine.Body
             Apply(Anatomy.AtAge(DevelopmentDays));
         }
 
+        /// <summary>Puts growth back to a saved age and rebuilds lengths, mass, and capsule size from it.</summary>
+        internal void RestoreDevelopment(float days)
+        {
+            DevelopmentDays = days;
+            Apply(Anatomy.AtAge(days));
+        }
+
         /// <summary>Writes joint and end points. Caller owns every buffer. No allocation.</summary>
         public void Pose(float[] local, float[] world, float[] jx, float[] jy, float[] jz, float[] ex, float[] ey, float[] ez)
         {

@@ -41,6 +41,19 @@ controls events.
 
 ## Part 2: For AI agents (Codex, Antigravity, Gemini, ChatGPT)
 
+### Scientific objective
+
+- Demonstrate general intellectual development in persistent individuals through matched longitudinal experiments. Measure unfamiliar acquisition, retention, transfer and judgment. Separate learning from program changes, maturation and assistance.
+- Make the three libraries part of the causal path from evidence to decisions. Library I supplies attributed external or inherited knowledge, Library II generates possibilities, and Library III preserves each learner's append-only autobiography. Record what each subsystem retrieves, generates, records and changes in later behavior.
+- Freeze code and predefine outcomes, cohorts, budgets and stopping rules for confirmatory runs. Preserve neutral, negative and failed results and prevent evaluator truth from entering learner inputs.
+
+### Development tracks
+- Continue P1-D living-world and P2 cognitive architecture in parallel.
+- Use `dreamer-integration` as the authoritative workspace and keep PR #14 in draft through visual review.
+- After three materially different unsuccessful debugging attempts, record the evidence and move to another implementation track.
+- Physical movement in ordinary play must come from the native simulation. When native steps cannot keep pace, report the achieved speed and limit advancement. Keep researcher interventions and checkpoint restoration separately sourced.
+- Store dream experiences with explicit provenance. A dream-derived idea requires waking evidence before the learner earns a physical capability.
+
 ### Ground rules
 - **Performance first.** Every tick is always simulated, even at 1000x. Never
   skip, coarsen, or approximate ticks to go faster. Don't let ticks/sec drop
@@ -101,8 +114,10 @@ controls events.
 
 
 ### Deterministic Experiment & Validation Commands
-- Core .NET + Phase B.2 tests: `dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`
-- Phase B.2 validation output: `dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --filter PhaseB2ValidationTests --logger "console;verbosity=detailed"`
+- One-command verification gate (`.meta` pairing + duplicate GUIDs + JSON schemas + Release `.NET` suite): `powershell -ExecutionPolicy Bypass -File scripts/verify_slice.ps1`
+- Full gate including Unity 6000.3.19f1 EditMode tests: `powershell -ExecutionPolicy Bypass -File scripts/verify_slice.ps1 -RunUnity`
+- Core .NET tests: `dotnet test dotnet/DreamMachine.Core.Tests -c Release --nologo --verbosity minimal`
+- Context firewall: read `AGENTS.md` and `docs/CONTINUATION_CHECKPOINT.md` first; do NOT load the 184-page manuscript PDF or full v348 spec unless verifying a specific referenced requirement ID. Never add category-answer tags (`CanSit` etc.), never copy weights/policies between learners, never push/merge directly to protected `main`.
 
 ## Welfare and Death
 1. Pain is a signal, not a punishment. Cap it, let it fade on its own, use it only to teach 'protect this'. Never turn pain up to speed training.

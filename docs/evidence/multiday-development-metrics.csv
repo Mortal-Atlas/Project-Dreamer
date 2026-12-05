@@ -1,0 +1,15 @@
+day,squire,age_days,posture,motor_stage,earned_milestones,highest_stage,quadruped_support,crawling_earned,curiosity,energy,hunger,care_episodes,actual_limb_motion_rad,day_limb_delta_rad,held_joint_motion_rad,max_held_bend_deg,max_roll_deg,max_chest_lift_m,total_crawl_m,goal_progress_m,alt_limb_cycles,crawl_traction_n,weight_transfer,peak_crawl_mps,sensory_obs,max_inactivity_s,min_merlin_foot_clear_m,min_marie_foot_clear_m,unsafe_step_rejections,lib3_count,lib3_appendices
+1,Arthur,0.69,Supine,Roll,2,Lie,False,False,0.95,0.28,0.68,1,31.18,31.18,0.30,10.5,4.8,0.012,0.000,0.000,0,0.00,0.44,0.000,5,0.02,0.286,0.340,0,42,92
+1,Alice,0.69,SideLeft,Roll,2,Lie,False,False,0.95,0.39,0.64,1,83.52,83.52,37.82,27.6,67.8,0.059,0.000,0.000,0,0.00,1.00,0.000,5,0.02,0.286,0.340,0,40,91
+2,Arthur,1.69,QuadrupedCrawl,Roll,5,Roll,True,False,0.95,0.29,0.64,3,151.27,98.22,55.31,28.1,178.2,0.048,0.224,0.171,4,0.00,0.30,0.391,10,0.02,0.228,0.308,0,60,165
+2,Alice,1.69,QuadrupedCrawl,Roll,5,Roll,True,False,0.95,0.39,0.64,2,189.38,94.40,70.91,27.6,178.8,0.059,0.167,0.069,4,0.00,0.16,0.413,10,0.02,0.228,0.308,0,56,162
+3,Arthur,2.69,QuadrupedCrawl,Crawl,6,Crawl,True,True,0.95,0.41,0.67,4,260.31,99.47,92.63,28.1,179.3,0.149,0.578,0.441,12,0.00,0.34,0.391,15,0.02,0.228,0.308,0,73,232
+3,Alice,2.69,QuadrupedCrawl,Crawl,6,Crawl,True,True,0.95,0.28,0.67,3,290.99,92.19,104.36,27.6,179.6,0.059,0.459,0.276,14,0.00,0.02,0.444,15,0.02,0.228,0.308,0,70,225
+4,Arthur,3.69,QuadrupedCrawl,Crawl,6,Crawl,True,True,0.95,0.44,0.53,5,373.48,102.98,135.02,28.1,179.3,0.149,0.863,0.644,24,0.00,0.16,0.391,20,0.02,0.228,0.308,0,76,288
+4,Alice,3.69,QuadrupedCrawl,Crawl,6,Crawl,True,True,0.95,0.36,0.63,4,392.63,91.71,138.11,27.6,179.6,0.059,0.712,0.449,24,0.00,0.11,0.444,20,0.02,0.228,0.308,0,76,280
+5,Arthur,4.69,QuadrupedCrawl,Crawl,6,Crawl,True,True,0.95,0.31,0.60,6,493.24,107.73,173.98,28.1,179.3,0.150,1.134,0.842,34,0.00,0.01,0.391,25,0.02,0.228,0.174,0,81,344
+5,Alice,4.69,QuadrupedCrawl,Crawl,6,Crawl,True,True,0.95,0.41,0.65,5,499.41,96.86,173.55,27.8,179.6,0.059,1.021,0.664,35,0.00,0.13,0.444,25,0.02,0.228,0.174,0,81,340
+6,Arthur,5.69,Supine,Crawl,6,Crawl,True,True,0.95,0.52,0.37,6,581.16,77.21,207.07,28.7,179.3,0.150,1.393,1.049,44,0.00,1.00,0.391,30,0.02,0.228,0.174,0,84,392
+6,Alice,5.69,QuadrupedCrawl,Crawl,6,Crawl,True,True,0.95,0.36,0.65,6,603.04,93.84,209.31,28.4,179.6,0.059,1.274,0.828,44,0.00,0.23,0.444,30,0.02,0.228,0.174,0,84,389
+7,Arthur,6.69,Supine,Crawl,6,Crawl,True,True,0.95,0.99,0.04,8,680.89,91.79,230.96,28.7,179.3,0.150,1.743,1.201,52,0.00,0.00,0.391,35,0.00,0.228,0.174,0,89,445
+7,Alice,6.69,QuadrupedCrawl,Crawl,6,Crawl,True,True,0.95,0.37,0.63,7,721.21,107.24,245.42,28.4,179.6,0.059,1.582,1.050,55,0.00,0.18,0.444,35,0.02,0.228,0.174,0,87,436
