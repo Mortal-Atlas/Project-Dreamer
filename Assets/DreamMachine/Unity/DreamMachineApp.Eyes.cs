@@ -111,10 +111,15 @@ namespace DreamMachine.UnityBridge
             camera.transform.SetPositionAndRotation(eye.position + eye.forward * (.024f * head.lossyScale.x), eye.rotation);
         }
 
-        bool CaptureBinocular(Actor actor, bool remember)
+        bool CaptureBinocular(Actor actor, bool remember, bool recordWaking = true)
         {
+            int seat = remember && _traceInquiry && _sim?.Home != null ? _sim.Home.FindPerson(actor.Spec.Id) : -1;
             if (_rightEye == null || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null ||
-                !TryEyeRig(actor, out Transform head, out Transform left, out Transform right)) return false;
+                !TryEyeRig(actor, out Transform head, out Transform left, out Transform right))
+            {
+                TraceInquiry(seat, InquiryGate.MissingRetina);
+                return false;
+            }
             OcularState state = actor.State?.Ocular;
             ApplyEyes(state, left, right);
             AimEye(_eye, left, head);
@@ -143,25 +148,45 @@ namespace DreamMachine.UnityBridge
                 preferRight: state != null && state.EyePreference > 0f);
             if (remember && state != null && (state.LeftOpen || state.RightOpen))
             {
-                if (actor.State.Culture != null) ObserveShelfImage(actor);
                 _stereo.ApplyOptics(_stereo.Fused, _processed, state, tangent);
                 Vector3 forward = head.forward;
                 float? heading = forward.x * forward.x + forward.z * forward.z >= .04f
                     ? head.eulerAngles.y : (float?)null;
                 var memory = actor.State;
-                DreamRecombinator.ObserveCamera(_processed, width, height, _sim.TickCount, _sim.DayIndex,
-                    memory.Observations, heading, respectRetinalMask: true);
+                if (recordWaking)
+                {
+                    if (actor.State.Culture != null) ObserveShelfImage(actor);
+                    DreamRecombinator.ObserveCamera(_processed, width, height, _sim.TickCount, _sim.DayIndex,
+                        memory.Observations, heading, respectRetinalMask: true);
+                    SampleWakingViewExperiment(actor, head, left, right, state);
+                    DreamRecombinator.CompareWakingCameraViews(memory.Observations, memory.Library, _sim.DayIndex);
+                    NeuralDreamIntake.CheckAgainstWaking(memory.Observations, memory.Library, _sim.DayIndex);
+                }
                 memory.CameraModel ??= new CameraWorldModel();
+                if (memory.CameraModel.LastObservedTick == _sim.TickCount) return true;
                 memory.CameraModel.Observe(_processed, width, height, _sim.TickCount, _stereo);
+                if (seat >= 2)
+                {
+                    TraceInquiry(seat, InquiryGate.Observation);
+                    if (memory.CameraModel.Tracks.Count == 0) TraceInquiry(seat, InquiryGate.NoTracks);
+                    foreach (var track in memory.CameraModel.Tracks)
+                    {
+                        if (track.Tick != _sim.TickCount) continue;
+                        TraceInquiry(seat, InquiryGate.Track, track.Id);
+                        if (track.PredictionSourceTick.HasValue) TraceInquiry(seat, InquiryGate.RetainedTrack, track.Id);
+                        if (track.Reappearances > 0) TraceInquiry(seat, InquiryGate.ReappearedTrack, track.Id);
+                    }
+                }
                 actor.ReachViewTick = _sim.TickCount;
                 actor.ReachViewPosition = head.position;
                 actor.ReachViewRotation = head.rotation;
-                SampleWakingViewExperiment(actor, head, left, right, state);
+                actor.ReachViewOrigin = (_stereo.RightReference ? _rightEye : _eye).transform.position;
+                actor.ReachRetina ??= new byte[_processed.Length];
+                System.Array.Copy(_processed, actor.ReachRetina, _processed.Length);
                 state.Observe(_stereo, memory.CameraModel.Tracks, _processed, _sim.TickCount, actor.Spec.BirthSeed,
                     allowProbe: memory.WakingViewTrial?.Active != true);
-                DreamRecombinator.CompareWakingCameraViews(memory.Observations, memory.Library, _sim.DayIndex);
-                NeuralDreamIntake.CheckAgainstWaking(memory.Observations, memory.Library, _sim.DayIndex);
             }
+            else if (remember) TraceInquiry(seat, InquiryGate.ClosedEyes);
             return true;
         }
 

@@ -819,6 +819,7 @@ namespace DreamMachine.PlayModeTests
             var app = _appGo.AddComponent<DreamMachineApp>();
             yield return null;
             app.StartNewLife();
+            app.SetHouseholdInquiryTracing(true);
             var world = app.Simulation;
             app.SetSimulationSpeed(5f);
             var learners = Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None);
@@ -832,10 +833,12 @@ namespace DreamMachine.PlayModeTests
             var rows = new StringBuilder("tick,learner,phase,stage_x,stage_z,route,parent_x,parent_z,parent_kneels,parent_bed,learner_x,learner_y,learner_z,mattress_n,carry_fraction,caregiver_vertical_n,physics_steps\n");
             float arthurLift = 0f, aliceLift = 0f;
             int next = 0;
-            float wallEnd = Time.realtimeSinceStartup + 40f;
+            bool extended = System.Environment.GetEnvironmentVariable("DREAMER_LONG_INQUIRY") == "1";
+            float finalTime = (extended ? 2f : 1f) * WorldSimulation.DayLength + 16f;
+            float wallEnd = Time.realtimeSinceStartup + (extended ? 75f : 40f);
             try
             {
-                while (world.SimSeconds < WorldSimulation.DayLength + 16f && Time.realtimeSinceStartup < wallEnd)
+                while (world.SimSeconds < finalTime && Time.realtimeSinceStartup < wallEnd)
                 {
                     yield return null;
                     if (world.TickCount < next) continue;
@@ -845,7 +848,7 @@ namespace DreamMachine.PlayModeTests
                     if (arthur.IsHeldByCaregiver) arthurLift = Mathf.Max(arthurLift, arthur.WorldPosition.y);
                     if (alice.IsHeldByCaregiver) aliceLift = Mathf.Max(aliceLift, alice.WorldPosition.y);
                 }
-                Assert.GreaterOrEqual(world.SimSeconds, WorldSimulation.DayLength + 16f);
+                Assert.GreaterOrEqual(world.SimSeconds, finalTime);
                 Assert.Greater(arthurLift, .55f, "Native steps must physically lift Arthur during caregiver support.");
                 Assert.Greater(aliceLift, .55f, "Native steps must physically lift Alice during caregiver support.");
             }
@@ -868,6 +871,8 @@ namespace DreamMachine.PlayModeTests
                     }
                 }
                 File.WriteAllText(Path.Combine(folder, "phase4-ordinary-inquiry.csv"), inquiry.ToString());
+                File.WriteAllText(Path.Combine(folder, "phase5-inquiry-totals.csv"), app.HouseholdInquiryTraceCsv(totals: true));
+                File.WriteAllText(Path.Combine(folder, "phase5-inquiry-events.csv"), app.HouseholdInquiryTraceCsv());
             }
 
             void Record(string id, EmbodimentDriver learner, MentorEmbodiment parent, Transform mattress)

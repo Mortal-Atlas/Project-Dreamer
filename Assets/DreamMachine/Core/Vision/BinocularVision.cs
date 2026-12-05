@@ -13,6 +13,7 @@ namespace DreamMachine.Vision
         public readonly byte[] Confidence = new byte[Area];
         public float FusionConfidence { get; private set; }
         public bool HasUnfusedViews { get; private set; }
+        public bool RightReference { get; private set; }
 
         public void Observe(byte[] left, byte[] right, float baseline, float focalPixels, bool canFuse, bool preferRight = false)
         {
@@ -24,6 +25,7 @@ namespace DreamMachine.Vision
             bool leftAvailable = HasImage(left);
             HasUnfusedViews = !canFuse && leftAvailable && HasImage(right);
             bool useRight = !leftAvailable || (HasUnfusedViews && preferRight);
+            RightReference = useRight;
             Buffer.BlockCopy(useRight ? right : left, 0, Fused, 0, Fused.Length);
             FusionConfidence = 0f;
             if (!canFuse || !leftAvailable || baseline <= 0f || focalPixels <= 0f) return;

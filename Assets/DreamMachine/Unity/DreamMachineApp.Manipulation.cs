@@ -26,6 +26,7 @@ namespace DreamMachine.UnityBridge
 
         readonly SquireAttempt[] _squireAttempts = new SquireAttempt[2];
         readonly float[] _nextExploration = new float[2];
+        readonly int[] _lastInquiryView = { -1, -1 };
         readonly ManipulationOutcome[] _lastManipulation = new ManipulationOutcome[2];
         readonly RaycastHit[] _toySightHits = new RaycastHit[24];
         readonly Collider[] _pathOverlapHits = new Collider[24];
@@ -62,51 +63,89 @@ namespace DreamMachine.UnityBridge
         void ObserveManipulationOpportunity(int seat, EmbodimentDriver driver, InfantState infant, HomePersonView state, bool researching)
         {
             int slot = seat - 2;
+            bool audit = SampleInquiry(seat);
+            void Gate(InquiryGate gate)
+            {
+                if (audit) TraceInquiry(seat, gate);
+            }
             if (researching || infant == null || infant.BeingHeld || infant.NeedsCaregiverAttention || _sim.IsNight)
             {
+                Gate(researching ? InquiryGate.ResearchStation : infant == null ? InquiryGate.MissingLearner :
+                    infant.BeingHeld ? InquiryGate.Held : infant.NeedsCaregiverAttention ? InquiryGate.CareNeed : InquiryGate.Sleeping);
                 CancelManipulation(slot);
                 return;
             }
-            if (_governor.Paused || _squireAttempts[slot] != null || DreamMachineApp.HouseholdFixedTime < _nextExploration[slot]) return;
-            if (infant.PostureMode == InfantPostureMode.QuadrupedCrawl || !driver.HasGroundContact) return;
+            if (_governor.Paused) { Gate(InquiryGate.Paused); return; }
+            if (_squireAttempts[slot] != null) { Gate(InquiryGate.Busy); return; }
+            if (DreamMachineApp.HouseholdFixedTime < _nextExploration[slot]) { Gate(InquiryGate.Cooldown); return; }
+            if (infant.PostureMode == InfantPostureMode.QuadrupedCrawl) { Gate(InquiryGate.Crawling); return; }
+            if (!driver.HasGroundContact) { Gate(InquiryGate.Unsupported); return; }
             bool exploring = infant.CurrentBehavior is InfantMotorBehavior.GraspExplore or InfantMotorBehavior.PlayExploreToy;
             bool acting = state.Phase == HomePhase.Act;
             HouseholdBody? target = acting && state.Activity == HomeActivity.FindToy
                 ? HouseholdLife.SearchLid(state.Item - HouseholdLife.FirstSearchBox) :
                 acting && state.Activity == HomeActivity.Open ? HouseholdBody.BoxLid : null;
-            if (!exploring && !target.HasValue && (!acting || state.Activity != HomeActivity.Stack)) return;
+            bool arrangingStack = acting && state.Activity == HomeActivity.Stack;
+            bool curiousLook = !target.HasValue && !arrangingStack && infant.PersistentCuriosity >= .55f &&
+                infant.CurrentBehavior is InfantMotorBehavior.HeadTurnStimulus or InfantMotorBehavior.ExploreKickWave;
+            if (!exploring && !curiousLook && !target.HasValue && !arrangingStack)
+            {
+                if (audit) TraceInquiry(seat, InquiryGate.NoExploration, details: infant.CurrentBehavior.ToString());
+                return;
+            }
             var intent = target.HasValue ? ManipulationIntent.Open : state.Activity == HomeActivity.Stack
                 ? ManipulationIntent.Stack : infant.Milestones.Crawling ? ManipulationIntent.Carry : ManipulationIntent.Explore;
-            if (!target.HasValue && intent == ManipulationIntent.Explore && TryVisualReach(seat, driver, infant)) return;
+            if (!target.HasValue && intent == ManipulationIntent.Explore)
+            {
+                Gate(InquiryGate.Exploration);
+                var actor = _livingActors[seat];
+                int tick = _sim.TickCount;
+                if (_lastInquiryView[slot] < 0 || tick - _lastInquiryView[slot] >= 6)
+                {
+                    _lastInquiryView[slot] = tick;
+                    if (actor.ReachViewTick != tick) CaptureBinocular(actor, remember: true, recordWaking: false);
+                }
+                if (TryVisualReach(seat, driver, infant, audit)) return;
+                if (!exploring) return;
+            }
+            else Gate(InquiryGate.OtherGoal);
             if (!BeginManipulation(seat, driver, infant, intent, target)) _nextExploration[slot] = DreamMachineApp.HouseholdFixedTime + .5f;
         }
 
-        bool TryVisualReach(int seat, EmbodimentDriver driver, InfantState infant)
+        bool TryVisualReach(int seat, EmbodimentDriver driver, InfantState infant, bool audit)
         {
+            void Gate(InquiryGate gate, int track = 0)
+            {
+                if (audit) TraceInquiry(seat, gate, track);
+            }
             var actor = _livingActors[seat];
             var model = actor.State?.CameraModel;
-            if (model == null || _sim.TickCount - actor.ReachViewTick > 20 ||
-                model.LastObservedTick != actor.ReachViewTick) return false;
+            if (model == null) { Gate(InquiryGate.MissingFrame); return false; }
+            if (_sim.TickCount - actor.ReachViewTick > 20 || model.LastObservedTick != actor.ReachViewTick)
+            { Gate(InquiryGate.StaleFrame); return false; }
             var head = actor.Body.RigPivot("head");
             if (head == null || Vector3.Distance(head.position, actor.ReachViewPosition) > .05f ||
-                Quaternion.Angle(head.rotation, actor.ReachViewRotation) > 10f) return false;
+                Quaternion.Angle(head.rotation, actor.ReachViewRotation) > 10f)
+            { Gate(InquiryGate.HeadMoved); return false; }
             var self = actor.State.ReachModel;
             var left = (Track: (CameraWorldModel.ImageTrack)null, Target: default(HouseholdBody), Option: default(InquiryOption));
             var right = left;
             foreach (var track in model.Tracks)
             {
-                if (track.MissedViews != 0 || track.Tick != actor.ReachViewTick || track.Confidence < .50f) continue;
+                if (track.MissedViews != 0 || track.Tick != actor.ReachViewTick) { Gate(InquiryGate.LostTrack, track.Id); continue; }
+                bool provisional = track.Confidence < .50f;
+                if (provisional && (!track.PredictionSourceTick.HasValue || track.PredictionSourceTick.Value < track.Tick - 12))
+                { Gate(InquiryGate.UncertainTrack, track.Id); continue; }
+                if (provisional) Gate(InquiryGate.ProvisionalTrack, track.Id);
                 var expected = self?.Predict(track);
                 var prior = StatisticalLibraryOne.ObserveReachPrior(track.Confidence,
                     expected?.Probability ?? .5f, expected?.Uncertainty ?? 1f);
                 bool onRight = track.X >= .5f;
                 if (onRight ? right.Track != null && prior.Estimate <= right.Option.Prior :
-                    left.Track != null && prior.Estimate <= left.Option.Prior) continue;
-                float optical = EyeProjectionTangent;
-                Vector3 ray = actor.ReachViewRotation * new Vector3(
-                    (2f * track.X - 1f) * optical * BinocularVision.Width / BinocularVision.Height,
-                    (2f * track.Y - 1f) * optical, 1f);
-                if (!ReadTouchableRay(actor, head.position, ray.normalized, out var hit)) continue;
+                    left.Track != null && prior.Estimate <= left.Option.Prior) { Gate(InquiryGate.DuplicateSide, track.Id); continue; }
+                if (!ResolveRetinalRegion(actor, track, out var hit, out var rejection))
+                { Gate(rejection, track.Id); continue; }
+                Gate(InquiryGate.Candidate, track.Id);
                 int cues = (track.DepthConfidence >= .15f ? 1 : 0) |
                     (track.EstimatedDepth is float depth && depth < .35f ? 2 : 0) |
                     (track.Confidence >= .75f ? 4 : 0) |
@@ -120,9 +159,18 @@ namespace DreamMachine.UnityBridge
             InquiryOption[] options = left.Track == null ? new[] { right.Option } : right.Track == null
                 ? new[] { left.Option } : new[] { left.Option, right.Option };
             var decision = ReflectiveInquiry.Plan(actor.State.Library, "visual-reach", options,
-                InquiryStrategy.Reflective, ReflectiveAccess.All, 0);
+                InquiryStrategy.AdaptiveInformation, ReflectiveAccess.All, 0);
             var selected = decision.Option.Action == 0 ? left : right;
-            if (!BeginManipulation(seat, driver, infant, ManipulationIntent.Explore, selected.Target)) return false;
+            bool recalled = decision.Supporting.Contains("phase4:effects:") || decision.Contradicting.Contains("phase4:effects:");
+            Gate(recalled ? InquiryGate.Memory : InquiryGate.NoMemory, selected.Track.Id);
+            if (audit)
+            {
+                TraceInquiry(seat, InquiryGate.Alternatives, selected.Track.Id, decision.Alternatives);
+                TraceInquiry(seat, InquiryGate.Selection, selected.Track.Id, decision.Reason);
+            }
+            if (!BeginManipulation(seat, driver, infant, ManipulationIntent.Explore, selected.Target,
+                traceInquiry: audit ? selected.Track.Id : 0)) return false;
+            TraceInquiry(seat, InquiryGate.Started, selected.Track.Id);
             self ??= new ReachSelfModel();
             actor.State.ReachModel = self;
             _squireAttempts[seat - 2].ReachPrediction = self.Predict(selected.Track);
@@ -132,10 +180,36 @@ namespace DreamMachine.UnityBridge
             return true;
         }
 
-        bool ReadTouchableRay(Actor actor, Vector3 origin, Vector3 direction, out HouseholdBody body)
+        bool ResolveRetinalRegion(Actor actor, CameraWorldModel.ImageTrack track, out HouseholdBody hit, out InquiryGate rejection)
+        {
+            const int width = BinocularVision.Width, height = BinocularVision.Height;
+            float optical = EyeProjectionTangent;
+            var retina = actor.ReachRetina;
+            hit = default;
+            rejection = InquiryGate.RayOutsideRange;
+            if (retina == null) return false;
+            for (int sample = 0; sample < 5; sample++)
+            {
+                float x = track.X + (sample == 1 ? -.35f : sample == 2 ? .35f : 0f) * track.Width;
+                float y = track.Y + (sample == 3 ? -.35f : sample == 4 ? .35f : 0f) * track.Height;
+                int pixel = (Mathf.Clamp((int)(y * height), 0, height - 1) * width +
+                    Mathf.Clamp((int)(x * width), 0, width - 1)) * 4;
+                int red = (track.Rgb >> 16) & 255, green = (track.Rgb >> 8) & 255, blue = track.Rgb & 255;
+                if (retina[pixel + 3] == 0 || Mathf.Abs(retina[pixel] - red) + Mathf.Abs(retina[pixel + 1] - green) +
+                    Mathf.Abs(retina[pixel + 2] - blue) > 72) continue;
+                Vector3 ray = actor.ReachViewRotation * new Vector3((2f * x - 1f) * optical * width / height,
+                    (2f * y - 1f) * optical, 1f);
+                if (ReadTouchableRay(actor, actor.ReachViewOrigin, ray.normalized, out hit, out var failure)) return true;
+                if (failure != InquiryGate.RayOutsideRange) rejection = failure;
+            }
+            return false;
+        }
+
+        bool ReadTouchableRay(Actor actor, Vector3 origin, Vector3 direction, out HouseholdBody body, out InquiryGate rejection)
         {
             body = default;
             int hits = Physics.RaycastNonAlloc(origin, direction, _toySightHits, .75f, ~0, QueryTriggerInteraction.Ignore);
+            rejection = InquiryGate.RayOverflow;
             if (hits == _toySightHits.Length) return false;
             float nearest = float.PositiveInfinity;
             HouseholdPropContact prop = null;
@@ -146,6 +220,7 @@ namespace DreamMachine.UnityBridge
                 nearest = hit.distance;
                 prop = hit.rigidbody != null ? hit.rigidbody.GetComponent<HouseholdPropContact>() : null;
             }
+            rejection = float.IsPositiveInfinity(nearest) ? InquiryGate.RayOutsideRange : InquiryGate.Occluded;
             if (prop == null) return false;
             body = prop.Id;
             return true;
@@ -153,12 +228,16 @@ namespace DreamMachine.UnityBridge
 
         bool BeginManipulation(int seat, EmbodimentDriver driver, InfantState infant, ManipulationIntent intent,
             HouseholdBody? target = null, bool researcherAssigned = false, float? pressureOverride = null,
-            ManipulationInitiation? initiationOverride = null)
+            ManipulationInitiation? initiationOverride = null, int traceInquiry = 0)
         {
             int slot = seat - 2;
+            void Gate(InquiryGate gate)
+            {
+                if (traceInquiry > 0) TraceInquiry(seat, gate, traceInquiry);
+            }
             if (FamilyOutingActive || driver == null || infant == null || !driver.HasRoot || infant.BeingHeld ||
                 infant.NeedsCaregiverAttention || _squireAttempts[slot] != null || _sim.Home.BallTransferRunning ||
-                _sim.PhysicalPractice?.Active == true) return false;
+                _sim.PhysicalPractice?.Active == true) { Gate(InquiryGate.Admission); return false; }
             var rig = driver.GetComponent<SegmentedBody>();
             Vector3 eye = rig.RigPivot("head").position;
             GraspPoint palm = null;
@@ -182,13 +261,14 @@ namespace DreamMachine.UnityBridge
                 {
                     bool right = h != 0;
                     var candidate = driver.Palm(right);
-                    if (candidate == null || candidate.GrabbedBody != null) continue;
+                    if (candidate == null || candidate.GrabbedBody != null) { Gate(InquiryGate.NoGripAvailable); continue; }
                     Vector3 point = ClosestSurface(body, candidate.PalmCentre);
                     float gap = Vector3.Distance(candidate.PalmCentre, point);
-                    if (gap >= distance) continue;
+                    if (gap >= distance) { Gate(InquiryGate.BeyondReach); continue; }
                     var reachProp = driver.EvaluateArmReach(right, point);
                     bool allowCloseNewborn = gap < .16f && reachProp.Margin > -.12f;
-                    if (!reachProp.Reachable && !allowCloseNewborn) continue;
+                    if (!reachProp.Reachable && !allowCloseNewborn) { Gate(InquiryGate.OutsideArmEnvelope); continue; }
+                    Gate(InquiryGate.Reachable);
                     float score = reachProp.Margin - gap * .35f;
                     if (intent == ManipulationIntent.Stack)
                     {
@@ -207,7 +287,7 @@ namespace DreamMachine.UnityBridge
                     prop = body;
                 }
             }
-            if (prop == null) return false;
+            if (prop == null) { Gate(InquiryGate.NoUsableBody); return false; }
             var marker = prop.GetComponent<HouseholdPropContact>();
             string learnerId = _sim.Home.PersonId(seat);
             float learned = _sim.ReadGripAdaptation(learnerId, marker.Id);
@@ -452,9 +532,13 @@ namespace DreamMachine.UnityBridge
             if (attempt.ReachPrediction.HasValue)
                 learner.State.ReachModel?.Observe(learner.State.Library, attempt.ReachPrediction.Value, plan, contacts, _sim.TickCount);
             if (attempt.Inquiry.HasValue)
+            {
+                if (_traceInquiry) TraceInquiry(slot + 2, InquiryGate.Outcome, attempt.ReachPrediction?.Track ?? 0, plan.Outcome.ToString());
                 ReflectiveInquiry.Complete(learner.State.Library, "visual-reach", attempt.Inquiry.Value,
                     contacts > 0 || plan.Grasped, _sim.TickCount,
                     System.FormattableString.Invariant($"contact samples {contacts}; grasp {plan.Grasped}; duration {plan.Elapsed:F3} s"));
+                TraceInquiry(slot + 2, InquiryGate.Reflection, attempt.ReachPrediction?.Track ?? 0);
+            }
             _practiceStatus = $"{LivingName(learner.Spec)} · {plan.Intent}: {plan.Outcome}";
         }
 
@@ -472,6 +556,8 @@ namespace DreamMachine.UnityBridge
         {
             var attempt = _squireAttempts[slot];
             if (attempt == null) return;
+            if (attempt.Inquiry.HasValue && !attempt.Plan.Completed)
+                TraceInquiry(slot + 2, InquiryGate.Interrupted, attempt.ReachPrediction?.Track ?? 0);
             attempt.Driver.StopHandTarget(attempt.Palm);
             _squireAttempts[slot] = null;
             _nextExploration[slot] = DreamMachineApp.HouseholdFixedTime + 4f;

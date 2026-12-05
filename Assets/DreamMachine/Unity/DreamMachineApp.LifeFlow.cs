@@ -132,6 +132,7 @@ namespace DreamMachine.UnityBridge
             for (int i = 0; i < _squireAttempts.Length; i++)
             {
                 CancelManipulation(i);
+                _lastInquiryView[i] = -1;
                 _lastManipulation[i] = ManipulationOutcome.None;
                 _nextExploration[i] = DreamMachineApp.HouseholdFixedTime + 1f;
             }

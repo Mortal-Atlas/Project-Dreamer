@@ -6,6 +6,12 @@ Updated December 5, 2026.
 
 P1-D and P2 advance in parallel. Preserve native physical continuity and source tags for waking, researcher-supplied, and generated observations. Use the integration checkout for development and the existing disposable Unity verification project for batch tests.
 
+### Integrated developmental inquiry
+
+- The household audit captured 25 and 26 retinal observations initially. On-demand sampling increased retained tracks from 3 and 9 to 38 and 33 through the first morning. The two-night run sampled multiple points inside actual retinal regions from the reference eye. Neither learner resolved a reachable prop through that path. The independent felt-support attempt also produced zero starts. It remains in the local audit archive. The funnel identified the gap before physical reach and the original reach criteria are intact. [Funnel, measured gates and bounded study](INTEGRATED_INQUIRY.md)
+- In the 40-session information check, both information policies skipped all paired comparisons and tied the action-frequency baseline at 2/4 completions and 10 mean attempts per age group. Their mean effort was slightly higher and the experience-adaptive policy collected no paired history. Phase I–IV raw CSVs and the new commissioning data reproduced byte-for-byte.
+- The optional local dream worker received two real nights for both learners at ticks 721 and 1760. The producer checks source completeness and binds each snapshot to the episodes and identities. The worker preserved both jobs while the local backend port was unavailable. The live save and procedural dream path were untouched. [Worker setup and verified boundary](LOCAL_NIGHTLY_DREAMS.md)
+
 ### GIDB Phase IV
 
 - The shared inquiry policy compares pooled and compositional forecasts against completed outcomes. It can use bounded recalled evidence, abandon a retrieval when local observations contradict it, request more evidence, or select an alternative intervention on a matched cue. The phase measured 108 sessions. Older and younger reflective learners each completed 3/12 with recall masked. The frequency control completed 4/12. Relevant recall improved held-out calibration and increased attempts. Misleading recall increased calibration error. Both earlier experimental results and new unfavorable results remain reproducible. [Protocol, evidence and limitations](GIDB_PHASE_IV.md)
