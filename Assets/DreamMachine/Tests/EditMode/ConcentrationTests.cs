@@ -8,15 +8,18 @@ namespace DreamMachine.Tests
 {
     public sealed class ConcentrationTests
     {
-        [Test]
-        public void WithdrawalStudyPreservesRecoveryHistoryAndReportsTransferAcrossUnfamiliarSearches()
+        [TestCase(41, 1)]
+        [TestCase(59, 0)]
+        [TestCase(73, 2)]
+        public void WithdrawalStudyPreservesRecoveryHistoryAndReportsTransferAcrossUnfamiliarSearches(int seed, int origin)
         {
-            foreach (var scenario in new[] { SpatialScenario.Familiar, SpatialScenario.MisleadingCue, SpatialScenario.Unavailable })
+            foreach (var scenario in new[] { SpatialScenario.Familiar, SpatialScenario.Delayed, SpatialScenario.MisleadingCue,
+                SpatialScenario.SimilarToy, SpatialScenario.Unavailable })
             foreach (var mode in new[] { ResistanceMode.None, ResistanceMode.Fixed, ResistanceMode.Adaptive })
             {
-                var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 41);
+                var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, seed);
                 Assert.IsTrue(world.EnableHouseholdLife());
-                world.Home.ConfigureSpatialScenario(scenario, 1);
+                world.Home.ConfigureSpatialScenario(scenario, origin);
                 var child = world.Find("son");
                 child.State.Concentration = new Concentration(mode);
                 world.RunTicks(290);
@@ -29,16 +32,18 @@ namespace DreamMachine.Tests
                 world.RunTicks(3600);
                 Assert.AreEqual(interruptionCount, focus.Interruptions);
                 var view = world.Home.ReadSpatialSearch();
-                int eliminated = 0, decisions = 0;
+                int eliminated = 0, decisions = 0, outcomeTick = -1;
                 for (int i = from; i < world.Home.ExperienceCount; i++)
                 {
                     var evidence = world.Home.Experience(i);
                     if (evidence.Evidence == HomeEvidence.SearchCandidate) decisions++;
                     if (evidence.Evidence == HomeEvidence.ToyAbsent) eliminated++;
+                    if (evidence.Evidence == HomeEvidence.SearchOutcome) outcomeTick = evidence.Tick;
                 }
                 Assert.Greater(decisions, 0);
                 Assert.AreEqual(scenario == SpatialScenario.Unavailable ? SpatialStage.Exhausted : SpatialStage.Found, view.Stage);
-                TestContext.WriteLine($"{scenario},{mode},{view.Stage},{decisions},{eliminated},{focus.DelayTicks}");
+                Assert.Greater(outcomeTick, 290);
+                TestContext.WriteLine($"{seed},{origin},{scenario},{mode},{view.Stage},{decisions},{eliminated},{outcomeTick},{focus.DelayTicks}");
             }
         }
 
