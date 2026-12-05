@@ -818,6 +818,9 @@ namespace DreamMachine.PlayModeTests
             string prevCheckpointPath = checkpointPath + ".previous";
             byte[] backupCheckpoint = File.Exists(checkpointPath) ? File.ReadAllBytes(checkpointPath) : null;
             byte[] backupPrev = File.Exists(prevCheckpointPath) ? File.ReadAllBytes(prevCheckpointPath) : null;
+            var transfers = new StringBuilder("transfer,tick,learner,phase,x_m,y_m,z_m,carry_fraction,applied_vertical_n,bed_reaction_n,total_ground_reaction_n\n");
+            string transferPath = Path.Combine(Application.dataPath, "..", "Logs", "priority-bed-trajectories.csv");
+
 
             try
             {
@@ -987,27 +990,48 @@ namespace DreamMachine.PlayModeTests
                 app.TrySeatMentor("father", -1);
                 app.TrySeatMentor("mother", -1);
 
+                var arthurBed = GameObject.Find("Arthur's bed").transform;
+                var aliceBed = GameObject.Find("Alice's bed").transform;
+                void RecordTransfer(string transfer, string id, EmbodimentDriver driver, Transform mattress)
+                {
+                    Vector3 p = driver.WorldPosition;
+                    transfers.AppendLine(System.FormattableString.Invariant(
+                        $"{transfer},{app.Simulation.TickCount},{id},{app.GetCaregivingPhaseForInfant(id)},{p.x:F4},{p.y:F4},{p.z:F4},{driver.CareSupportWeight:F3},{driver.CaregiverVerticalForceN:F3},{driver.MattressReactionN(mattress):F3},{driver.TotalGroundReactionForceN:F3}"));
+                }
+
                 // 5. Night transition & proper bed sleeping (NO mentors standing upright on beds!).
                 int guardTicks = 0;
-                while (!app.Simulation.IsNight && guardTicks < 900)
+                int initialBedDiscontinuities = app.NativePositionDiscontinuities;
+                bool supportedArthur = false, supportedAlice = false;
+                while (app.Simulation.SimSeconds % WorldSimulation.DayLength < WorldSimulation.AwakeLength - DreamMachineApp.BedtimePreparationSeconds &&
+                    guardTicks < 900)
                 {
                     app.Simulation.RunTicks(12);
                     guardTicks += 12;
                 }
-                Assert.IsTrue(app.Simulation.IsNight, "Simulation failed to reach night.");
                 app.SetDemoCamera(new Vector3(0f, .52f, .6f), 186f, 35f, 6.8f);
-                for (int f = 0; f < 600; f++)
+                int bedtimeDay = app.Simulation.DayIndex;
+                for (int f = 0; f < 1500 && app.Simulation.DayIndex == bedtimeDay; f++)
                 {
-                    if ((f % 3) == 0 && (app.Simulation.SimSeconds % WorldSimulation.DayLength) < WorldSimulation.DayLength - 1.5f)
-                        app.Simulation.RunTicks(1);
                     yield return new WaitForFixedUpdate();
                     yield return null;
                     CaptureMotion(f);
+                    if (f % 5 == 0)
+                    {
+                        RecordTransfer("bedtime", "son", arthurD, arthurBed);
+                        RecordTransfer("bedtime", "daughter", aliceD, aliceBed);
+                    }
+                    if (f % 60 == 0) Snap($"priority-bedtime-{f:D4}");
+                    supportedArthur |= arthurD.IsHeldByCaregiver && arthurD.IsHeadSupported;
+                    supportedAlice |= aliceD.IsHeldByCaregiver && aliceD.IsHeadSupported;
                     if (merlin.BedPhase == MentorBedPhase.Sleeping && marie.BedPhase == MentorBedPhase.Sleeping)
                         break;
                 }
-                Assert.AreEqual(MentorBedPhase.Sleeping, merlin.BedPhase, $"Merlin stuck in BedPhase {merlin.BedPhase}");
-                Assert.AreEqual(MentorBedPhase.Sleeping, marie.BedPhase, $"Marie stuck in BedPhase {marie.BedPhase}");
+                string bedTrace = $"clock={app.Simulation.SimSeconds:F2} " +
+                    $"Merlin={merlin.WorldPosition} Arthur={arthurD.WorldPosition} care={app.GetCaregivingPhaseForInfant("son")} " +
+                    $"Marie={marie.WorldPosition} Alice={aliceD.WorldPosition} care={app.GetCaregivingPhaseForInfant("daughter")}";
+                Assert.AreEqual(MentorBedPhase.Sleeping, merlin.BedPhase, bedTrace);
+                Assert.AreEqual(MentorBedPhase.Sleeping, marie.BedPhase, bedTrace);
                 Assert.GreaterOrEqual(merlin.SleepReclineWeight, 0.95f);
                 Assert.GreaterOrEqual(marie.SleepReclineWeight, 0.95f);
 
@@ -1042,6 +1066,10 @@ namespace DreamMachine.PlayModeTests
                 Assert.Greater(arthurD.WorldPosition.y, 0.25f, "Arthur should rest on his bed mattress at night.");
                 Assert.Greater(aliceD.WorldPosition.y, 0.25f, "Alice should rest on her bed mattress at night.");
 
+                Assert.IsTrue(supportedArthur && supportedAlice, "Each learner must be physically supported during bedtime transport.");
+                Assert.AreEqual(initialBedDiscontinuities, app.NativePositionDiscontinuities,
+                    "Bedtime must not write an atomic position.");
+
                 Snap("p0a_04_night_sleeping_room");
                 app.SetDemoCamera(new Vector3(2.08f, 0.42f, -0.80f), 140f, 26f, 2.2f);
                 yield return null;
@@ -1067,13 +1095,22 @@ namespace DreamMachine.PlayModeTests
                 }
                 Assert.IsFalse(app.Simulation.IsNight, "Simulation failed to reach morning.");
                 yield return null;
-                for (int f = 0; f < 450; f++)
+                bool morningArthur = false, morningAlice = false, bothOnMat = false;
+                for (int f = 0; f < 1050; f++)
                 {
-                    if ((f % 2) == 0) app.Simulation.RunTicks(1);
                     yield return new WaitForFixedUpdate();
                     yield return null;
-                    if (merlin.BedPhase == MentorBedPhase.Awake && marie.BedPhase == MentorBedPhase.Awake)
-                        break;
+                    if (f % 5 == 0)
+                    {
+                        RecordTransfer("morning", "son", arthurD, arthurBed);
+                        RecordTransfer("morning", "daughter", aliceD, aliceBed);
+                    }
+                    if (f % 60 == 0) Snap($"priority-morning-{f:D4}");
+                    morningArthur |= arthurD.IsHeldByCaregiver && arthurD.IsHeadSupported;
+                    morningAlice |= aliceD.IsHeldByCaregiver && aliceD.IsHeadSupported;
+                    bothOnMat = OnMat(arthurD) && OnMat(aliceD);
+                    CaptureMotion(f);
+                    if (bothOnMat && morningArthur && morningAlice) break;
                 }
                 Assert.AreEqual(MentorBedPhase.Awake, merlin.BedPhase);
                 Assert.AreEqual(MentorBedPhase.Awake, marie.BedPhase);
@@ -1083,6 +1120,11 @@ namespace DreamMachine.PlayModeTests
                 }
                 Assert.Less(arthurD.MeasureMaxJointAnchorSeparationM(), 0.025f);
                 Assert.Less(aliceD.MeasureMaxJointAnchorSeparationM(), 0.025f);
+                Assert.IsTrue(morningArthur && morningAlice,
+                    $"Morning carry missing: Arthur={morningArthur} Alice={morningAlice}.");
+                Assert.IsTrue(bothOnMat, $"Morning landing: Arthur={arthurD.WorldPosition}, Alice={aliceD.WorldPosition}.");
+                static bool OnMat(EmbodimentDriver driver) => !driver.IsHeldByCaregiver &&
+                    driver.HasGroundContact && driver.WorldPosition.y < .35f && driver.WorldPosition.z > .55f;
                 Snap("p0a_06_morning_awake");
 
                 string csvPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "p0a-continuity-furniture-sleep-metrics.csv"));
@@ -1092,6 +1134,8 @@ namespace DreamMachine.PlayModeTests
             }
             finally
             {
+                Directory.CreateDirectory(Path.GetDirectoryName(transferPath));
+                File.WriteAllText(transferPath, transfers.ToString());
                 if (backupCheckpoint != null) File.WriteAllBytes(checkpointPath, backupCheckpoint);
                 else if (File.Exists(checkpointPath)) File.Delete(checkpointPath);
                 if (backupPrev != null) File.WriteAllBytes(prevCheckpointPath, backupPrev);
@@ -1131,7 +1175,9 @@ namespace DreamMachine.PlayModeTests
             Assert.AreEqual(Vector3.zero, seam.localPosition);
             Assert.AreEqual(Vector3.zero, shell.localPosition);
             var props = Object.FindObjectsByType<HouseholdPropContact>(FindObjectsSortMode.None);
-            Assert.AreEqual((int)HouseholdBody.Count, props.Length);
+            // The walking equipment is deployed separately. Every standard prop must still be present.
+            Assert.AreEqual((int)HouseholdBody.PushWalker, props.Length);
+            Assert.IsFalse(app.Simulation.Home.ReadPhysicalBody(HouseholdBody.PushWalker, out _));
             foreach (var prop in props)
             {
                 var body = prop.GetComponent<Rigidbody>();
@@ -1279,7 +1325,7 @@ namespace DreamMachine.PlayModeTests
                     yield return new WaitForFixedUpdate();
                     if (n % 3 == 0) Render();
                 }
-                for (int i = 0; i < (int)HouseholdBody.Count; i++)
+                for (int i = 0; i < (int)HouseholdBody.PushWalker; i++)
                 {
                     Assert.IsTrue(app.Simulation.Home.ReadPhysicalBody((HouseholdBody)i, out var body));
                     Assert.IsFalse(body.Escaped, $"{(HouseholdBody)i} left the world on day {app.Simulation.DayIndex}.");
@@ -2953,6 +2999,158 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator PassiveHouseholdWalkerMovesUnderLoadAndKeepsItsPoseOnReload()
+        {
+            string path = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(path, path + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+            _appGo = new GameObject("DreamMachineWalkerHousehold");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            Assert.IsTrue(app.DeployHouseholdPushWalker());
+            var walker = GameObject.Find("Push walker").GetComponent<Rigidbody>();
+            var wheels = walker.GetComponentsInChildren<HingeJoint>();
+            Assert.AreEqual(4, wheels.Length);
+            for (int i = 0; i < 35; i++) yield return new WaitForFixedUpdate();
+            Assert.That(wheels, Has.All.Matches<HingeJoint>(wheel => wheel.connectedBody == walker && !wheel.useMotor));
+            float initialWheelY = wheels[0].transform.position.y;
+            Assert.That(initialWheelY, Is.InRange(.05f, .11f), "The wheel must settle near floor support.");
+            Vector3 before = walker.position;
+            // A measured fixture load qualifies the passive hardware independently of learner readiness.
+            const float pushN = 10f;
+            for (int i = 0; i < 26; i++)
+            {
+                walker.AddForce(Vector3.back * pushN, ForceMode.Force);
+                yield return new WaitForFixedUpdate();
+            }
+            Vector3 displaced = walker.position;
+            Assert.Greater(before.z - displaced.z, .025f);
+            app.PauseSimulation();
+            app.SaveAll();
+            app.RestoreWorld();
+            yield return null;
+            Assert.Less(Vector3.Distance(displaced, walker.position), .02f);
+            Assert.IsFalse(app.Simulation.GetInfantState("son").Milestones.Walking);
+            Assert.IsFalse(app.Simulation.GetInfantState("daughter").Milestones.Walking);
+            if (Camera.main != null && SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null)
+            {
+                app.SetDemoCamera(walker.position + Vector3.up * .23f, 145f, 21f, 2.2f);
+                yield return null;
+                var folder = Path.Combine(Application.dataPath, "..", "Logs", "footage");
+                Directory.CreateDirectory(folder);
+                CaptureCameraPng(Camera.main, Path.Combine(folder, "priority-push-walker.png"), 960, 540);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CoordinatedHouseholdMeasuresThroughputAndPausesPhysicsWithCognition()
+        {
+            _appGo = new GameObject("DreamMachineCoordinatedClock");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            app.ConfigureNativeClock(true, lowRendering: true);
+            var sim = app.Simulation;
+            var trace = new StringBuilder("requested,world_scale,physics_scale,completed_steps,world_ticks,wall_seconds\n");
+            float baseline = 0f, tenfoldRequest = 0f;
+            string logs = Path.Combine(Application.dataPath, "..", "Logs");
+            Directory.CreateDirectory(logs);
+            try
+            {
+                foreach (float requested in new[] { 1f, 2f, 5f, 10f, 25f, 50f })
+                {
+                    app.SetSimulationSpeed(requested);
+                    int tick = sim.TickCount;
+                    long step = app.CompletedNativePhysicsSteps;
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    do { yield return null; } while (timer.Elapsed.TotalSeconds < .65 && sim.TickCount - tick < 120);
+                    double wall = timer.Elapsed.TotalSeconds;
+                    long steps = app.CompletedNativePhysicsSteps - step;
+                    int ticks = sim.TickCount - tick;
+                    float achieved = (float)(ticks * WorldSimulation.Dt / wall);
+                    if (requested == 1f) baseline = achieved;
+                    if (requested == 10f) tenfoldRequest = achieved;
+                    trace.AppendLine(System.FormattableString.Invariant(
+                        $"{requested},{achieved:F3},{steps * Time.fixedDeltaTime / wall:F3},{steps},{ticks},{wall:F3}"));
+                    Assert.Greater(steps, 0L);
+                    Assert.AreEqual(steps * Time.fixedDeltaTime, ticks * WorldSimulation.Dt, WorldSimulation.Dt);
+                    Assert.AreEqual(SimulationMode.Script, Physics.simulationMode);
+                }
+                Assert.Greater(tenfoldRequest, baseline * 1.5f, "Native 10x must achieve materially more than 1x.");
+                app.StartNewLife();
+                sim = app.Simulation;
+                app.SetSimulationSpeed(10f);
+                int sustainedTick = sim.TickCount;
+                long sustainedStep = app.CompletedNativePhysicsSteps;
+                var sustainedTimer = System.Diagnostics.Stopwatch.StartNew();
+                while (sustainedTimer.Elapsed.TotalSeconds < 3.0) yield return null;
+                double sustainedWall = sustainedTimer.Elapsed.TotalSeconds;
+                int sustainedTicks = sim.TickCount - sustainedTick;
+                long sustainedSteps = app.CompletedNativePhysicsSteps - sustainedStep;
+                float sustainedScale = (float)(sustainedTicks * WorldSimulation.Dt / sustainedWall);
+                File.WriteAllText(Path.Combine(logs, "priority-native-sustained.csv"),
+                    "requested,world_scale,physics_scale,completed_steps,world_ticks,wall_seconds\n" +
+                    System.FormattableString.Invariant($"10,{sustainedScale:F3},{sustainedSteps * Time.fixedDeltaTime / sustainedWall:F3},{sustainedSteps},{sustainedTicks},{sustainedWall:F3}\n"));
+                Assert.Greater(sustainedScale, baseline * 1.5f);
+                Assert.AreEqual(sustainedSteps * Time.fixedDeltaTime, sustainedTicks * WorldSimulation.Dt, WorldSimulation.Dt);
+                app.PauseSimulation();
+                long pausedStep = app.CompletedNativePhysicsSteps;
+                int pausedTick = sim.TickCount;
+                yield return null;
+                yield return null;
+                Assert.AreEqual(pausedTick, sim.TickCount);
+                Assert.AreEqual(pausedStep, app.CompletedNativePhysicsSteps);
+                ClickRuntimeButton("Step");
+                yield return null;
+                yield return null;
+                Assert.AreEqual(pausedTick + 1, sim.TickCount);
+                long firstStep = app.CompletedNativePhysicsSteps;
+                Assert.That(firstStep - pausedStep, Is.InRange(1L, 3L),
+                    "A partial physics interval can already exist when pause is requested.");
+                ClickRuntimeButton("Step");
+                yield return null;
+                yield return null;
+                Assert.AreEqual(pausedTick + 2, sim.TickCount);
+                Assert.That(app.CompletedNativePhysicsSteps - firstStep, Is.InRange(2L, 3L));
+                Assert.IsTrue(app.Paused);
+
+                if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null)
+                {
+                    app.ConfigureNativeClock(true);
+                    var camera = Camera.main;
+                    if (camera != null)
+                    {
+                        var frame = new RenderTexture(960, 540, 24);
+                        var image = new Texture2D(960, 540, TextureFormat.RGB24, false);
+                        var prior = RenderTexture.active;
+                        var target = camera.targetTexture;
+                        try
+                        {
+                            camera.targetTexture = frame;
+                            camera.Render();
+                            RenderTexture.active = frame;
+                            image.ReadPixels(new Rect(0, 0, 960, 540), 0, 0);
+                            File.WriteAllBytes(Path.Combine(logs, "priority-native-household.png"), image.EncodeToPNG());
+                        }
+                        finally
+                        {
+                            camera.targetTexture = target;
+                            RenderTexture.active = prior;
+                            Object.Destroy(frame);
+                            Object.Destroy(image);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                File.WriteAllText(Path.Combine(logs, "priority-native-throughput.csv"), trace.ToString());
+                app.ConfigureNativeClock(false);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator NativeHouseholdLimitsClockToObservedPhysicsUnderHighRequests()
         {
             _appGo = new GameObject("DreamMachineNativeClockTest");
@@ -2965,7 +3163,7 @@ namespace DreamMachine.PlayModeTests
 
             foreach (float scale in new[] { 1f, 2f, 5f, 10f, 25f, 50f, 1000f })
             {
-                app.SetSimulationSpeed(scale);
+                app.SetSimulationSpeed(scale, coordinatedNative: false);
                 int start = sim.TickCount;
                 double fixedStart = Time.fixedTimeAsDouble;
                 for (int n = 0; n < 28; n++) yield return new WaitForFixedUpdate();
@@ -2992,7 +3190,7 @@ namespace DreamMachine.PlayModeTests
             foreach (float rate in new[] { .1f, 1f, 2f, 5f, 10f, 25f, 50f, 100f, 1000f })
             {
                 app.StartNewLife();
-                app.SetSimulationSpeed(rate);
+                app.SetSimulationSpeed(rate, coordinatedNative: false);
                 for (int n = 0; n < 8; n++) yield return new WaitForFixedUpdate();
                 Rigidbody ball = GameObject.Find("Ball").GetComponent<Rigidbody>();
                 var observer = ball.GetComponent<HouseholdPropContact>();

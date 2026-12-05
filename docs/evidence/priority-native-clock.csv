@@ -1,0 +1,15 @@
+renderer,trial,requested,world_scale,physics_scale,completed_steps,world_ticks,wall_seconds
+dx12,throughput,1,1.000,1.077,35,13,0.650
+dx12,throughput,2,1.538,1.507,49,20,0.650
+dx12,throughput,5,4.999,4.984,162,65,0.650
+dx12,throughput,10,9.979,9.979,300,120,0.601
+dx12,throughput,25,23.717,23.795,306,122,0.257
+dx12,throughput,50,27.971,27.877,299,120,0.215
+dx12,sustained,10,10.022,10.029,1506,602,3.003
+headless,throughput,1,1.000,1.077,35,13,0.650
+headless,throughput,2,2.000,2.000,65,26,0.650
+headless,throughput,5,4.998,4.983,162,65,0.650
+headless,throughput,10,10.013,9.980,299,120,0.599
+headless,throughput,25,24.984,24.984,300,120,0.240
+headless,throughput,50,32.214,32.371,309,123,0.191
+headless,sustained,10,10.015,10.032,1505,601,3.000

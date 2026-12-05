@@ -8,7 +8,7 @@ namespace DreamMachine.Sim
     {
         Ball, Cards, BlockBase, BlockA, BlockB, Box, FoodContainer, Cup,
         RoundPiece, SquarePiece, LongPiece, BoxLid, RedBoat, StripedBoat,
-        CedarLid, BasketLid, TrunkLid, Count
+        CedarLid, BasketLid, TrunkLid, PushWalker, Count
     }
 
     public readonly struct HouseholdBodyState

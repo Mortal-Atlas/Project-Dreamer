@@ -55,7 +55,7 @@ namespace DreamMachine.UnityBridge
         void ObserveNativeMotion()
         {
             if (_sim.Home == null || _awaitingLifeChoice || _governor.Paused) return;
-            double now = Time.unscaledTimeAsDouble;
+            double now = _nativeClockOwner == this ? _nativeClock : Time.fixedTimeAsDouble;
             if (_motionLimbsWereVisible && !_researchPresentation)
                 System.Array.Clear(_motionBaseline, LearnerLimbStart, _motionLimbNames.Length);
             _motionLimbsWereVisible = _researchPresentation;
@@ -77,7 +77,7 @@ namespace DreamMachine.UnityBridge
                     int attached = driver.IsHeldByCaregiver ? GetActiveCaregiverSeatForInfant(id) + 2 : 0;
                     string context = attached != 0 ? "caregiver-support" : driver.HasGroundContact ? "support-contact" : "learner-body";
                     Observe(seat, id, context, BodyState(driver.MotionRoot, false), attached,
-                        attached != 0 ? driver.MeasuredTotalSupportForceN : driver.TotalGroundReactionForceN);
+                        attached != 0 ? driver.CaregiverVerticalForceN : driver.TotalGroundReactionForceN);
                     if (!_researchPresentation) continue;
                     for (int limb = 0; limb < EmbodimentDriver.MotionLimbCount; limb++)
                     {
@@ -106,7 +106,7 @@ namespace DreamMachine.UnityBridge
                 var contact = body.GetComponent<HouseholdPropContact>();
                 int attached = contact != null ? contact.AttachmentIdentity : 0;
                 string context = attached != 0 ? "grip-joint" :
-                    contact != null && Time.fixedTime - contact.LastCollisionTime <= .06f ? "recent-collision" : "household-rigidbody";
+                    contact != null && DreamMachineApp.HouseholdFixedTime - contact.LastCollisionTime <= .06f ? "recent-collision" : "household-rigidbody";
                 Observe(FamilySeats.Count + i, _motionSubjectNames[i], context, BodyState(body, _householdEscaped[i]), attached);
             }
 
@@ -118,6 +118,12 @@ namespace DreamMachine.UnityBridge
                 float elapsed = (float)(now - last.Time);
                 var flags = NativeMotionCheck.Compare(last.State, measured, elapsed, last.Attached, attached);
                 if (flags == NativeMotionChange.None) return;
+                if (slot >= FamilySeats.Son && slot < FamilySeats.Count && (flags & NativeMotionChange.Position) != 0)
+                {
+                    NativePositionDiscontinuities++;
+                    LastNativePositionDiscontinuity = $"tick={_sim.TickCount}, person={subject}, context={context}, " +
+                        $"displacement={Numerics.Vector3.Distance(last.State.Position, measured.Position):F3}m";
+                }
                 _motionHistory[_motionEventCount++ % MotionHistoryCapacity] = new NativeMotionEvent(
                     _sim.TickCount, subject, context, flags, last.State, measured, last.Attached, attached, elapsed, supportN);
             }
@@ -234,7 +240,7 @@ namespace DreamMachine.UnityBridge
 
         void FixedUpdate()
         {
-            if (!_ready || _sim?.Home == null) return;
+            if (ScriptedHouseholdPhysics || !_ready || _sim?.Home == null) return;
             UpdateMentorContacts(snap: false);
             if (!_governor.Paused && !_awaitingLifeChoice) StepSquireManipulation();
         }
@@ -290,6 +296,9 @@ namespace DreamMachine.UnityBridge
         void RestoreHouseholdBodies()
         {
             if (_sim.Home == null || _householdBodies[0] == null) return;
+            if (_walkingEquipmentRoom != null && _householdBodies[(int)HouseholdBody.PushWalker] == null &&
+                _sim.Home.ReadPhysicalBody(HouseholdBody.PushWalker, out _))
+                BuildWalkingEquipment(_walkingEquipmentRoom);
             _ballInTransfer = false;
             System.Array.Clear(_propContacts, 0, _propContacts.Length);
             _householdBodiesPaused = _governor.Paused || _awaitingLifeChoice;
@@ -333,6 +342,7 @@ namespace DreamMachine.UnityBridge
                 _householdPaused[i] = state;
                 ApplyBodyState(body, state, _householdBodiesPaused);
             }
+            RestoreWalkerAxles(_householdBodiesPaused);
             Physics.SyncTransforms();
             ObserveHouseholdBodies();
         }
@@ -347,6 +357,7 @@ namespace DreamMachine.UnityBridge
                 if (paused) _householdPaused[i] = BodyState(body, _householdEscaped[i]);
                 ApplyBodyState(body, _householdPaused[i], paused);
             }
+            SetWalkerWheelsPaused(paused);
             _householdBodiesPaused = paused;
         }
 
@@ -368,7 +379,7 @@ namespace DreamMachine.UnityBridge
                 if (sample.Valid) home.ObservePhysicalBody((HouseholdBody)i, sample);
                 var candidate = _propContacts[i];
                 if (!candidate.Pending) continue;
-                if (Time.fixedTime > candidate.Deadline || _householdEscaped[i])
+                if (DreamMachineApp.HouseholdFixedTime > candidate.Deadline || _householdEscaped[i])
                     _propContacts[i] = default;
                 else if (!_householdBodiesPaused && (Vector3.Distance(pos, candidate.Position) >= .015f ||
                     Quaternion.Angle(body.rotation, candidate.Rotation) >= 8f))
@@ -396,7 +407,7 @@ namespace DreamMachine.UnityBridge
             int seat = _sim.Home.FindPerson(actor);
             if (seat < 0) return false;
             var body = _householdBodies[i];
-            _propContacts[i] = (true, seat, body.position, body.rotation, Time.fixedTime + .18f);
+            _propContacts[i] = (true, seat, body.position, body.rotation, DreamMachineApp.HouseholdFixedTime + .18f);
             return true;
         }
 

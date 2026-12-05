@@ -271,6 +271,7 @@ namespace DreamMachine.UnityBridge
                 BedPerson = -1,
                 SeatItem = -1
             });
+            _walkingEquipmentRoom = root;
             var sort = _livingItems[HouseholdLife.SortingBoard];
             SolidPiece(sort, PrimitiveType.Cube, "Shape board", new Vector3(0, .05f, 0), new Vector3(.60f, .10f, .35f), "#6A858F");
             _socketMarks[0] = Piece(sort, PrimitiveType.Cylinder, "Round socket", SocketPositions[0], new Vector3(.12f,.002f,.12f), "#F0D491");
@@ -472,7 +473,7 @@ namespace DreamMachine.UnityBridge
             for (int i = 0; i < _livingActors.Length; i++)
                 if (_livingActors[i] == null) _livingActors[i] = _actors[life.PersonId(i)];
             int ballActor = life.BallIntent?.Actor ?? -1;
-            if (!FamilyOutingActive) UpdateLearnerBedTransitions(life, ballActor);
+            if (!FamilyOutingActive) UpdateLearnerBedTransitions(ballActor);
             UpdateInfantRegulationAndCareAssignments(dt);
             AdvanceFamilyOuting(motionDt);
             if (!FamilyOutingActive) StepActiveTeaching(dt);
@@ -482,7 +483,9 @@ namespace DreamMachine.UnityBridge
                 var state = life.ReadPerson(i);
                 bool ballPractice = ballActor == i;
                 bool practicing = ballPractice || i == HouseholdLife.SearchActor && _sim.PhysicalPractice?.Active == true;
-                bool goingToBed = !FamilyOutingActive && !practicing && state.Activity == HomeActivity.Sleep;
+                bool goingToBed = !FamilyOutingActive && !practicing && (i < FamilySeats.Son
+                    ? state.Activity == HomeActivity.Sleep && !_careAssignments[i].BedTransfer
+                    : _learnerWasSleeping[i] && _sim.GetInfantStateBySeat(i)?.BeingHeld != true);
                 bool sleeping = goingToBed && state.Phase == HomePhase.Act;
                 Vector3 previous = actor.Pos;
                 Vector3 gait = Vector3.zero;
@@ -962,50 +965,32 @@ namespace DreamMachine.UnityBridge
         public int NativePositionDiscontinuities { get; private set; }
         public string LastNativePositionDiscontinuity { get; private set; }
 
-        void ReportPositionWrite(string person, Vector3 before, Vector3 after, string source)
-        {
-            float displacement = Vector3.Distance(before, after);
-            if (displacement < .25f) return;
-            NativePositionDiscontinuities++;
-            LastNativePositionDiscontinuity = System.FormattableString.Invariant(
-                $"tick={_sim.TickCount}, person={person}, source={source}, displacement={displacement:F3}m");
-            Debug.LogWarning(LastNativePositionDiscontinuity, this);
-        }
+        public const float BedtimePreparationSeconds = 9f;
 
-        void UpdateLearnerBedTransitions(HouseholdLife life, int ballActor)
+        static Vector3 ChildBedside(BedSlot bed) =>
+            new Vector3(bed.AnchorX + Mathf.Sign(bed.AnchorX) * .66f, 0f, bed.LieZ);
+
+        void UpdateLearnerBedTransitions(int ballActor)
         {
-            // Place learners first so every mentor plans against the same current physical clearance.
+            bool bedtime = _sim.SimSeconds % WorldSimulation.DayLength >= WorldSimulation.AwakeLength - BedtimePreparationSeconds;
             for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
             {
+                int parent = seat - FamilySeats.Son;
+                bool waking = !bedtime && _learnerWasSleeping[seat];
+                if ((!waking && (!bedtime || _learnerWasSleeping[seat])) || _sim.TickCount < _nextBedTransferTick[seat] ||
+                    ballActor == seat || (seat == HouseholdLife.SearchActor && _sim.PhysicalPractice?.Active == true) ||
+                    _forcedMentorSeat[parent] != -1 || _careAssignments[parent].Phase != CaregivingPhase.Idle ||
+                    IsInfantAssignedToAnyParent(seat))
+                    continue;
                 var actor = _livingActors[seat];
                 var driver = actor.Body.GetComponent<EmbodimentDriver>();
-                if (driver == null) continue;
-                bool practicing = ballActor == seat || seat == HouseholdLife.SearchActor && _sim.PhysicalPractice?.Active == true;
-                bool goingToBed = !practicing && life.ReadPerson(seat).Activity == HomeActivity.Sleep;
                 var infant = _sim.GetInfantStateBySeat(seat);
-                float scale = BodyGrowth.HeightFraction(actor.State.Physiology.AgeDays);
-                if (goingToBed)
+                if (driver == null || !driver.HasRoot || infant == null || infant.BeingHeld) continue;
+                _careAssignments[parent] = new CareAssignment
                 {
-                    if (!_learnerWasSleeping[seat] && (infant == null || !infant.BeingHeld))
-                    {
-                        Vector3 before = driver.WorldPosition;
-                        driver.PlaceAtBedAtomic(BedRest.Select(seat), scale);
-                        ReportPositionWrite(life.PersonId(seat), before, driver.WorldPosition, "ordinary-bed-placement");
-                        _learnerWasSleeping[seat] = true;
-                    }
-                }
-                else if (_learnerWasSleeping[seat])
-                {
-                    if (driver.HasRoot && driver.WorldPosition.z < .25f && infant != null)
-                    {
-                        Vector3 matSpot = ComputeClearLandingSpot(seat, InfantMatHomePosition(seat));
-                        Vector3 before = driver.WorldPosition;
-                        driver.PreservePhysicalPlacement(matSpot, driver.WorldYawDeg, scale,
-                            infant.PostureMode <= InfantPostureMode.ProneTummyTime, infant.PostureMode);
-                        ReportPositionWrite(life.PersonId(seat), before, driver.WorldPosition, "ordinary-wake-placement");
-                    }
-                    _learnerWasSleeping[seat] = false;
-                }
+                    InfantSeat = seat, BedTransfer = true, WakeTransfer = waking,
+                    Phase = CaregivingPhase.Approaching, ReturnSpot = driver.WorldPosition
+                };
             }
         }
 

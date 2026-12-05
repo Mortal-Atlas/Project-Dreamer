@@ -10,9 +10,15 @@ namespace DreamMachine.UnityBridge
         public bool InContact { get; private set; }
         public float NormalForceN { get; private set; }
         public Vector3 LastContactPoint { get; private set; }
+        public Transform ContactSurface { get; private set; }
         int _contactFrames;
 
         void FixedUpdate()
+        {
+            if (!DreamMachineApp.ScriptedHouseholdPhysics) StepContactAge();
+        }
+
+        internal void StepContactAge()
         {
             if (_contactFrames > 0)
             {
@@ -37,6 +43,7 @@ namespace DreamMachine.UnityBridge
                 return;
             _contactFrames = 2;
             InContact = true;
+            ContactSurface = collision.collider.transform;
             float dt = Time.fixedDeltaTime > 0.0001f ? Time.fixedDeltaTime : 0.02f;
             float fy = Mathf.Max(0f, collision.impulse.y / dt);
             NormalForceN = Mathf.Lerp(NormalForceN, Mathf.Clamp(fy, 0f, 500f), 0.5f);
@@ -217,6 +224,7 @@ namespace DreamMachine.UnityBridge
         public bool IsHeldByCaregiver => _heldByCaregiver && _careSupportWeight > 0.15f;
         public bool IsHeadSupported => _heldByCaregiver && _headSupported && _careSupportWeight > 0.15f;
         public float CareSupportWeight => _careSupportWeight;
+        public float CaregiverVerticalForceN { get; private set; }
         public float MaxHeldHeightM { get; private set; }
         public float LeftFootGroundDistanceM { get; private set; }
         public float RightFootGroundDistanceM { get; private set; }
@@ -549,6 +557,32 @@ namespace DreamMachine.UnityBridge
             return true;
         }
 
+        public float MattressReactionN(Transform bed)
+        {
+            if (_bones == null || bed == null) return 0f;
+            float total = 0f;
+            for (int i = 0; i < _bones.Length; i++)
+            {
+                var sensor = _bones[i].Sensor;
+                if (sensor != null && sensor.InContact && sensor.ContactSurface != null &&
+                    (sensor.ContactSurface.name == "Linen" || sensor.ContactSurface.name == "Pillow") &&
+                    sensor.ContactSurface.IsChildOf(bed))
+                    total += sensor.NormalForceN;
+            }
+            return total;
+        }
+
+        internal void GetMattressSupport(BedSlot bed, out Vector3 pelvis, out Vector3 chest,
+            out Vector3 head, out Quaternion pose)
+        {
+            float mattress = SampleBedTopY(bed.LieX, bed.LieZ, bed.MattressY);
+            pelvis = new Vector3(bed.LieX, mattress + .055f, bed.LieZ + .08f);
+            pose = Quaternion.Euler(-86f, 0f, bed.OnSide ? 24f : 0f);
+            Vector3 spine = pose * Vector3.up;
+            chest = pelvis + spine * Vector3.Distance(_root.position, _bones[1].Body.position);
+            head = chest + spine * Vector3.Distance(_bones[1].Body.position, _bones[2].Body.position);
+        }
+
         public void PlaceAtBedAtomic(BedSlot bed, float scale)
         {
             _scale = scale > 0.05f ? scale : _scale;
@@ -872,6 +906,7 @@ namespace DreamMachine.UnityBridge
             MeasuredLeftHandSupportN = 0f;
             MeasuredRightHandSupportN = 0f;
             MeasuredRootLiftAbstractionN = 0f;
+            CaregiverVerticalForceN = 0f;
             AppliedUprightControllerForces = false;
             LeftFootReactionN = RightFootReactionN = 0f;
             SpontaneousRepositionCount = 0;
@@ -952,12 +987,18 @@ namespace DreamMachine.UnityBridge
 
         void FixedUpdate()
         {
+            if (!DreamMachineApp.ScriptedHouseholdPhysics) StepBody();
+        }
+
+        internal void StepBody()
+        {
             if (_root == null || _bones == null || _paused) return;
 
             Resize(_scale, force: false);
             MeasuredLeftHandSupportN = 0f;
             MeasuredRightHandSupportN = 0f;
             MeasuredRootLiftAbstractionN = 0f;
+            CaregiverVerticalForceN = 0f;
             AppliedUprightControllerForces = false;
             LeftFootReactionN = RightFootReactionN = 0f;
 
@@ -1227,17 +1268,17 @@ namespace DreamMachine.UnityBridge
                     if (!_sleeping)
                     {
                         if (_stimHandAmp > 0.001f && (i == 4 || i == 7 || i == 5 || i == 8))
-                            wantX += Mathf.Sin(Time.fixedTime * 11f + i) * _stimHandAmp * 22f;
+                            wantX += Mathf.Sin(DreamMachineApp.HouseholdFixedTime * 11f + i) * _stimHandAmp * 22f;
                         if (_stimTrunkAmp > 0.001f && i == 1)
-                            wantZ += Mathf.Sin(Time.fixedTime * 3.8f) * _stimTrunkAmp * 12f;
+                            wantZ += Mathf.Sin(DreamMachineApp.HouseholdFixedTime * 3.8f) * _stimTrunkAmp * 12f;
                         if (_stimFootAmp > 0.001f && (i == 11 || i == 14))
-                            wantX += Mathf.Sin(Time.fixedTime * 8.5f + i) * _stimFootAmp * 16f;
+                            wantX += Mathf.Sin(DreamMachineApp.HouseholdFixedTime * 8.5f + i) * _stimFootAmp * 16f;
                         if (applyPressureResponse && i < BoneSkinPatch.Length)
                         {
                             int patch = BoneSkinPatch[i];
                             float sensRel = _boundSkin.SensoryReliabilityOf(patch);
                             if (sensRel < 0.99f)
-                                wantX += Mathf.Sin(Time.fixedTime * 7f + i) * (1f - sensRel) * 12f;
+                                wantX += Mathf.Sin(DreamMachineApp.HouseholdFixedTime * 7f + i) * (1f - sensRel) * 12f;
                             if (_repositionTimer > 0f && (_repositionPatch == patch ||
                                 (_repositionPatch == (int)BodySegment.LeftFoot && (i == 9 || i == 10)) ||
                                 (_repositionPatch == (int)BodySegment.RightFoot && (i == 12 || i == 13)) ||
@@ -1415,14 +1456,18 @@ namespace DreamMachine.UnityBridge
                 // Authentic continuous 3-point physical support scaled smoothly by supportWeight (progressive release!).
                 for (int i = 0; i < _bones.Length; i++)
                 {
-                    if (_bones[i].Body != null)
-                        _bones[i].Body.AddForce(-Physics.gravity * (_bones[i].Body.mass * sw), ForceMode.Force);
+                    if (_bones[i].Body == null) continue;
+                    Vector3 compensation = -Physics.gravity * (_bones[i].Body.mass * sw);
+                    _bones[i].Body.AddForce(compensation, ForceMode.Force);
+                    CaregiverVerticalForceN += compensation.y;
                 }
 
                 // Point 1: Pelvis & lower body support.
                 Vector3 pelvisErr = _cradleWorldPos - _root.position;
                 Vector3 pelvisForce = (pelvisErr * (260f * _totalMass) - _root.linearVelocity * (32f * _totalMass)) * sw;
-                _root.AddForce(Vector3.ClampMagnitude(pelvisForce, 420f * _totalMass), ForceMode.Force);
+                pelvisForce = Vector3.ClampMagnitude(pelvisForce, 420f * _totalMass);
+                _root.AddForce(pelvisForce, ForceMode.Force);
+                CaregiverVerticalForceN += pelvisForce.y;
 
                 // Point 2: Mid-chest & upper back support.
                 if (_bones[1].Body != null)
@@ -1430,7 +1475,9 @@ namespace DreamMachine.UnityBridge
                     Vector3 chestErr = _chestSupportWorldPos - _bones[1].Body.position;
                     float chestMass = _totalMass * 0.38f;
                     Vector3 chestForce = (chestErr * (210f * chestMass) - _bones[1].Body.linearVelocity * (26f * chestMass)) * sw;
-                    _bones[1].Body.AddForce(Vector3.ClampMagnitude(chestForce, 280f * chestMass), ForceMode.Force);
+                    chestForce = Vector3.ClampMagnitude(chestForce, 280f * chestMass);
+                    _bones[1].Body.AddForce(chestForce, ForceMode.Force);
+                    CaregiverVerticalForceN += chestForce.y;
                 }
 
                 // Point 3: Continuous head & neck support (damps hazardous whip while STILL letting head look & turn!).
@@ -1439,7 +1486,9 @@ namespace DreamMachine.UnityBridge
                     Vector3 headErr = _headSupportWorldPos - _bones[2].Body.position;
                     float headSupportMass = _totalMass * 0.45f;
                     Vector3 headForce = (headErr * (250f * headSupportMass) - _bones[2].Body.linearVelocity * (28f * headSupportMass)) * sw;
-                    _bones[2].Body.AddForce(Vector3.ClampMagnitude(headForce, 340f * headSupportMass), ForceMode.Force);
+                    headForce = Vector3.ClampMagnitude(headForce, 340f * headSupportMass);
+                    _bones[2].Body.AddForce(headForce, ForceMode.Force);
+                    CaregiverVerticalForceN += headForce.y;
                 }
 
                 Quaternion rotDelta = _cradleWorldRot * Quaternion.Inverse(_root.rotation);
@@ -2165,7 +2214,7 @@ namespace DreamMachine.UnityBridge
             {
                 float stanceAbduct = 4f + _locoStanceWidth * 90f;
                 float swingMag = _assistedSupportFraction > 0.001f ? 6f * _assistedSupportFraction : 8f;
-                float swing = Mathf.Sin(Time.fixedTime * 3.2f * _locoStrideCadence) * swingMag;
+                float swing = Mathf.Sin(DreamMachineApp.HouseholdFixedTime * 3.2f * _locoStrideCadence) * swingMag;
                 if (boneName == "leftHip") { pitchDeg = -2f + swing; rollDeg = -stanceAbduct; }
                 else if (boneName == "rightHip") { pitchDeg = -2f - swing; rollDeg = stanceAbduct; }
                 else if (boneName == "leftKnee" || boneName == "rightKnee") { pitchDeg = 2f; }
@@ -2187,7 +2236,7 @@ namespace DreamMachine.UnityBridge
                     bool rollRight = (_infantCmd.PostureMode == InfantPostureMode.SideLeft) ? false
                         : (_infantCmd.PostureMode == InfantPostureMode.SideRight) ? true
                         : _rollSideSign > 0f;
-                    float rollPulse = Mathf.Sin(Time.fixedTime * 3.8f);
+                    float rollPulse = Mathf.Sin(DreamMachineApp.HouseholdFixedTime * 3.8f);
                     // Tuck under-side arm close to body so it never jams sideways as an outrigger; lead dynamically with top-side limb.
                     if (boneName == "leftShoulder") { pitchDeg = rollRight ? (-52f + 8f * rollPulse) : -16f; rollDeg = rollRight ? -12f : -4f; }
                     else if (boneName == "rightShoulder") { pitchDeg = rollRight ? -16f : (-52f + 8f * rollPulse); rollDeg = rollRight ? 4f : 12f; }
@@ -2302,11 +2351,16 @@ namespace DreamMachine.UnityBridge
 
         void FixedUpdate()
         {
+            if (!DreamMachineApp.ScriptedHouseholdPhysics) StepGrip();
+        }
+
+        internal void StepGrip()
+        {
             if (_grasp == null || _palm.isKinematic || GrabbedBody == null || GrabbedBody.isKinematic) return;
             float slip = Vector3.Distance(ContactPoint, GrabbedBody.transform.TransformPoint(_grasp.connectedAnchor));
-            if (slip > .032f || (_pressure < .12f && Time.fixedTime >= _holdRestoredUntil))
+            if (slip > .032f || (_pressure < .12f && DreamMachineApp.HouseholdFixedTime >= _holdRestoredUntil))
             {
-                _lastSlip = Time.fixedTime;
+                _lastSlip = DreamMachineApp.HouseholdFixedTime;
                 ReleaseConstraint();
             }
         }
@@ -2319,7 +2373,7 @@ namespace DreamMachine.UnityBridge
             Rigidbody body = collision.rigidbody;
             if (body == null || body != _intent || body.isKinematic || collision.contactCount == 0) return;
             ContactCount++;
-            if (_grasp != null || _pressure < .12f || Time.fixedTime - _lastSlip < .14f) return;
+            if (_grasp != null || _pressure < .12f || DreamMachineApp.HouseholdFixedTime - _lastSlip < .14f) return;
             var contact = collision.GetContact(0);
             Vector3 relativeSpeed = body.GetPointVelocity(contact.point) - _palm.GetPointVelocity(contact.point);
             if (relativeSpeed.sqrMagnitude > 1.6f || !body.TryGetComponent<HouseholdPropContact>(out var prop) ||
@@ -2332,7 +2386,7 @@ namespace DreamMachine.UnityBridge
             if (!body.TryGetComponent<HouseholdPropContact>(out var prop) || !prop.TryClaimGrip(this)) return;
             _intent = body;
             _pressure = .65f;
-            _holdRestoredUntil = Time.fixedTime + .3f;
+            _holdRestoredUntil = DreamMachineApp.HouseholdFixedTime + .3f;
             Bind(body, PalmCentre);
         }
 

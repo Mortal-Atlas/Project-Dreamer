@@ -122,6 +122,10 @@ namespace DreamMachine.UnityBridge
 
         void RebindSceneToCurrentSimulation(bool resetBodiesToNewborn)
         {
+            _nativeSensors = null;
+            _nativeDemand = _nativeWorldCredit = 0;
+            System.Array.Clear(_nextBedTransferTick, 0, _nextBedTransferTick.Length);
+            System.Array.Clear(_careSpeechUntil, 0, _careSpeechUntil.Length);
             ClearNativeMotionBaseline();
             NativePositionDiscontinuities = 0;
             LastNativePositionDiscontinuity = null;
@@ -129,10 +133,10 @@ namespace DreamMachine.UnityBridge
             {
                 CancelManipulation(i);
                 _lastManipulation[i] = ManipulationOutcome.None;
-                _nextExploration[i] = Time.fixedTime + 1f;
+                _nextExploration[i] = DreamMachineApp.HouseholdFixedTime + 1f;
             }
             for (int k = 0; k < _learnerWasSleeping.Length; k++)
-                _learnerWasSleeping[k] = !resetBodiesToNewborn && _sim.IsNight;
+                _learnerWasSleeping[k] = false;
 
             foreach (Actor actor in _actors.Values)
             {
@@ -219,6 +223,13 @@ namespace DreamMachine.UnityBridge
                         if (isLearner && lying && !_sim.IsNight)
                             goal = InfantMatHomePosition(seat);
                         driver.ResetToPose(goal, actor.Yaw, scale, lying);
+                    }
+                    if (isLearner && !resetBodiesToNewborn && driver.HasRoot)
+                    {
+                        BedSlot bed = BedRest.Select(seat);
+                        Vector3 position = driver.WorldPosition;
+                        _learnerWasSleeping[seat] = position.y >= bed.MattressY - .03f &&
+                            Mathf.Abs(position.x - bed.LieX) < .36f && Mathf.Abs(position.z - bed.LieZ) < .55f;
                     }
                     actor.Pos = driver.HasRoot ? driver.WorldPosition : actor.Body.transform.position;
                     actor.Yaw = driver.WorldYawDeg;

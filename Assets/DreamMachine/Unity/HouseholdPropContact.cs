@@ -34,7 +34,7 @@ namespace DreamMachine.UnityBridge
 
         void RecordContact(Collision collision)
         {
-            LastCollisionTime = Time.fixedTime;
+            LastCollisionTime = DreamMachineApp.HouseholdFixedTime;
             if (App != null && App.ObservePropCollision(Id, collision)) CharacterContactCount++;
             RecordSupportContact(collision);
         }
@@ -45,7 +45,7 @@ namespace DreamMachine.UnityBridge
                 collision.collider.GetComponentInParent<SegmentedBody>() == null)
             {
                 SupportContacts++;
-                LastSupportTime = Time.fixedTime;
+                LastSupportTime = DreamMachineApp.HouseholdFixedTime;
             }
         }
     }

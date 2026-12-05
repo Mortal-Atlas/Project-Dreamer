@@ -206,7 +206,8 @@ namespace DreamMachine.Tests
         public void HouseholdCheckpointV12RoundTripsAll17PhysicalBodies()
         {
             var world = Create();
-            Assert.That((int)HouseholdBody.Count, Is.EqualTo(17));
+            Assert.That((int)HouseholdBody.PushWalker, Is.EqualTo(17));
+            Assert.That((int)HouseholdBody.Count, Is.EqualTo(18));
             var expected = new HouseholdBodyState[(int)HouseholdBody.Count];
             for (int i = 0; i < (int)HouseholdBody.Count; i++)
             {

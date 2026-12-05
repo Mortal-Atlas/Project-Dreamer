@@ -133,6 +133,9 @@ namespace DreamMachine.UnityBridge
         internal float SouthDoorTravelLimit { get; set; } = -3.6f;
         public float YawDegrees => _yawDeg;
         public bool Walking { get; private set; }
+        enum BedApproachLeg { Direct, ClearFoot, CrossAisle }
+        BedApproachLeg _bedApproachLeg;
+
         public MentorBedPhase BedPhase => _bedPhase;
         public float SleepReclineWeight => _sleepReclineWeight;
         public float SeatedWeight => _seatedWeight;
@@ -263,6 +266,7 @@ namespace DreamMachine.UnityBridge
             _detourWaypoint = _pos;
             _detourSideSign = 0;
             _bedPhase = MentorBedPhase.Awake;
+            _bedApproachLeg = BedApproachLeg.Direct;
             _sleepReclineWeight = 0f;
             _seatedWeight = 0f;
             _activeSeatSurfaceY = 0.40f;
@@ -297,6 +301,9 @@ namespace DreamMachine.UnityBridge
             _bedPhase = System.Enum.IsDefined(typeof(MentorBedPhase), snap.BedPhase)
                 ? (MentorBedPhase)snap.BedPhase
                 : MentorBedPhase.Awake;
+            _bedApproachLeg = _bedPhase == MentorBedPhase.ApproachingSide && Mathf.Abs(_pos.x) > 2.48f
+                ? _pos.z < .62f ? BedApproachLeg.ClearFoot : BedApproachLeg.CrossAisle
+                : BedApproachLeg.Direct;
             _sleepReclineWeight = Mathf.Clamp01(snap.SleepReclineWeight);
             _seatedWeight = Mathf.Clamp01(snap.SeatedWeight);
             _activeSeatItem = snap.SeatItem;
@@ -365,15 +372,19 @@ namespace DreamMachine.UnityBridge
             if (wantBed && _bedPhase == MentorBedPhase.Awake)
             {
                 _bedPhase = MentorBedPhase.ApproachingSide;
+                _bedApproachLeg = Mathf.Abs(_pos.x) > Mathf.Abs(bed.AnchorX) + .4f && _pos.z < .6f
+                    ? BedApproachLeg.ClearFoot : BedApproachLeg.Direct;
             }
 
             if (_bedPhase == MentorBedPhase.ApproachingSide)
             {
                 float dSide = Vector2.Distance(new Vector2(_pos.x, _pos.z), new Vector2(bedSideFloor.x, bedSideFloor.z));
-                if (dSide < 0.22f)
-                {
+                if (_bedApproachLeg == BedApproachLeg.ClearFoot && _pos.z >= .62f)
+                    _bedApproachLeg = BedApproachLeg.CrossAisle;
+                if (_bedApproachLeg == BedApproachLeg.CrossAisle && Mathf.Abs(_pos.x - bedSideFloor.x) < .16f)
+                    _bedApproachLeg = BedApproachLeg.Direct;
+                if (_bedApproachLeg == BedApproachLeg.Direct && dSide < .22f)
                     _bedPhase = MentorBedPhase.SittingOnEdge;
-                }
             }
             else if (_bedPhase == MentorBedPhase.SittingOnEdge)
             {
@@ -480,9 +491,16 @@ namespace DreamMachine.UnityBridge
             }
 
             float groundY = SampleGroundY(_pos.x, _pos.z);
-            Vector3 targetPos = _bedPhase == MentorBedPhase.ApproachingSide
-                ? bedSideFloor
-                : new Vector3(simGoal.x, groundY, simGoal.z);
+            Vector3 targetPos = new Vector3(simGoal.x, groundY, simGoal.z);
+            if (_bedPhase == MentorBedPhase.ApproachingSide)
+            {
+                targetPos = _bedApproachLeg switch
+                {
+                    BedApproachLeg.ClearFoot => new Vector3(_pos.x, groundY, .76f),
+                    BedApproachLeg.CrossAisle => new Vector3(bedSideFloor.x, groundY, .76f),
+                    _ => bedSideFloor,
+                };
+            }
 
             if (!seated && _bedPhase == MentorBedPhase.Awake && obstacles != null)
                 targetPos = PlanFurnitureWaypoint(_pos, targetPos, obstacles, seatItem, exclusionZones, exclusionCount);

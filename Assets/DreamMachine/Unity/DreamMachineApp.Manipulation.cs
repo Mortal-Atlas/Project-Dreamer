@@ -65,7 +65,7 @@ namespace DreamMachine.UnityBridge
                 CancelManipulation(slot);
                 return;
             }
-            if (_governor.Paused || _squireAttempts[slot] != null || Time.fixedTime < _nextExploration[slot]) return;
+            if (_governor.Paused || _squireAttempts[slot] != null || DreamMachineApp.HouseholdFixedTime < _nextExploration[slot]) return;
             if (infant.PostureMode == InfantPostureMode.QuadrupedCrawl || !driver.HasGroundContact) return;
             bool exploring = infant.CurrentBehavior is InfantMotorBehavior.GraspExplore or InfantMotorBehavior.PlayExploreToy;
             bool acting = state.Phase == HomePhase.Act;
@@ -76,7 +76,7 @@ namespace DreamMachine.UnityBridge
             var intent = target.HasValue ? ManipulationIntent.Open : state.Activity == HomeActivity.Stack
                 ? ManipulationIntent.Stack : infant.Milestones.Crawling ? ManipulationIntent.Carry : ManipulationIntent.Explore;
             if (!target.HasValue && intent == ManipulationIntent.Explore && TryVisualReach(seat, driver, infant)) return;
-            if (!BeginManipulation(seat, driver, infant, intent, target)) _nextExploration[slot] = Time.fixedTime + .5f;
+            if (!BeginManipulation(seat, driver, infant, intent, target)) _nextExploration[slot] = DreamMachineApp.HouseholdFixedTime + .5f;
         }
 
         bool TryVisualReach(int seat, EmbodimentDriver driver, InfantState infant)
@@ -154,7 +154,7 @@ namespace DreamMachine.UnityBridge
             {
                 var body = _householdBodies[i];
                 var item = (HouseholdBody)i;
-                if (body == null || _householdEscaped[i] || body.isKinematic || item is HouseholdBody.BlockBase or HouseholdBody.Box or HouseholdBody.FoodContainer ||
+                if (body == null || _householdEscaped[i] || body.isKinematic || item is HouseholdBody.BlockBase or HouseholdBody.Box or HouseholdBody.FoodContainer or HouseholdBody.PushWalker ||
                     (intent == ManipulationIntent.Stack && item != HouseholdBody.BlockA && item != HouseholdBody.BlockB)) continue;
                 bool lid = item == HouseholdBody.BoxLid || item >= HouseholdBody.CedarLid;
                 if (target.HasValue && item != target.Value || (intent == ManipulationIntent.Open) != lid) continue;
@@ -329,7 +329,7 @@ namespace DreamMachine.UnityBridge
                 Quaternion lidParent = a.Prop.Id == HouseholdBody.BoxLid
                     ? _householdBodies[(int)HouseholdBody.Box].rotation : Quaternion.identity;
                 bool opened = plan.Intent == ManipulationIntent.Open && Quaternion.Angle(lidParent, a.Body.rotation) > 44f;
-                bool supported = Time.fixedTime - a.Prop.LastSupportTime < Time.fixedDeltaTime * 1.5f;
+                bool supported = DreamMachineApp.HouseholdFixedTime - a.Prop.LastSupportTime < Time.fixedDeltaTime * 1.5f;
                 plan.Advance(Time.fixedDeltaTime, grip, supported ? 0f : movement.y, lateral.magnitude, releaseMotion.magnitude,
                     slow, hitSupport, stacked, opened, releaseRange);
                 if (plan.Completed)
@@ -451,7 +451,7 @@ namespace DreamMachine.UnityBridge
             if (attempt == null) return;
             attempt.Driver.StopHandTarget(attempt.Palm);
             _squireAttempts[slot] = null;
-            _nextExploration[slot] = Time.fixedTime + 4f;
+            _nextExploration[slot] = DreamMachineApp.HouseholdFixedTime + 4f;
         }
     }
 }

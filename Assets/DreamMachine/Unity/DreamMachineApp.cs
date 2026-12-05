@@ -212,6 +212,10 @@ namespace DreamMachine.UnityBridge
                 DrawLiving(0.1f);
             }
             if (_awaitingLifeChoice) BuildLifeChoiceOverlay();
+            var arguments = System.Environment.GetCommandLineArgs();
+            bool lowRendering = System.Array.IndexOf(arguments, "-dreamer-low-rendering") >= 0;
+            if (lowRendering || System.Array.IndexOf(arguments, "-dreamer-native-clock") >= 0)
+                ConfigureNativeClock(true, lowRendering);
         }
 
         void OnGUI()
@@ -230,8 +234,9 @@ namespace DreamMachine.UnityBridge
             float elapsedPhysics = _observedPhysicsTime < 0 ? 0f : (float)(fixedNow - _observedPhysicsTime);
             _observedPhysicsTime = fixedNow;
             HandleTimeKeys();
+            bool scriptClock = OwnNativeClock();
             SyncEmbodimentPauseState();
-            ObserveHouseholdBodies();
+            if (!scriptClock) ObserveHouseholdBodies();
             UpdatePracticeReplay();
             if (_workspace != null && Time.unscaledTime >= _nextTrayRefresh)
             {
@@ -257,10 +262,11 @@ namespace DreamMachine.UnityBridge
             bool nativeHousehold = _sim.Home != null;
             if (nativeHousehold) _sim.Conversation.NativeSpeechPosition ??= NativeSpeechPosition;
             int beforeTick = _sim.TickCount;
-            int nativePlan = nativeHousehold ? _governor.PlanNative(real, WorldSimulation.Dt, elapsedPhysics) : 0;
+            int nativePlan = nativeHousehold && !scriptClock ? _governor.PlanNative(real, WorldSimulation.Dt, elapsedPhysics) : 0;
             int ran = 0;
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            if (_governor.TakeSingleStep())
+            if (scriptClock) ran = AdvanceNativeFrame(Time.unscaledDeltaTime, budgetMs);
+            else if (_governor.TakeSingleStep())
             {
                 AdvanceHouseholdTick();
                 ran = 1;
@@ -291,33 +297,26 @@ namespace DreamMachine.UnityBridge
                 if (!nativeHousehold) _governor.Accumulator += (want - ran) * WorldSimulation.Dt;
             }
             watch.Stop();
-            float sampleScale = real > 0.000001f ? (ran * WorldSimulation.Dt) / real : 0f;
+            float wall = scriptClock ? Time.unscaledDeltaTime : real;
+            float sampleScale = wall > .000001f ? (ran * WorldSimulation.Dt) / wall : 0f;
             _achieved = _governor.Paused ? 0f : Mathf.Lerp(_achieved, sampleScale, 1f - Mathf.Exp(-6f * real));
             _ticksPerSec = watch.Elapsed.TotalSeconds > 0.000001 ? (float)(ran / watch.Elapsed.TotalSeconds) : 0f;
-            bool wasNight = _night;
-            int prevDay = _day;
-            _night = _sim.IsNight;
-            _day = _sim.DayIndex;
-            _clock = _sim.SimSeconds % WorldSimulation.DayLength;
-            if (_day > prevDay && !_night && !wasNight)
+            float dt = Mathf.Min(.1f, ran * WorldSimulation.Dt);
+            if (!scriptClock)
             {
-                BeginNight();
-                EndNight();
+                RefreshSimulationTime();
+                if (ran > 0) StepActors(dt, real);
+                else if (nativeHousehold && !_governor.Paused && !_awaitingLifeChoice)
+                    StepActors(Mathf.Min(.05f, real));
+                ObserveNativeMotion();
+                bool livedTick = nativeHousehold && _sim.TickCount > beforeTick;
+                UpdateShelfPlayback(livedTick);
+                if (livedTick) StepLearnerEyes();
+                if (livedTick && !_sim.IsNight && _sim.TickCount % 20 == 0)
+                    CaptureDreamKeyframe();
             }
-            if (_night && !wasNight) BeginNight();
-            if (!_night && wasNight) EndNight();
-            float dt = Mathf.Min(0.1f, ran * WorldSimulation.Dt);
-            if (ran > 0) StepActors(dt, real);
-            else if (_sim.Home != null && !_governor.Paused && !_awaitingLifeChoice && (_remote == null || !_remote.Active))
-                StepActors(Mathf.Min(0.05f, real));
-            ObserveNativeMotion();
             OrbitCamera();
             BillboardLabels();
-            bool livedTick = nativeHousehold && _sim.TickCount > beforeTick;
-            UpdateShelfPlayback(livedTick);
-            if (livedTick) StepLearnerEyes();
-            if (livedTick && !_sim.IsNight && _sim.TickCount % 20 == 0)
-                CaptureDreamKeyframe();
             _visionTimer += dt;
             float visionEvery = _performance ? 0.8f : 0.45f;
             if ((_sim.Home == null || _researchPresentation) && _achieved < 12f && _visionTimer >= visionEvery)
@@ -338,6 +337,22 @@ namespace DreamMachine.UnityBridge
                     ? new Color(0.04f, 0.06f, 0.12f)
                     : new Color(0.62f, 0.78f, 0.90f);
             RefreshFamilyRigs();
+        }
+
+        void RefreshSimulationTime()
+        {
+            bool wasNight = _night;
+            int prevDay = _day;
+            _night = _sim.IsNight;
+            _day = _sim.DayIndex;
+            _clock = _sim.SimSeconds % WorldSimulation.DayLength;
+            if (_day > prevDay && !_night && !wasNight)
+            {
+                BeginNight();
+                EndNight();
+            }
+            if (_night && !wasNight) BeginNight();
+            if (!_night && wasNight) EndNight();
         }
 
         void StepActors(float dt, float motionDt = 0f)
@@ -997,9 +1012,9 @@ namespace DreamMachine.UnityBridge
             try
             {
                 if (_remote != null && _remote.Active) return;
-                if (FamilyOutingActive)
+                if (FamilyOutingActive || _careAssignments[0].BedTransfer || _careAssignments[1].BedTransfer)
                 {
-                    _practiceStatus = "Save after both learners are safely back on the mat.";
+                    _practiceStatus = "Save after the current family carry is finished.";
                     RefreshPractice();
                     return;
                 }
@@ -1538,6 +1553,7 @@ namespace DreamMachine.UnityBridge
 
         void OnDestroy()
         {
+            ReleaseNativeClock();
             StopShelfPlayback();
             if (_dreamKeyframe != null) Destroy(_dreamKeyframe);
             if (_ocularPreview != null) Destroy(_ocularPreview);
@@ -1594,11 +1610,12 @@ namespace DreamMachine.UnityBridge
             AddTimeButton(bar, "Step", 0.16f, 0.22f, RequestLocalStep);
             AddTimeButton(bar, "New Life", 0.22f, 0.32f, StartNewLife);
             AddTimeButton(bar, "Load Save", 0.32f, 0.42f, () => ContinueSavedLife());
-            AddTimeButton(bar, "Slower", 0.42f, 0.50f, () => SetSimulationSpeed(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
-            AddTimeButton(bar, "Faster", 0.50f, 0.58f, () => SetSimulationSpeed(Mathf.Min(1000f, _governor.TargetScale * 10f)));
+            AddTimeButton(bar, "Slower", 0.42f, 0.50f, () => ChangeClockRate(-1));
+            AddTimeButton(bar, "Faster", 0.50f, 0.58f, () => ChangeClockRate(1));
             AddTimeButton(bar, "Save", 0.58f, 0.65f, SaveAll);
             AddTimeButton(bar, "Restore", 0.65f, 0.74f, RestoreWorld);
-            AddTimeButton(bar, "Intent", 0.74f, 0.83f, () => ShowIntentionMarkers = !ShowIntentionMarkers);
+            AddTimeButton(bar, "Intent", 0.74f, 0.79f, () => ShowIntentionMarkers = !ShowIntentionMarkers);
+            AddTimeButton(bar, "Native", 0.79f, 0.83f, () => ConfigureNativeClock(!_nativeClockRequested));
             AddTimeButton(bar, "Audio", 0.83f, 0.92f, ToggleAudioTray);
             AddTimeButton(bar, "Close", 0.92f, 1.00f, ToggleSimulationTray);
         }
@@ -1645,21 +1662,40 @@ namespace DreamMachine.UnityBridge
             return text;
         }
 
-        public void SetSimulationSpeed(float scale)
+        static readonly float[] ClockRates = { .1f, .2f, .5f, 1f, 2f, 5f, 10f, 25f, 50f, 100f, 250f, 500f, 1000f };
+
+        void ChangeClockRate(int direction)
         {
+            int at = System.Array.BinarySearch(ClockRates, _governor.TargetScale);
+            int next = at >= 0 ? at + direction : ~at - (direction < 0 ? 1 : 0);
+            SetSimulationSpeed(ClockRates[Mathf.Clamp(next, 0, ClockRates.Length - 1)]);
+        }
+
+        public void SetSimulationSpeed(float scale) => SetSimulationSpeed(scale, coordinatedNative: true);
+
+        public void SetSimulationSpeed(float scale, bool coordinatedNative)
+        {
+            if (!coordinatedNative) ConfigureNativeClock(false);
+            else if (scale > 1f && !_nativeClockRequested) ConfigureNativeClock(true);
             _governor.CatchingUp = false;
             _governor.TargetScale = Mathf.Clamp(scale, .1f, 1000f);
+            _nativeDemand = 0;
             _governor.Accumulator = 0f;
         }
 
         void RequestLocalStep()
         {
-            if (_remote == null || !_remote.Active) _governor.RequestSingleStep();
+            if (_remote != null && _remote.Active) return;
+            if (!_nativeClockRequested && _sim?.Home != null) ConfigureNativeClock(true);
+            _governor.RequestSingleStep();
         }
 
         void HandleTimeKeys()
         {
             if (DreamInput.WasPressed(KeyCode.N)) RequestLocalStep();
+            if (DreamInput.WasPressed(KeyCode.F10)) DeployHouseholdPushWalker();
+            if (DreamInput.WasPressed(KeyCode.F8)) ConfigureNativeClock(!_nativeClockRequested);
+            if (DreamInput.WasPressed(KeyCode.F9)) ConfigureNativeClock(true, UnityEngine.Rendering.OnDemandRendering.renderFrameInterval == 1);
             if (DreamInput.WasPressed(KeyCode.F6)) ToggleSimulationTray();
             if (DreamInput.WasPressed(KeyCode.F7)) ResetSimulationLayout();
             if (DreamInput.WasPressed(KeyCode.Space))
@@ -1674,8 +1710,8 @@ namespace DreamMachine.UnityBridge
                 RefreshAudioControls();
             }
             if (DreamInput.WasPressed(KeyCode.Escape)) EndFamilyRun();
-            if (DreamInput.WasPressed(KeyCode.Comma)) SetSimulationSpeed(Mathf.Max(0.1f, _governor.TargetScale * 0.1f));
-            if (DreamInput.WasPressed(KeyCode.Period)) SetSimulationSpeed(Mathf.Min(1000f, Mathf.Max(0.1f, _governor.TargetScale) * 10f));
+            if (DreamInput.WasPressed(KeyCode.Comma)) ChangeClockRate(-1);
+            if (DreamInput.WasPressed(KeyCode.Period)) ChangeClockRate(1);
             if (DreamInput.WasPressed(KeyCode.Alpha1)) SetSimulationSpeed(1f);
             if (DreamInput.WasPressed(KeyCode.F1)) JumpTo(LifeStage.Newborn);
             if (DreamInput.WasPressed(KeyCode.F2)) JumpTo(LifeStage.Toddler);
@@ -1695,6 +1731,8 @@ namespace DreamMachine.UnityBridge
         string SpeedLabel()
         {
             string mode = _governor.Paused ? "paused (" + _governor.TargetScale.ToString("0.##") + "x)" : _governor.CatchingUp ? "full-sim to " + _governor.CatchStage : _governor.TargetScale.ToString("0.##") + "x asked";
+            if (_nativeClockOwner == this)
+                return $"{mode}  achieved {_achieved:0.0}x  {_nativeStepRate:0} physics steps/s  {_nativeWorkMs:F1} ms ({_nativeSolverMs:F1} PhysX){(_nativeFrameLimited ? " (step budget)" : "")}";
             return mode + "  achieved " + _achieved.ToString("0.0") + "x  " + _ticksPerSec.ToString("0") + " ticks/s  " + _preset;
         }
 
