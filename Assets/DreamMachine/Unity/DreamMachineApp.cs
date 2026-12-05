@@ -95,7 +95,6 @@ namespace DreamMachine.UnityBridge
         float _clock;
         double _observedPhysicsTime = -1;
         float _visionTimer;
-        int _dreamCameraSeat;
         Texture2D _dreamKeyframe;
         float _orbitYaw = 35f;
         float _orbitPitch = 28f;
@@ -253,6 +252,7 @@ namespace DreamMachine.UnityBridge
             int budget = _preset == QualityPreset.Phone ? 40 : _preset == QualityPreset.Laptop ? 140 : 500;
             float budgetMs = _preset == QualityPreset.Phone ? 8f : _preset == QualityPreset.Laptop ? 14f : 22f;
             bool nativeHousehold = _sim.Home != null;
+            int beforeTick = _sim.TickCount;
             int nativePlan = nativeHousehold ? _governor.PlanNative(real, WorldSimulation.Dt, elapsedPhysics) : 0;
             int ran = 0;
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -309,8 +309,9 @@ namespace DreamMachine.UnityBridge
             ObserveNativeMotion();
             OrbitCamera();
             BillboardLabels();
-            if (ran > 0 && _sim.Home != null) StepLearnerEyes();
-            if (ran > 0 && _sim.Home != null && !_sim.IsNight && _sim.TickCount % 20 == 0)
+            bool livedTick = nativeHousehold && _sim.TickCount > beforeTick;
+            if (livedTick) StepLearnerEyes();
+            if (livedTick && !_sim.IsNight && _sim.TickCount % 20 == 0)
                 CaptureDreamKeyframe();
             _visionTimer += dt;
             float visionEvery = _performance ? 0.8f : 0.45f;
@@ -625,7 +626,8 @@ namespace DreamMachine.UnityBridge
 
         void CaptureDreamKeyframe()
         {
-            if (_babies.Count > 0) CaptureBinocular(_babies[_dreamCameraSeat++ % _babies.Count], remember: true);
+            if (_babies.Count > 0)
+                CaptureBinocular(_babies[(_sim.TickCount / 20 - 1) % _babies.Count], remember: true);
         }
 
         void CaptureVision()

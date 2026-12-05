@@ -15,20 +15,26 @@ namespace DreamMachine.UnityBridge
             public readonly HouseholdBodyState Before, After;
             public readonly int PreviousAttachment, Attachment;
             public readonly float Elapsed;
+            public readonly float SupportN;
 
             internal NativeMotionEvent(int tick, string subject, string context, NativeMotionChange change,
-                HouseholdBodyState before, HouseholdBodyState after, int previousAttachment, int attachment, float elapsed)
+                HouseholdBodyState before, HouseholdBodyState after, int previousAttachment, int attachment, float elapsed,
+                float supportN)
             {
                 Tick = tick; Subject = subject; Context = context; Change = change;
                 Before = before; After = after; PreviousAttachment = previousAttachment; Attachment = attachment; Elapsed = elapsed;
+                SupportN = supportN;
             }
         }
 
         const int MotionHistoryCapacity = 256;
         const int VisitorMotionSlot = FamilySeats.Count + (int)HouseholdBody.Count;
+        const int LearnerLimbStart = VisitorMotionSlot + 1;
         readonly NativeMotionEvent[] _motionHistory = new NativeMotionEvent[MotionHistoryCapacity];
         readonly (bool Seen, double Time, HouseholdBodyState State, int Attached)[] _motionBaseline =
-            new (bool, double, HouseholdBodyState, int)[VisitorMotionSlot + 1];
+            new (bool, double, HouseholdBodyState, int)[LearnerLimbStart + 2 * EmbodimentDriver.MotionLimbCount];
+        readonly string[] _motionLimbNames = CreateLimbSubjects();
+        bool _motionLimbsWereVisible;
         MentorEmbodiment _motionVisitor;
         int _motionEventCount;
         public int NativeMotionEventCount => _motionEventCount;
@@ -50,6 +56,9 @@ namespace DreamMachine.UnityBridge
         {
             if (_sim.Home == null || _awaitingLifeChoice || _governor.Paused) return;
             double now = Time.unscaledTimeAsDouble;
+            if (_motionLimbsWereVisible && !_researchPresentation)
+                System.Array.Clear(_motionBaseline, LearnerLimbStart, _motionLimbNames.Length);
+            _motionLimbsWereVisible = _researchPresentation;
             for (int seat = 0; seat < _livingActors.Length; seat++)
             {
                 var body = _livingActors[seat]?.Body;
@@ -67,7 +76,17 @@ namespace DreamMachine.UnityBridge
                     string id = _sim.Home.PersonId(seat);
                     int attached = driver.IsHeldByCaregiver ? GetActiveCaregiverSeatForInfant(id) + 2 : 0;
                     string context = attached != 0 ? "caregiver-support" : driver.HasGroundContact ? "support-contact" : "learner-body";
-                    Observe(seat, id, context, BodyState(driver.MotionRoot, false), attached);
+                    Observe(seat, id, context, BodyState(driver.MotionRoot, false), attached,
+                        attached != 0 ? driver.MeasuredTotalSupportForceN : driver.TotalGroundReactionForceN);
+                    if (!_researchPresentation) continue;
+                    for (int limb = 0; limb < EmbodimentDriver.MotionLimbCount; limb++)
+                    {
+                        int sample = (seat - FamilySeats.Son) * EmbodimentDriver.MotionLimbCount + limb;
+                        var rigidbody = driver.MotionLimb(limb, out float support);
+                        if (rigidbody == null) continue;
+                        Observe(LearnerLimbStart + sample, _motionLimbNames[sample],
+                            limb < 2 ? "learner-hand-anchor" : "learner-foot-reaction", BodyState(rigidbody, false), 0, support);
+                    }
                 }
             }
 
@@ -91,7 +110,7 @@ namespace DreamMachine.UnityBridge
                 Observe(FamilySeats.Count + i, _motionSubjectNames[i], context, BodyState(body, _householdEscaped[i]), attached);
             }
 
-            void Observe(int slot, string subject, string context, HouseholdBodyState measured, int attached)
+            void Observe(int slot, string subject, string context, HouseholdBodyState measured, int attached, float supportN = 0f)
             {
                 var last = _motionBaseline[slot];
                 _motionBaseline[slot] = (measured.Valid, now, measured, attached);
@@ -100,11 +119,20 @@ namespace DreamMachine.UnityBridge
                 var flags = NativeMotionCheck.Compare(last.State, measured, elapsed, last.Attached, attached);
                 if (flags == NativeMotionChange.None) return;
                 _motionHistory[_motionEventCount++ % MotionHistoryCapacity] = new NativeMotionEvent(
-                    _sim.TickCount, subject, context, flags, last.State, measured, last.Attached, attached, elapsed);
+                    _sim.TickCount, subject, context, flags, last.State, measured, last.Attached, attached, elapsed, supportN);
             }
         }
 
         static readonly string[] _motionSubjectNames = System.Enum.GetNames(typeof(HouseholdBody));
+        static string[] CreateLimbSubjects()
+        {
+            var names = new string[2 * EmbodimentDriver.MotionLimbCount];
+            for (int learner = 0; learner < 2; learner++)
+            for (int limb = 0; limb < EmbodimentDriver.MotionLimbCount; limb++)
+                names[learner * EmbodimentDriver.MotionLimbCount + limb] =
+                    FamilySeats.Keys[FamilySeats.Son + learner] + "/" + EmbodimentDriver.MotionLimbName(limb);
+            return names;
+        }
         static HouseholdBodyState MentorMotionPose(MentorEmbodiment mentor) =>
             new HouseholdBodyState(ToNumerics(mentor.WorldPosition),
                 ToNumerics(Quaternion.Euler(0f, mentor.YawDegrees, 0f)), ToNumerics(mentor.MotionVelocity),

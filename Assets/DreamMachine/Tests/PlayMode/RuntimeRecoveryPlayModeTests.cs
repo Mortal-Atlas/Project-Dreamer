@@ -2822,6 +2822,7 @@ namespace DreamMachine.PlayModeTests
                 var learner = sim.Find(id);
                 Assert.IsNotNull(learner.State.CameraModel, id);
                 Assert.Greater(learner.State.CameraModel.LastObservedTick, 0, id);
+                Assert.AreEqual(id == "son" ? 20 : 0, learner.State.CameraModel.LastObservedTick % 40, id);
                 var dream = learner.State.Library.GetOrNull("dream:camera:day1");
                 Assert.IsNotNull(dream, id);
                 Assert.AreEqual("dream-rgb-reconstruction", dream.Source);
@@ -2948,6 +2949,43 @@ namespace DreamMachine.PlayModeTests
                     System.Numerics.Vector3.Distance(entry.After.Position, entry.Before.Position) > 1f;
             }
             Assert.IsTrue(found, "The injected discontinuity must appear in the visitor trace.");
+        }
+
+        [UnityTest]
+        public IEnumerator ResearchMotionAuditIncludesLearnerLimbSupportContext()
+        {
+            _appGo = new GameObject("DreamMachineLimbMotionTest");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            ClickRuntimeButton("Living / research");
+            for (int i = 0; i < 12; i++) yield return new WaitForFixedUpdate();
+            SegmentedBody learner = null;
+            foreach (var body in Object.FindObjectsByType<SegmentedBody>(FindObjectsSortMode.None))
+                if (body.PersonId == "son") learner = body;
+            Assert.IsNotNull(learner);
+            var limb = learner.RigPivot("leftFoot").GetComponent<Rigidbody>();
+            Assert.IsNotNull(limb);
+            float timeScale = Time.timeScale;
+            try
+            {
+                Time.timeScale = 0f;
+                yield return null;
+                int start = app.NativeMotionEventCount;
+                Vector3 position = limb.position;
+                limb.position = position + Vector3.up * .55f;
+                yield return null;
+                bool detected = false;
+                for (int i = start; i < app.NativeMotionEventCount; i++)
+                {
+                    var entry = app.ReadNativeMotionEvent(i);
+                    detected |= entry.Subject == "son/leftFoot" && entry.Context == "learner-foot-reaction" &&
+                        (entry.Change & NativeMotionChange.Position) != 0 && float.IsFinite(entry.SupportN);
+                }
+                limb.position = position;
+                Assert.IsTrue(detected, "The observer must associate the measured foot discontinuity and support context.");
+            }
+            finally { Time.timeScale = timeScale; }
         }
 
         [UnityTest]

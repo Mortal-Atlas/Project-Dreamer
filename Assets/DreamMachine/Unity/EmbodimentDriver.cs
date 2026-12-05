@@ -242,6 +242,22 @@ namespace DreamMachine.UnityBridge
         public float MeanStrideLengthM => StepCount > 0 ? TotalStrideDistanceM / StepCount : 0f;
         public bool IsPhysicallyStable => CurrentPeakAngularSpeed < 7.0f && (_heldByCaregiver || _hasInfantCmd || CurrentTiltErrorDeg < 60f) && LastOverlaps == 0;
         internal Rigidbody MotionRoot => _root;
+        static readonly int[] MotionLimbBones = { 5, 8, 11, 14 };
+        internal const int MotionLimbCount = 4;
+
+        internal static string MotionLimbName(int index) => BoneNames[MotionLimbBones[index]];
+
+        internal Rigidbody MotionLimb(int index, out float support)
+        {
+            support = index switch
+            {
+                0 => MeasuredLeftHandSupportN,
+                1 => MeasuredRightHandSupportN,
+                2 => LeftFootReactionN,
+                _ => RightFootReactionN
+            };
+            return _bones == null ? null : _bones[MotionLimbBones[index]].Body;
+        }
         public Vector3 WorldPosition => _root != null ? _root.position : transform.position;
         public float WorldYawDeg => _root != null ? _root.rotation.eulerAngles.y : transform.eulerAngles.y;
         public bool HasRoot => _root != null;
