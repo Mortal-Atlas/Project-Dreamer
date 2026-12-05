@@ -2779,6 +2779,31 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator DreamHypothesisSelectsAnActualBinocularGazeCommand()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Waking RGB requires rendering.");
+            _appGo = new GameObject("DreamMachineWakingEyeStudy");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            var world = app.Simulation;
+            world.TickCount = (int)System.Math.Round(WorldSimulation.DayLength / WorldSimulation.Dt);
+            world.SimSeconds = WorldSimulation.DayLength;
+            var learner = world.Find("son").State;
+            learner.Library.NoteIdea(DreamMachine.Vision.WakingViewExperiment.ClaimId(1),
+                "The view might change if I move my eyes.", .2f, world.TickCount - 1, "dream-hypothesis-unverified");
+            for (int i = 0; i < 400 && learner.WakingViewTrial?.Active != true; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                yield return null;
+            }
+            Assert.IsTrue(learner.WakingViewTrial?.Active == true, "Arthur should choose a test after an awake RGB sample.");
+            Assert.IsNotNull(learner.WakingViewTrial.Command);
+            Assert.IsNull(world.Find("daughter").State.WakingViewTrial);
+            Assert.IsFalse(learner.Infant.Milestones.Walking);
+        }
+
+        [UnityTest]
         public IEnumerator FirstPersonRgbKeyframesFeedSeparateLearnerDreams()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("RGB capture requires a graphics device.");

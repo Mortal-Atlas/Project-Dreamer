@@ -47,7 +47,7 @@ namespace DreamMachine.Vision
         }
 
         public void Step(int tick, int seed, bool sleeping, float yawMotion, float pitchMotion, float halfFov,
-            float aspect, float baseline)
+            float aspect, float baseline, (float Yaw, float Pitch)? voluntaryView = null)
         {
             int blinkPhase = (tick + (seed & 63)) % 93;
             Blinking = sleeping || (blinkPhase < 2 && Mode != OcularMode.Fixed);
@@ -64,6 +64,7 @@ namespace DreamMachine.Vision
                     vergence = MathF.Atan(baseline * .5f * focus) * 180f / MathF.PI;
                     yaw -= Math.Clamp(yawMotion * .7f, -12f, 12f);
                     pitch -= Math.Clamp(pitchMotion * .7f, -8f, 8f);
+                    if (voluntaryView.HasValue) { yaw = voluntaryView.Value.Yaw; pitch = voluntaryView.Value.Pitch; }
                     break;
                 case OcularMode.Manual:
                     yaw = (_manualLeftYaw + _manualRightYaw) * .5f;
@@ -87,7 +88,7 @@ namespace DreamMachine.Vision
         }
 
         public void Observe(BinocularVision frame, IReadOnlyList<CameraWorldModel.ImageTrack> tracks,
-            byte[] processed = null, int tick = 0, int seed = 0)
+            byte[] processed = null, int tick = 0, int seed = 0, bool allowProbe = true)
         {
             FusionConfidence = frame.FusionConfidence;
             if (!LeftOpen && !RightOpen) return;
@@ -120,7 +121,7 @@ namespace DreamMachine.Vision
                 AttentionY = Math.Clamp(target.Y + target.DyPerTick * 8f, .15f, .85f);
                 FixationConfidence = target.Confidence;
             }
-            if (processed != null) CompareEyeViews(frame, target, processed, tick, seed);
+            if (allowProbe && processed != null) CompareEyeViews(frame, target, processed, tick, seed);
             if (!frame.TryDepthAt(AttentionX, AttentionY, out float depth, out float confidence) ||
                 confidence < .12f) return;
             float measured = Math.Clamp(1f / depth, .15f, 5f);

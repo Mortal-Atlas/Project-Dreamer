@@ -87,6 +87,7 @@ namespace DreamMachine.Development
         public OcularState Ocular;
         public Concentration Concentration;
         public CulturalStudy Culture;
+        public WakingViewExperiment WakingViewTrial;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -194,6 +195,7 @@ namespace DreamMachine.Development
             if (Ocular != null) snapshot["ocular"] = Ocular.ToData();
             if (Concentration != null) snapshot["concentration"] = Concentration.ToData();
             if (Culture != null) snapshot["culture"] = Culture.ToData();
+            if (WakingViewTrial?.Active == true) snapshot["wakingViewTrial"] = WakingViewTrial.ToData();
             return snapshot;
         }
 
@@ -253,6 +255,8 @@ namespace DreamMachine.Development
                 state.Concentration = Concentration.FromData(MiniJson.AsObject(concentration));
             if (data.TryGetValue("culture", out var culture))
                 state.Culture = CulturalStudy.FromData(MiniJson.AsObject(culture));
+            if (data.TryGetValue("wakingViewTrial", out var wakingViewTrial))
+                state.WakingViewTrial = WakingViewExperiment.FromData(MiniJson.AsObject(wakingViewTrial));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

@@ -76,9 +76,13 @@ namespace DreamMachine.UnityBridge
                 actor.EyeHeadAngles = angles;
                 actor.EyeState = state;
                 actor.EyeTick = _sim.TickCount;
+                var trial = actor.State.WakingViewTrial;
+                if (trial?.Active == true)
+                    trial.CheckAvailability(actor.State.Library, _sim.DayIndex, _sim.TickCount,
+                        !_sim.IsNight && state.Mode == OcularMode.Adaptive && _sim.Find(actor.Spec.Id).Body.Energy >= .33f);
                 state.Step(_sim.TickCount, actor.Spec.BirthSeed, _sim.IsNight, yaw, pitch,
                     _eye.fieldOfView * .5f, (float)BinocularVision.Width / BinocularVision.Height,
-                    Vector3.Distance(left.position, right.position));
+                    Vector3.Distance(left.position, right.position), trial?.Command);
                 ApplyEyes(state, left, right);
                 if (!_sim.IsNight)
                 {
@@ -148,11 +152,33 @@ namespace DreamMachine.UnityBridge
                     memory.Observations, heading, respectRetinalMask: true);
                 memory.CameraModel ??= new CameraWorldModel();
                 memory.CameraModel.Observe(_processed, width, height, _sim.TickCount, _stereo);
-                state.Observe(_stereo, memory.CameraModel.Tracks, _processed, _sim.TickCount, actor.Spec.BirthSeed);
+                SampleWakingViewExperiment(actor, head, left, right, state);
+                state.Observe(_stereo, memory.CameraModel.Tracks, _processed, _sim.TickCount, actor.Spec.BirthSeed,
+                    allowProbe: memory.WakingViewTrial?.Active != true);
                 DreamRecombinator.CompareWakingCameraViews(memory.Observations, memory.Library, _sim.DayIndex);
                 NeuralDreamIntake.CheckAgainstWaking(memory.Observations, memory.Library, _sim.DayIndex);
             }
             return true;
+        }
+
+        void SampleWakingViewExperiment(Actor actor, Transform head, Transform left, Transform right, OcularState eyes)
+        {
+            if (eyes.Mode != OcularMode.Adaptive || !eyes.LeftOpen || !eyes.RightOpen ||
+                _sim.Find(actor.Spec.Id).Body.Energy < .33f) return;
+            var memory = actor.State;
+            var trial = memory.WakingViewTrial;
+            if (trial?.Active != true && !WakingViewExperiment.CanSelect(memory.Library, _sim.DayIndex)) return;
+            float yaw = (Mathf.DeltaAngle(0f, left.localEulerAngles.y) + Mathf.DeltaAngle(0f, right.localEulerAngles.y)) * .5f;
+            float pitch = (Mathf.DeltaAngle(0f, left.localEulerAngles.x) + Mathf.DeltaAngle(0f, right.localEulerAngles.x)) * .5f;
+            var p = ToNumerics(head.position);
+            var q = ToNumerics(head.rotation);
+            if (trial?.Active == true) trial.Observe(memory.Library, _sim.TickCount, yaw, p, q, _leftDirect);
+            else
+            {
+                trial ??= new WakingViewExperiment();
+                if (trial.TrySelect(memory.Library, _sim.DayIndex, _sim.TickCount, yaw, pitch, p, q, _leftDirect))
+                    memory.WakingViewTrial = trial;
+            }
         }
 
         void ReadRetina(Camera camera, byte[] retinal, byte[] direct, Quaternion head, float tangent,
