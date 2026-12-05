@@ -143,6 +143,13 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static float BestFollowUp<T>(T[] alternatives, Func<T, float> predict)
+        {
+            float best = 0f;
+            foreach (T action in alternatives) best = Math.Max(best, predict(action));
+            return best;
+        }
+
         internal static T Alternative<T>(T observed, T first, T second) where T : struct, Enum =>
             EqualityComparer<T>.Default.Equals(observed, first) ? second : first;
 

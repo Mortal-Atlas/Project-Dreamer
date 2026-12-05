@@ -1,10 +1,16 @@
 # Continuation checkpoint
 
-Updated December 4, 2026.
+Updated December 5, 2026.
 
 ## Continuous development directive
 
 P1-D and P2 advance in parallel. Preserve native physical continuity and source tags for waking, researcher-supplied, and generated observations. Use the integration checkout for development and the existing disposable Unity verification project for batch tests.
+
+### GIDB Phase II
+
+- A separately versioned protocol runs a delayed relay, a route with a decoy, a changed mechanism tool, and an infeasible route under the same learned transition policy. The 12 matched seeds span all 32 combinations of five library channels, plus relevant, unrelated, and masked restoration at the same serialized checkpoint. The original pilot was rerun and its three CSVs matched byte for byte.
+- Mechanism experience improved first-route calibration and increased attempts. Relevant restoration had the same tradeoff. Unrelated restoration matched masked action and prediction traces in the controlled check. Preserve these results when adding independent task families. [Protocol and full results](GIDB_PHASE_II.md)
+- The CLI produces a standalone observatory of candidate decisions, forecast errors, source links, and memory revisions. Release .NET passed 278/278 and Unity EditMode passed 279/279. An original furniture regression failed before morning sampling because Marie did not seat on the sofa. Its assertion remains in place.
 
 ### General intellectual development directive
 

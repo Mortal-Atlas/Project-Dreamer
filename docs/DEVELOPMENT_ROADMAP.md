@@ -14,6 +14,8 @@ Measure unfamiliar acquisition, sleep and extended retention, new objects and en
 
 Begin with the existing latch-room mechanism under matched frozen and experiential conditions. Compare learning, mentorship, reflection and retrieval separately in the engineering pilot. Next connect the same source-aware reasoning interface to native household sensing and manipulation. Independently advance culture, adult routines, neurodevelopment, self-modeling, generational continuity, assisted embodiment and native acceleration. Use read-only observatory views over actual decisions and ablation traces.
 
+The [Phase II protocol](GIDB_PHASE_II.md) adds factorial library controls and a matched restoration study. Keep the measured efficiency losses in subsequent comparisons. Independent semantic challenges and a native household implementation can advance alongside the physical caregiving and equipment tracks.
+
 ### GIDB engineering pilot protocol
 
 Run exactly seeds 1?32 for each of five conditions with the same fixed-step latch room, action opportunities, and stop tick. Compare full integration against learning frozen, mentorship absent, reflection absent and firsthand retrieval absent. The frozen condition still receives the mentor demonstration and records observations. Its action forecasts remain at the Library I prior. A demonstration exposes the result of an attempted action and is recorded as witnessed evidence.
