@@ -142,6 +142,7 @@ namespace DreamMachine.UnityBridge
                 if (child != null)
                 {
                     BindChild(actor, child);
+                    if (child.State.Culture != null) EnsureShelfCatalog();
                     actor.Pos = new Vector3(child.X, 0f, child.Z);
                     actor.Yaw = child.Yaw;
                     actor.GaitDistance = 0f;

@@ -6,6 +6,11 @@ Updated December 4, 2026.
 
 P1-D and P2 advance in parallel. Preserve native physical continuity and source tags for waking, researcher-supplied, and generated observations. Use the integration checkout for development and the existing disposable Unity verification project for batch tests.
 
+### Latest integrated verification
+
+- Full DX12 PlayMode passed 26 cases with three explicit research skips at the native continuity slice. The Arthur kneeling assertion passed in this run. Earlier instability remains documented. The later opt-in scaffolded reply change passed the complete Release .NET suite (266/266) and Unity EditMode suite (267/267). Evidence is in `v74-roadmap-PlayMode.xml`, `v74-roadmap-final.trx` and `v74-discussion-EditMode.xml` under the audit project's `Logs`.
+- One 2,000-tick Release CLI pass measured 6,327.5 base ticks/s and 6,343.3 living ticks/s. The living run allocated 394,152 B for 160 records and produced a 33,107 B checkpoint. See `v74-roadmap-headless-benchmark.txt`. This measures the default headless configuration.
+
 ### v74 research extension and recovered neural dream intake
 
 - [Architecture](ARCHITECTURE.md) and the [parallel backlog](DEVELOPMENT_ROADMAP.md#active-research-backlog-v74) incorporate B.27–B.35 from the consolidated draft. The extension defines design requirements and evaluations. Existing verification remains tied to the measured fixtures.
@@ -27,6 +32,7 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 - In research presentation, **Shelf study** enables the current learner. The learner can choose a short original story, lesson or opinion, leave without reading and recall an earlier shelf exposure. Relevant lived household attempts can prompt a question or an unverified interpretation. Questions use the existing local speech stream with a nearby adult and keep their template and exposure source in the record.
 - The researcher can add an authorized book, image, music, audio, movie or lesson to the local `education/catalog.json` under Unity persistent data. Each `items` row uses `id`, `file`, `title`, `medium`, `claim`, `topic`, optional `excerpt`, `rights` and `sha256`. Files reside next to the catalog. **Next title** browses admitted entries, and **Open file** opens a researcher-selected local file in its system viewer. The learner's current input is the labeled excerpt. Raw audio and image/movie observation, responsive discussion and held-out interpretation remain open.
 - The controlled household chose and recalled excerpts through reload and retained separate fiction, factual-claim, opinion and personal experience sources. The catalog tests covered all six media types as declarations, along with rights and digest rejection. Unity EditMode passed 265/265. See `v74-shelf-EditMode.xml`.
+- A learner can retain a shelf question while the speaking channel is busy. A nearby available adult emits a follow-up through the existing speech stream after the learner's turn. The response preserves the original exposure and utterance references and identifies the adult template. The fixed-seed household fixture observed both turns. Restored Unity studies reload the authorized catalog. This is scaffolded discussion with evidence of emitted speech. Open-ended interpretation and comprehension remain research criteria.
 
 ### B.30–B.31 learner-selected waking eye experiment
 

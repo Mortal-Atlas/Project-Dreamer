@@ -174,6 +174,8 @@ namespace DreamMachine.Sim
                 }
                 if (p.Child != null) { p.Child.X = p.X; p.Child.Z = p.Z; p.Child.Yaw = p.Yaw; }
             }
+            if (!night && (_people[FamilySeats.Son].Child?.State.Culture != null ||
+                _people[FamilySeats.Daughter].Child?.State.Culture != null)) StepCulturalReplies(tick);
             _wasNight = night;
         }
 

@@ -60,6 +60,9 @@ namespace DreamMachine.Tests
             Assert.IsTrue(reads.Any(x => x.Appendices[0].Evidence.Contains("kind=FactualClaim")));
             Assert.IsTrue(reads.Any(x => x.Appendices[0].Evidence.Contains("kind=Opinion")));
             Assert.IsTrue(entries.Any(x => x.Source == "recalled-media-excerpt"));
+            Assert.IsTrue(entries.Any(x => x.Source == "media-linked-question-emitted"));
+            Assert.IsTrue(entries.Any(x => x.Source == "media-linked-mentor-reply-emitted" &&
+                x.Appendices[0].Evidence.Contains("scaffold=mentor-template")));
             Assert.IsFalse(world.Find("daughter").State.Library.All().Any(x => x.Source == "library-i-excerpt-exposure"));
             Assert.IsFalse(son.State.Infant.Milestones.Walking);
         }

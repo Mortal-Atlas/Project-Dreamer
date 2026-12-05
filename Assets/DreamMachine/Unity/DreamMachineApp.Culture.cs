@@ -39,7 +39,12 @@ namespace DreamMachine.UnityBridge
         void LoadShelf()
         {
             _shelfVisible = true;
-            if (_catalogHome == _sim.Home) return;
+            EnsureShelfCatalog();
+        }
+
+        void EnsureShelfCatalog()
+        {
+            if (_sim.Home == null || _catalogHome == _sim.Home) return;
             _catalogHome = _sim.Home;
             _shelfCursor = 0;
             try

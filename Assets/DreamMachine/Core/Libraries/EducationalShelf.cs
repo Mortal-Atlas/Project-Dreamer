@@ -114,9 +114,35 @@ namespace DreamMachine.Libraries
     {
         string _pending = "", _lastItem = "", _lastExposure = "";
         int _next, _lastDay = -1, _recalledDay = -1;
+        int _questionTick = -1, _questionSequence;
+        string _questionTopic = "";
         public string LatestItem => _lastItem;
         public string LatestExposure => _lastExposure;
         public string PendingItem => _pending;
+        internal string QuestionTopic => _questionTopic;
+        internal bool QuestionWasEmitted => _questionSequence > 0;
+
+        internal void AwaitReply(int tick, int sequence, string topic)
+        {
+            _questionTick = tick;
+            _questionSequence = sequence;
+            _questionTopic = topic;
+        }
+
+        internal bool WaitingForReply(int tick)
+        {
+            if (_questionTick < 0) return false;
+            if (tick - _questionTick <= 100) return true;
+            _questionTick = -1;
+            return false;
+        }
+
+        internal (int Tick, int Sequence, string Topic) Answered()
+        {
+            int tick = _questionTick;
+            _questionTick = -1;
+            return (tick, _questionSequence, _questionTopic);
+        }
 
         internal bool SelectOrRead(EducationalShelf shelf, LibraryThree history, int tick, int day, float energy,
             float curiosity, int seed, string context, out EducationalItem read)
@@ -191,14 +217,18 @@ namespace DreamMachine.Libraries
         internal Dictionary<string, object> ToData() => new Dictionary<string, object>
         {
             ["pending"] = _pending, ["item"] = _lastItem, ["exposure"] = _lastExposure, ["next"] = _next,
-            ["day"] = _lastDay, ["recall"] = _recalledDay
+            ["day"] = _lastDay, ["recall"] = _recalledDay, ["questionTick"] = _questionTick,
+            ["questionSequence"] = _questionSequence, ["questionTopic"] = _questionTopic
         };
 
         internal static CulturalStudy FromData(Dictionary<string, object> data) => new CulturalStudy
         {
             _pending = MiniJson.AsString(data["pending"]), _lastItem = MiniJson.AsString(data["item"]),
             _lastExposure = MiniJson.AsString(data["exposure"]), _next = MiniJson.AsInt(data["next"]),
-            _lastDay = MiniJson.AsInt(data["day"]), _recalledDay = MiniJson.AsInt(data["recall"])
+            _lastDay = MiniJson.AsInt(data["day"]), _recalledDay = MiniJson.AsInt(data["recall"]),
+            _questionTick = data.TryGetValue("questionTick", out var tick) ? MiniJson.AsInt(tick) : -1,
+            _questionSequence = data.TryGetValue("questionSequence", out var sequence) ? MiniJson.AsInt(sequence) : 0,
+            _questionTopic = data.TryGetValue("questionTopic", out var topic) ? MiniJson.AsString(topic) : ""
         };
     }
 }
