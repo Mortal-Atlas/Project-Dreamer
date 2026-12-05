@@ -3155,6 +3155,49 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator SearchLidsStayOnTheirNativeHingesUnderLoad()
+        {
+            _appGo = new GameObject("Search lid containment");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            app.StartNewLife();
+            var lids = new ConfigurableJoint[HouseholdLife.SearchBoxCount];
+            var closed = new Quaternion[lids.Length];
+            for (int box = 0; box < lids.Length; box++)
+            {
+                string name = HouseholdLife.ItemName(HouseholdLife.FirstSearchBox + box) + " lid";
+                lids[box] = GameObject.Find(name).GetComponent<ConfigurableJoint>();
+                closed[box] = lids[box].transform.rotation;
+                var lid = lids[box].GetComponent<Rigidbody>();
+                lid.AddForce(new Vector3(.035f, .025f, -.015f), ForceMode.Impulse);
+                lid.AddTorque(Vector3.left * .009f, ForceMode.Impulse);
+            }
+            var greatestDrift = new float[lids.Length];
+            var greatestRotation = new float[lids.Length];
+            for (int step = 0; step < 100; step++)
+            {
+                yield return new WaitForFixedUpdate();
+                for (int box = 0; box < lids.Length; box++)
+                {
+                    var hinge = lids[box];
+                    Assert.IsNotNull(hinge.connectedBody);
+                    Vector3 connected = hinge.connectedBody.transform.TransformPoint(hinge.connectedAnchor);
+                    Vector3 moving = hinge.transform.TransformPoint(hinge.anchor);
+                    greatestDrift[box] = Mathf.Max(greatestDrift[box], Vector3.Distance(connected, moving));
+                    greatestRotation[box] = Mathf.Max(greatestRotation[box], Quaternion.Angle(closed[box], hinge.transform.rotation));
+                    Assert.Greater(moving.y, 0f);
+                }
+            }
+            for (int box = 0; box < lids.Length; box++)
+            {
+                Assert.Less(greatestDrift[box], .045f, "The loaded hinge should remain attached to its crate.");
+                Assert.Greater(greatestRotation[box], 1f, "The lid should still move under applied torque.");
+            }
+            Debug.Log("[Search lid] maximum anchor drift in meters " + string.Join(" / ", greatestDrift) +
+                ". Maximum rotation in degrees " + string.Join(" / ", greatestRotation));
+        }
+
+        [UnityTest]
         public IEnumerator PassiveHouseholdWalkerMovesUnderLoadAndKeepsItsPoseOnReload()
         {
             string path = Path.Combine(Application.persistentDataPath, "world.checkpoint");

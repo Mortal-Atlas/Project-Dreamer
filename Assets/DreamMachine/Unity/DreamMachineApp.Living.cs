@@ -308,10 +308,27 @@ namespace DreamMachine.UnityBridge
                 SolidPiece(lid, PrimitiveType.Cube, "Lid grasp rail", new Vector3(0f, .026f, .29f),
                     new Vector3(.11f, .022f, .03f), "#806047");
                 RegisterHouseholdBody(HouseholdLife.SearchLid(box), lid, .09f);
-                var hinge = lid.gameObject.AddComponent<HingeJoint>();
+                var axle = new GameObject("Lid hinge anchor").transform;
+                axle.SetParent(parent, false);
+                axle.position = lid.position;
+                var fixedBody = axle.gameObject.AddComponent<Rigidbody>();
+                fixedBody.isKinematic = true;
+                fixedBody.useGravity = false;
+                var hinge = lid.gameObject.AddComponent<ConfigurableJoint>();
+                hinge.connectedBody = fixedBody;
+                hinge.autoConfigureConnectedAnchor = false;
+                hinge.connectedAnchor = Vector3.zero;
                 hinge.axis = Vector3.right;
-                hinge.useLimits = true;
-                hinge.limits = new JointLimits { min = -108f, max = 0f };
+                hinge.xMotion = ConfigurableJointMotion.Locked;
+                hinge.yMotion = ConfigurableJointMotion.Locked;
+                hinge.zMotion = ConfigurableJointMotion.Locked;
+                hinge.angularXMotion = ConfigurableJointMotion.Limited;
+                hinge.angularYMotion = ConfigurableJointMotion.Locked;
+                hinge.angularZMotion = ConfigurableJointMotion.Locked;
+                hinge.enablePreprocessing = false;
+                // The joint's X coordinate is inverted relative to the lid's local rotation.
+                hinge.lowAngularXLimit = new SoftJointLimit { limit = 0f };
+                hinge.highAngularXLimit = new SoftJointLimit { limit = 108f };
                 _searchLabels[box] = Piece(lid, PrimitiveType.Cube, "Visible label", new Vector3(0, .019f, .24f),
                     new Vector3(.075f, .006f, .05f), "#EBCB77");
                 _searchLids[box] = lid;
