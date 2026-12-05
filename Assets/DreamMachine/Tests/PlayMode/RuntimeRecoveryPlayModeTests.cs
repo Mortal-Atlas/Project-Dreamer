@@ -3254,6 +3254,90 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ScriptedNativeRatesPreserveContactAndHouseholdTicks()
+        {
+            _appGo = new GameObject("Native rate equivalence");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            var platform = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            platform.transform.SetParent(_appGo.transform);
+            platform.transform.position = new Vector3(2.8f, .8f, -1.35f);
+            platform.transform.localScale = new Vector3(.6f, .12f, .6f);
+            Vector3 release = platform.transform.position + Vector3.up * .72f;
+            var trace = new StringBuilder("requested,achieved,physics_steps,ticks,first_contact_tick,first_contact_y,arthur_motion,alice_motion,arthur_hunger,alice_hunger\n");
+            const int targetTick = 36;
+            int referenceContact = 0;
+            float referenceHeight = 0f;
+            string logs = Path.Combine(Application.dataPath, "..", "Logs");
+            Directory.CreateDirectory(logs);
+            app.ConfigureNativeClock(true, lowRendering: true);
+            try
+            {
+                foreach (float rate in new[] { 1f, 2f, 5f, 10f, 25f, 50f })
+                {
+                    app.StartNewLife();
+                    app.SetSimulationSpeed(rate);
+                    app.ResumeSimulation();
+                    var world = app.Simulation;
+                    var ball = GameObject.Find("Ball").GetComponent<Rigidbody>();
+                    var contact = ball.GetComponent<HouseholdPropContact>();
+                    var learners = _appGo.GetComponentsInChildren<EmbodimentDriver>();
+                    var arthur = System.Array.Find(learners, driver => driver.name.Contains("Arthur"));
+                    var alice = System.Array.Find(learners, driver => driver.name.Contains("Alice"));
+                    ball.position = release;
+                    ball.linearVelocity = Vector3.zero;
+                    ball.angularVelocity = Vector3.zero;
+                    ball.WakeUp();
+                    Physics.SyncTransforms();
+                    int initialContacts = contact.SupportContacts, firstContact = 0;
+                    long firstStep = app.CompletedNativePhysicsSteps;
+                    float firstHeight = 0f;
+                    float arthurBefore = arthur.CumulativeJointMotionRad, aliceBefore = alice.CumulativeJointMotionRad;
+                    void ObserveTick()
+                    {
+                        if (firstContact == 0 && contact.SupportContacts > initialContacts)
+                        {
+                            firstContact = world.TickCount;
+                            firstHeight = ball.position.y;
+                        }
+                        if (world.TickCount == targetTick) app.PauseSimulation();
+                    }
+
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    app.NativeTickCompleted += ObserveTick;
+                    try
+                    {
+                        while (!app.Paused && clock.Elapsed.TotalSeconds < 8) yield return null;
+                    }
+                    finally { app.NativeTickCompleted -= ObserveTick; }
+
+                    long steps = app.CompletedNativePhysicsSteps - firstStep;
+                    float arthurMotion = arthur.CumulativeJointMotionRad - arthurBefore;
+                    float aliceMotion = alice.CumulativeJointMotionRad - aliceBefore;
+                    trace.AppendLine(System.FormattableString.Invariant(
+                        $"{rate},{world.SimSeconds / clock.Elapsed.TotalSeconds:F3},{steps},{world.TickCount},{firstContact},{firstHeight:F4},{arthurMotion:F4},{aliceMotion:F4},{world.Find("son").Body.Hunger:F5},{world.Find("daughter").Body.Hunger:F5}"));
+                    Assert.AreEqual(targetTick, world.TickCount);
+                    Assert.AreEqual(targetTick * WorldSimulation.Dt, steps * Time.fixedDeltaTime, .0001f);
+                    Assert.Greater(firstContact, 0);
+                    Assert.Greater(arthurMotion, 0f);
+                    Assert.Greater(aliceMotion, 0f);
+                    if (referenceContact == 0)
+                    {
+                        referenceContact = firstContact;
+                        referenceHeight = firstHeight;
+                    }
+                    Assert.AreEqual(referenceContact, firstContact, $"First support changed at requested {rate}x.");
+                    Assert.AreEqual(referenceHeight, firstHeight, .002f);
+                }
+            }
+            finally
+            {
+                app.ConfigureNativeClock(false);
+                File.WriteAllText(Path.Combine(logs, "phase3-native-equivalence.csv"), trace.ToString());
+            }
+        }
+
+        [UnityTest]
         public IEnumerator NativeHouseholdLimitsClockToObservedPhysicsUnderHighRequests()
         {
             _appGo = new GameObject("DreamMachineNativeClockTest");

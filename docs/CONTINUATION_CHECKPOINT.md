@@ -12,6 +12,13 @@ P1-D and P2 advance in parallel. Preserve native physical continuity and source 
 - On the incidental route, older checkpoints used 7.833 attempts against 7.750 and reduced held-out Brier loss from 0.2003 to 0.1893. On the predictive route, attempts fell from 9.750 to 9.500 while held-out loss rose from 0.1677 to 0.1783. The simpler action-frequency policy completed more tasks in both. Neither result meets longitudinal learning-efficiency acceptance. The older checkpoint carries experience about model forms and delays, with an empty spatial predictor at its first route.
 - Acquired concepts in this protocol select from generic authored comparisons over sensory channels. Object continuity, independent causal intervention design, cross-domain transfer of learned concepts, native household library verification and the existing embodiment acceptance criteria remain open.
 - Release .NET passed 282/282, Unity EditMode passed 283/283, and a Chromium smoke test verified the individual timeline, condition and session filters, interventions, and history.
+- Three interleaved benchmark rounds against `3ecf0dd` measured median base throughput of 5,177.7 before and 5,207.5 after, and living throughput of 5,177.8 before and 5,105.9 after. Living allocation stayed at 394,152 B and checkpoint size at 33,107 B. Raw measurements are in the audit project's `Logs/phase3-paired-kernel-benchmark.txt`.
+
+### Native cross-speed check
+
+- The first sweep completed 91 physics steps by world tick 36. The scheduler now tracks physics and world credit in integer 100 ns units. The unchanged Unity timestep still goes to PhysX. [Initial trace](evidence/gidb-phase3-native-before-clock-fix.csv)
+- At requested 1×, 2×, 5×, 10×, 25×, and 50×, the rendered DX12 household measured 90 physics steps over 36 world ticks, ball support at tick 7 and 1.0603 m, matching sampled hunger, and measurable limb motion in both learners. This covers the first 1.8 simulated seconds of a controlled contact and whole-household run. It leaves long-horizon cognitive and behavioral equivalence open. [Cross-speed measurements](evidence/gidb-phase3-native-equivalence.csv)
+- A sustained 10× request achieved 10.009× world speed and 10.011× physics speed over 10.001 wall seconds. The sustained scheduler and passive push-walker load and save/reload checks passed alongside the new sweep. [Sustained measurement](evidence/gidb-phase3-native-sustained.csv)
 
 ### GIDB Phase II
 

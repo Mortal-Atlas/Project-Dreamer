@@ -9,7 +9,9 @@ namespace DreamMachine.UnityBridge
         static double _automaticClockOffset;
         SimulationMode _priorPhysicsMode;
         bool _nativeClockRequested, _nativeFrameLimited;
-        double _nativeDemand, _nativeWorldCredit, _nativeClock;
+        double _nativeDemand, _nativeClock;
+        long _nativeWorldCredit;
+        static readonly long WorldTickDuration = ClockTicks(Sim.WorldSimulation.Dt);
         float _nativeStepRate, _nativeWorkMs, _nativeSolverMs;
         int _nativePreviousRenderInterval = 1;
         GroundContactSensor[] _nativeSensors;
@@ -20,6 +22,10 @@ namespace DreamMachine.UnityBridge
         internal static float HouseholdFixedTime => _nativeClockOwner != null
             ? (float)_nativeClockOwner._nativeClock : (float)(Time.fixedTimeAsDouble + _automaticClockOffset);
         public long CompletedNativePhysicsSteps { get; private set; }
+        public event System.Action NativeTickCompleted;
+
+        static long ClockTicks(float seconds) =>
+            (long)System.Math.Round((double)seconds * System.TimeSpan.TicksPerSecond);
 
         public void ConfigureNativeClock(bool enabled, bool lowRendering = false)
         {
@@ -45,7 +51,7 @@ namespace DreamMachine.UnityBridge
             Physics.simulationMode = SimulationMode.Script;
             _nativeClockOwner = this;
             _nativeClock = Time.fixedTimeAsDouble + _automaticClockOffset;
-            _nativeWorldCredit = _nativeDemand = 0;
+            _nativeDemand = _nativeWorldCredit = 0;
             _nativeSensors = null;
             ClearNativeMotionBaseline();
             return true;
@@ -83,6 +89,7 @@ namespace DreamMachine.UnityBridge
             }
 
             float dt = Time.fixedDeltaTime;
+            long fixedStepDuration = ClockTicks(dt);
             // Unserved wall-clock demand is bounded. Each completed step still runs in sequence.
             double wantedSeconds = _nativeDemand + real * _governor.TargetScale;
             bool demandCapped = wantedSeconds > .5;
@@ -103,9 +110,11 @@ namespace DreamMachine.UnityBridge
                     _nativeDemand = System.Math.Max(0, _nativeDemand - dt);
                     AdvanceNativePhysics(dt);
                     steps++;
-                    _nativeWorldCredit += dt;
-                    if (_nativeWorldCredit + 1e-7 < Sim.WorldSimulation.Dt) continue;
-                    _nativeWorldCredit -= Sim.WorldSimulation.Dt;
+                    // Match the intended cadences without accumulating float representation error.
+                    // PhysX still receives the unmodified Unity timestep.
+                    _nativeWorldCredit += fixedStepDuration;
+                    if (_nativeWorldCredit < WorldTickDuration) continue;
+                    _nativeWorldCredit -= WorldTickDuration;
                     int previous = _sim.TickCount;
                     AdvanceHouseholdTick();
                     RefreshSimulationTime();
@@ -114,6 +123,7 @@ namespace DreamMachine.UnityBridge
                     UpdateShelfPlayback(true);
                     StepLearnerEyes();
                     if (!_sim.IsNight && _sim.TickCount % 20 == 0) CaptureDreamKeyframe();
+                    NativeTickCompleted?.Invoke();
                     if (_governor.CatchingUp && _sim.MinAgeDays() >= Sim.WorldSimulation.AgeOf(_governor.CatchStage))
                     {
                         _governor.CatchingUp = false;
