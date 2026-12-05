@@ -28,6 +28,12 @@ flowchart LR
 
 Both .NET projects compile the exact C# sources in [`Core`](../Assets/DreamMachine/Core/). Unity compiles those files with an assembly definition that prohibits UnityEngine references. Unity Edit Mode and the .NET runner also share the test sources. Unity, the CLI, and the Python sidecar have separate entry points.
 
+## Developmental initialization and generative scenes
+
+The three libraries remain Knowledge, Possibility and Lived Memory. A developmental foundation manifest is an external input to the researcher preview. Its versioned records distinguish direct experience, testimony, observation, inference, reconstructed context, inherited fragments, dreams and author input. Recontextualization maps prerequisites onto a new chronology and links each mapped event to its original. Inspect a cast with `dotnet run --project dotnet/DreamMachine.Cli -c Release -- --preview-foundations arthur.json alice.json`. The preview validates all files before displaying a summary. Runtime skill calibration, legacy donor authorization, and integration into the existing decision loop are separate verification steps.
+
+The Scene Director specification connects a cast and an editable world proposal to a persistent location and its physical affordances. Researcher-authored circumstances and timed interventions remain attributable across saves and branches. The same Squire systems handle ongoing observation, decisions, physical action and memory. [Implementation order and festival acceptance](DEVELOPMENT_ROADMAP.md#generative-world-and-scene-director)
+
 ## Research architecture extension (Dreaming Machines v74, B.27–B.35)
 
 The December 4, 2026 extension, PDF pages 218–226, updates the design after the audit below. Its mechanisms and comparisons are research proposals. The [continuation checkpoint](CONTINUATION_CHECKPOINT.md) distinguishes the integrated code, controlled fixtures and unresolved acceptance. The [active backlog](DEVELOPMENT_ROADMAP.md#active-research-backlog-v74) advances independent work in parallel.
