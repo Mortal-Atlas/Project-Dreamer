@@ -2,6 +2,22 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S5 Complete (S5.7–S5.12) — Emergent Culture, Legacy Archive, Reproduction, Canon Permutations & Voluntary Consolidation
+
+- **Emergent Culture & Cultural Observatory (`EmergentCultureArchive.cs`, `CulturalObservatoryWindow.cs`):**
+  - Added `CulturalArchive` spanning 14 domains (`Music`..`Invention`), enforcing `ExecutedActionId > 0` (rejecting unexecuted imaginary culture), preserving authorship/reinterpretations/lineage, computing annual Top 100 rankings strictly from voluntary listening/participation/sharing, and exposing read-only `[MenuItem("Dream Machine/Cultural Observatory")]`.
+- **Legacy Archive, Artificial Inheritance Genome, Reproduction, Canon & Consolidation (`GenerationalCivilization.cs`):**
+  - **S5.8:** Added external `LegacyArchive` and `ArtificialInheritanceGenome` outside Libraries I–III with bounded procedural residue and `MaxTinyFragments = 3` (`ExperienceOrigin.Inherited`), never copying full autobiographies or mature worldviews.
+  - **S5.9:** Added `GenerationalReproductionEngine` supporting `SingleParent`, `DualParent`, `Trinity`, and `Plural` consolidation plus matched zero-inheritance controls; every natural newborn begins with fresh `BirthSeed`, fresh `MindCloud`, fresh `PersonalLinguisticAtlas`, and `0` parent `ExperienceOrigin.Lived` records.
+  - **S5.10–S5.11:** Added `CanonEventManager.ForkCounterfactualBranch(...)` (causally isolated checkpoints without mutating original timelines) and `MindConsolidationEngine` (`One -> Many -> One -> Many` curated `ExternalCommunicated` specialization, consent-gated `VoluntaryConsolidate` preserving contradictions & provenance, and `VoluntaryRebirth` archiving prior life cleanly).
+- **Fresh Verification Results (`59d6e5d` -> S5 Complete):**
+  - Focused `.NET` (`--filter CultureAndGenerationalCivilizationTests`): **4 passed, 0 failed** (`1.58 s`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **341 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): `8,043.5 ticks/s` (`402.17x`, 4 agents, 2,000 ticks in `0.249 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `0` missing `.meta`, `0` duplicate GUIDs (`337` GUIDs).
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=345, passed=342, failed=0, skipped=3** (`[Explicit]` benchmarks), evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s5-inc4-editmode-results.xml`. Open Unity Editor compiled cleanly with `0` C# errors.
+- **Remaining Open Architecture & Next Tracks:** Concrete runtime local-LLM transports (`ILocalExpressionTransport` & `ITextToSpecTransport`), Unity visual mesh binding for dynamic `UniverseWorldState` venues & Scene Director PlayMode execution, importing licensed raw FlyWire v783 CSV subsets once supplied, and resolving pre-existing native DX12 physical blockers (Day 3 `0.2331 rad < 1.5 rad`, Block A `0` attempts, live `WorldSimulation` global `IsNight` migration, sustained streaming conversation).
+
 ## V9 Slice S5 Increment 3 (S5.4 + S5.5) — Symphonic Neural Architecture & Classical Musical Variation
 
 - **Symphonic Neural Architecture (`Assets/DreamMachine/Core/Wetware/SymphonicStreams.cs`):**
