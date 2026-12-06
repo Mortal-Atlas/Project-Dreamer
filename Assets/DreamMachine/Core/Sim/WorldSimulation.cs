@@ -81,6 +81,11 @@ namespace DreamMachine.Sim
         public readonly CaregiverNeeds Care = new CaregiverNeeds();
         public readonly InfantState[] Infants = { new InfantState(), new InfantState() };
         public readonly LearningProfile[] LearnerProfiles = new LearningProfile[2];
+        public long CoordinateMilliseconds => (long)TickCount * 50L;
+        public readonly DreamMachine.Universe.CulturalArchive CultureArchive = new DreamMachine.Universe.CulturalArchive();
+        public readonly DreamMachine.Development.LegacyArchive LegacyArchive = new DreamMachine.Development.LegacyArchive();
+        public readonly DreamMachine.Development.CanonEventManager CanonEvents = new DreamMachine.Development.CanonEventManager();
+        public readonly DreamMachine.Audio.MusicalEnvironment MusicEnvironment = new DreamMachine.Audio.MusicalEnvironment();
         public readonly MentorTeachingMemory[] TeachingMemory =
         {
             new MentorTeachingMemory(), new MentorTeachingMemory(),
@@ -301,7 +306,7 @@ namespace DreamMachine.Sim
         {
             if (learnerId == "son") return Infants[0];
             if (learnerId == "daughter") return Infants[1];
-            return null;
+            return Find(learnerId)?.State?.Infant;
         }
 
         public InfantState GetInfantStateBySeat(int seat)
@@ -758,9 +763,12 @@ namespace DreamMachine.Sim
 
                 // Consolidate acquired grounded words into Library II / III without granting unverified post-sleep retention.
                 var words = child.State.Lexicon.ConsolidateOvernight(TickCount);
+                var acousticHints = new List<string>(words.Count);
+                PersonalLinguisticAtlas atlas = child.State.EnsureLinguisticAtlas();
                 for (int w = 0; w < words.Count; w++)
                 {
                     var word = words[w];
+                    acousticHints.Add(word.DebugHint ?? word.PhonemeSignature.ToString());
                     child.State.Library.NoteIdea($"hyp:word:{word.PhonemeSignature}",
                         $"Rehearsed acoustic pattern sig={word.PhonemeSignature} ({word.DebugHint}) co={word.CoOccurrences}",
                         word.EvidenceWeight, TickCount, "library-II-language-replay");
@@ -768,6 +776,128 @@ namespace DreamMachine.Sim
                         $"Grounded acoustic-feature cluster sig={word.PhonemeSignature} (co={word.CoOccurrences}, spec={word.Specificity:0.00})",
                         FormattableString.Invariant($"day={DayIndex + 1}, hint={word.DebugHint}, round={word.Prototype.Roundness:0.00}, ev={word.EvidenceWeight:0.00}"),
                         word.EvidenceWeight * word.Specificity, TickCount, "grounded-language-consolidation");
+
+                    string label = string.IsNullOrEmpty(word.DebugHint) ? ("sig_" + word.PhonemeSignature) : word.DebugHint;
+                    atlas.ObserveWordOrUnit(
+                        unitId: "word:" + label,
+                        label: label,
+                        kind: LinguisticUnitKind.Word,
+                        contextTag: "sleep-consolidation",
+                        meaningKey: label,
+                        multimodalCueSummary: FormattableString.Invariant($"sig={word.PhonemeSignature}; round={word.Prototype.Roundness:0.00}"),
+                        verifiedGroundedOutcome: word.Specificity >= 0.4f,
+                        emotionalValence: child.State.Emotions != null ? child.State.Emotions.Valence : 0f,
+                        provenance: ExperienceOrigin.Lived,
+                        timestampMs: CoordinateMilliseconds,
+                        linkedL3Id: $"lang:grounded:{word.PhonemeSignature}");
+                }
+
+                // Automatically record a persistent dream episode in the individual's DreamArchive.
+                var dreamPossibilities = new List<string>();
+                if (child.State.Navigation != null)
+                {
+                    var traces = child.State.Navigation.RecentTraces;
+                    for (int t = Math.Max(0, traces.Count - 3); t < traces.Count; t++)
+                        dreamPossibilities.Add("nav:" + traces[t].Sequence + ":item=" + traces[t].ExecutedItem);
+                }
+                dreamPossibilities.Add(dreamId);
+
+                float sleepPressure = child.Body != null
+                    ? Math.Clamp(child.Body.Melatonin * 0.6f + (1f - child.Body.Energy) * 0.4f, 0f, 1f)
+                    : 0.7f;
+                child.State.EnsureDreams().RecordSleepDreamEpisode(
+                    child.State,
+                    day: DayIndex + 1,
+                    startMs: Math.Max(0L, CoordinateMilliseconds - 50L),
+                    endMs: CoordinateMilliseconds,
+                    sleepPressureAtOnset: sleepPressure,
+                    possibilities: dreamPossibilities,
+                    acousticFragments: acousticHints,
+                    queueExternalRender: false);
+            }
+        }
+
+        /// <summary>
+        /// Automatically scans a dream spool directory for completed external renders, validates
+        /// SHA-256 checksums on disk, attaches results safely to the live individual's DreamArchive
+        /// without replacing checkpoints, and cleans temporary .tmp staging files.
+        /// </summary>
+        public void ScanDreamSpoolDirectory(string spoolDirectory, out int attachedCount, out int rejectedCount)
+        {
+            attachedCount = 0;
+            rejectedCount = 0;
+            if (string.IsNullOrWhiteSpace(spoolDirectory) || !System.IO.Directory.Exists(spoolDirectory))
+                return;
+
+            string[] manifests = System.IO.Directory.GetFiles(spoolDirectory, "*.json", System.IO.SearchOption.AllDirectories);
+            for (int i = 0; i < manifests.Length; i++)
+            {
+                string manifestPath = manifests[i];
+                string fileName = System.IO.Path.GetFileName(manifestPath);
+                if (!string.Equals(fileName, "completed.json", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(fileName, "manifest.json", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                try
+                {
+                    var d = MiniJson.AsObject(MiniJson.Parse(System.IO.File.ReadAllText(manifestPath)));
+                    string ownerId = d.TryGetValue("ownerAgentId", out object oi) ? MiniJson.AsString(oi) : "";
+                    string episodeId = d.TryGetValue("episodeId", out object ei) ? MiniJson.AsString(ei) : "";
+                    string inputSha = d.TryGetValue("inputSha256", out object isha) ? MiniJson.AsString(isha) : "";
+                    string outputSha = d.TryGetValue("outputSha256", out object osha) ? MiniJson.AsString(osha) : "";
+                    string mediaPath = d.TryGetValue("mediaPath", out object mp) ? MiniJson.AsString(mp) : "";
+                    string mediaKind = d.TryGetValue("mediaKind", out object mk) ? MiniJson.AsString(mk) : "video";
+                    string backendName = d.TryGetValue("backendName", out object bn) ? MiniJson.AsString(bn) : "LTX-Local";
+                    string modelVer = d.TryGetValue("modelVersion", out object mv) ? MiniJson.AsString(mv) : "ltx-v1";
+                    string seed = d.TryGetValue("seed", out object sd) ? MiniJson.AsString(sd) : "0";
+
+                    string dir = System.IO.Path.GetDirectoryName(manifestPath) ?? spoolDirectory;
+                    string resolvedMedia = System.IO.Path.IsPathRooted(mediaPath)
+                        ? mediaPath
+                        : System.IO.Path.Combine(dir, mediaPath);
+
+                    SimChild targetChild = Find(ownerId);
+                    if (targetChild == null || !System.IO.File.Exists(resolvedMedia))
+                    {
+                        rejectedCount++;
+                        continue;
+                    }
+
+                    string actualFileSha = DreamMachine.Vision.DreamArchive.ComputeFileSha256Hex(resolvedMedia);
+                    if (string.IsNullOrEmpty(outputSha) || !string.Equals(actualFileSha, outputSha, StringComparison.OrdinalIgnoreCase))
+                    {
+                        rejectedCount++;
+                        continue;
+                    }
+
+                    long fileBytes = new System.IO.FileInfo(resolvedMedia).Length;
+                    var mediaRef = new DreamMachine.Vision.DreamMediaReference
+                    {
+                        ContentSha256 = actualFileSha,
+                        RelativePath = resolvedMedia,
+                        MediaKind = mediaKind,
+                        ByteSize = fileBytes,
+                        BackendName = backendName,
+                        ModelVersion = modelVer,
+                        GenerationSeed = seed,
+                        ConfigSummary = "verified-spool-intake"
+                    };
+
+                    if (targetChild.State.EnsureDreams().TryAttachLateRenderResult(ownerId, episodeId, inputSha, mediaRef, out _))
+                    {
+                        attachedCount++;
+                        // Clean temporary staging files while strictly preserving the archived media file & provenance.
+                        foreach (string tmp in System.IO.Directory.GetFiles(dir, "*.tmp", System.IO.SearchOption.TopDirectoryOnly))
+                            System.IO.File.Delete(tmp);
+                    }
+                    else
+                    {
+                        rejectedCount++;
+                    }
+                }
+                catch
+                {
+                    rejectedCount++;
                 }
             }
         }

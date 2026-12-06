@@ -2,6 +2,23 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S6 Increment 1 (S6.1 + S6.2) — Authoritative Runtime Convergence & Full Video/Audio/Spool Dream Observatory
+
+- **Unified Simulation Runtime (`WorldSimulation.cs`, `DreamArchive.cs`):**
+  - Attached unified `CoordinateMilliseconds` (`long`, 64-bit), `CultureArchive`, `LegacyArchive`, `CanonEvents`, and `MusicEnvironment` directly onto the single authoritative `WorldSimulation` without creating competing clocks or duplicate Arthur/Alice copies.
+  - Wired `WorldSimulation.ConsolidateNightLearning()` across ALL Squires (`Children`, supporting 3+ Mentor–Squire pairs) so every sleep consolidation cycle automatically records grounded lexicon hints into `PersonalLinguisticAtlas` and populates a timestamped `DreamEpisodeRecord` into `AgentPersistentState.Dreams`.
+  - Added `WorldSimulation.ScanDreamSpoolDirectory(...)` + `DreamArchive.ComputeFileSha256Hex(...)` to automatically discover completed render manifests (`completed.json`/`manifest.json`), verify actual on-disk file SHA-256 checksums, attach late renders cleanly without altering live simulation ticks or waking Library III history, reject corrupt/mismatched checksums, and clean `.tmp` staging files while keeping archived media.
+- **Complete Unity Dream & Cultural Observatories (`DreamObservatoryWindow.cs`, `CulturalObservatoryWindow.cs`):**
+  - Upgraded `DreamObservatoryWindow` (`Dream Machine/Dream Observatory`) with Unity `VideoPlayer` + `AudioSource` + `RenderTexture` video decoding, image texture loading, live pause/seek/playback-speed/observer-mute/fullscreen controls, automatic Play Mode individual & spool discovery, honest offline backend status display (no fabricated renders), and strict read-only snapshot isolation.
+  - Upgraded `CulturalObservatoryWindow` (`Dream Machine/Cultural Observatory`) for zero-export live Play Mode inspection of `WorldSimulation.CultureArchive`.
+- **Fresh Verification Results (`bd654a4` -> S6 Increment 1):**
+  - Focused `.NET` (`--filter RuntimeConvergenceAndDreamPlaybackTests`): **3 passed, 0 failed** (`1.66 s`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **344 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): `7,261.3 ticks/s` (`363.06x`, 4 agents, 2,000 ticks in `0.275 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `0` missing `.meta`, `0` duplicate GUIDs (`338` GUIDs).
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=348, passed=345, failed=0, skipped=3** (`[Explicit]` benchmarks), evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s6-inc1-editmode-results.xml`. Open Unity Editor compiled cleanly with `0` C# errors.
+- **Preserved Caveats & Next S6 Increments:** Live local LTX/ComfyUI video generation run still requires an active GPU worker when triggered externally (offline status reported honestly); **S6.3–S6.11** will wire live awake vocal/linguistic loops, live PlayMode classical music playback & multi-seed long runs, dynamic Scene Director venue instantiation + local LLM transports (`ILocalExpressionTransport` / `ITextToSpecTransport`), raw FlyWire v783 CSV import when supplied, and native DX12 PlayMode verification.
+
 ## V9 Slice S5 Complete (S5.7–S5.12) — Emergent Culture, Legacy Archive, Reproduction, Canon Permutations & Voluntary Consolidation
 
 - **Emergent Culture & Cultural Observatory (`EmergentCultureArchive.cs`, `CulturalObservatoryWindow.cs`):**

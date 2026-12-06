@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DreamMachine.UnityBridge;
 using DreamMachine.Universe;
 using DreamMachine.Util;
 using UnityEditor;
@@ -11,13 +12,15 @@ namespace DreamMachine.EditorTools
 {
     /// <summary>
     /// Permanent read-only Unity Cultural Observatory browsing emergent cultural artifacts,
-    /// authorship/lineage, reinterpretations, and voluntary-participation annual Top 100 rankings.
+    /// authorship/lineage, reinterpretations, and voluntary-participation annual Top 100 rankings
+    /// automatically in Play Mode or from archived exports.
     /// </summary>
     public sealed class CulturalObservatoryWindow : EditorWindow
     {
         CulturalDomain _domainFilter = CulturalDomain.Music;
         int _yearFilter = 1;
         bool _showAnnualTop = true;
+        bool _inspectLive = true;
         string _archiveFilePath = "";
         CulturalArchive _loadedArchive;
         string _loadError = "";
@@ -26,6 +29,11 @@ namespace DreamMachine.EditorTools
         [MenuItem("Dream Machine/Cultural Observatory")]
         public static void Open() => GetWindow<CulturalObservatoryWindow>("Cultural Observatory");
 
+        void OnInspectorUpdate()
+        {
+            if (Application.isPlaying && _inspectLive) Repaint();
+        }
+
         void OnGUI()
         {
             EditorGUILayout.LabelField("Read-Only Emergent Cultural Observatory", EditorStyles.boldLabel);
@@ -33,16 +41,25 @@ namespace DreamMachine.EditorTools
                 "Read-only observatory: browsing cultural works, lineages, and voluntary Top 100 rankings never alters live agent state.",
                 MessageType.None);
 
-            using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+            bool liveAvailable = Application.isPlaying && DreamMachineApp.Active != null && DreamMachineApp.Active.Simulation != null;
+            if (liveAvailable)
+                _inspectLive = GUILayout.Toggle(_inspectLive, "Inspect Live Simulation Culture (Play Mode)", "Button");
+            else
+                _inspectLive = false;
+
+            if (!_inspectLive)
             {
-                _archiveFilePath = EditorGUILayout.TextField("Culture Archive JSON", _archiveFilePath);
-                if (GUILayout.Button("Browse...", GUILayout.Width(80)))
+                using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
                 {
-                    string chosen = EditorUtility.OpenFilePanel("Select CulturalArchive JSON", Application.persistentDataPath, "json");
-                    if (!string.IsNullOrEmpty(chosen))
+                    _archiveFilePath = EditorGUILayout.TextField("Culture Archive JSON", _archiveFilePath);
+                    if (GUILayout.Button("Browse...", GUILayout.Width(80)))
                     {
-                        _archiveFilePath = chosen;
-                        LoadArchiveReadOnly(chosen);
+                        string chosen = EditorUtility.OpenFilePanel("Select CulturalArchive JSON", Application.persistentDataPath, "json");
+                        if (!string.IsNullOrEmpty(chosen))
+                        {
+                            _archiveFilePath = chosen;
+                            LoadArchiveReadOnly(chosen);
+                        }
                     }
                 }
             }
@@ -50,10 +67,13 @@ namespace DreamMachine.EditorTools
             if (!string.IsNullOrEmpty(_loadError))
                 EditorGUILayout.HelpBox(_loadError, MessageType.Warning);
 
-            CulturalArchive snap = _loadedArchive != null ? _loadedArchive.CaptureReadOnlySnapshot() : null;
+            CulturalArchive snap = _inspectLive && liveAvailable
+                ? DreamMachineApp.Active.Simulation.CultureArchive.CaptureReadOnlySnapshot()
+                : (_loadedArchive != null ? _loadedArchive.CaptureReadOnlySnapshot() : null);
+
             if (snap == null || snap.Artifacts.Count == 0)
             {
-                EditorGUILayout.HelpBox("Load a CulturalArchive JSON export to inspect artifacts, reinterpretations, and voluntary annual rankings.", MessageType.Info);
+                EditorGUILayout.HelpBox("No emergent cultural artifacts recorded yet. Works appear automatically as individuals perform executed cultural activities.", MessageType.Info);
                 return;
             }
 

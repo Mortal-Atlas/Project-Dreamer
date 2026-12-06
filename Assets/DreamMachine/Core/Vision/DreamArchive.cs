@@ -559,6 +559,21 @@ namespace DreamMachine.Vision
             return rgba;
         }
 
+        public static string ComputeFileSha256Hex(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !System.IO.File.Exists(filePath))
+                return "";
+            using (SHA256 sha = SHA256.Create())
+            using (System.IO.FileStream stream = System.IO.File.OpenRead(filePath))
+            {
+                byte[] hash = sha.ComputeHash(stream);
+                var sb = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++)
+                    sb.Append(hash[i].ToString("x2", CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        }
+
         static string ComputeSha256Hex(string input)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(input ?? "");
