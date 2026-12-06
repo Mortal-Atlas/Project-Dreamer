@@ -2,6 +2,20 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S4.3 — Scene Director declarative schema, NL adapter & world builder
+
+- **Declarative Schema & Validator (`SceneDirectorSpec.cs`):**
+  - Implemented `SceneDirectorSpec` (`SchemaVersion = 1`) covering multi-location world graphs, functional entities/components/links, cast specs (`HistoryOrigin`), relationships, institutions, scheduled circumstances, and `ArrivalPredicateSpec` without prescribing autonomous choices or outcomes.
+  - Added strict `Validate(out errors)` checking duplicate IDs, arrival ages, location topology, participant/object references, plus `NaturalLanguageSceneTranslator` (`ITextToSpecTransport` gated by `Validate`, never executing unvalidated LLM JSON against simulation state).
+- **Provenance-Safe World Builder (`SceneWorldBuilder`):**
+  - Constructs live `FunctionalUniverseEngine` + `AgentPersistentState` cast while keeping reconstructed/authored/external backgrounds explicitly labeled (`ExperienceOrigin.Reconstructed` / `ExternalCommunicated` / `Inherited`, never `Lived`).
+- **Fresh Verification Results (`2dc6619` -> S4.3):**
+  - Focused `.NET` (`--filter SceneDirectorSpecTests`): **2 passed, 0 failed**.
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --verbosity minimal`): **320 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark: `6,523.0 ticks/s` (`326.15x`).
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=324, passed=321, failed=0, skipped=3** (`[Explicit]`), `UNITY_EXIT=0`, evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s4-3-editmode-results.xml`.
+- **Next Increment:** **S4.4–S4.6** (executable prior-life runner, university festival & dissimilar rail station scenarios, and 5 researcher interaction modes).
+
 ## V9 Slice S4.2 — Functional object execution, prerequisite gating & general cognitive runner
 
 - **General Operational Engine (`FunctionalUniverseEngine.cs`):**
