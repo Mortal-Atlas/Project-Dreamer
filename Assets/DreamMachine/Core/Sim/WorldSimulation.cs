@@ -84,6 +84,8 @@ namespace DreamMachine.Sim
         public long CoordinateMilliseconds => (long)TickCount * 50L;
         public readonly ParallelCognitiveExecutor ParallelExecutor =
             new ParallelCognitiveExecutor();
+        public readonly AdaptiveSimulationScheduler Scheduler =
+            new AdaptiveSimulationScheduler();
         public readonly DreamMachine.Universe.CulturalArchive CultureArchive = new DreamMachine.Universe.CulturalArchive();
         public readonly DreamMachine.Development.LegacyArchive LegacyArchive = new DreamMachine.Development.LegacyArchive();
         public readonly DreamMachine.Development.CanonEventManager CanonEvents = new DreamMachine.Development.CanonEventManager();
@@ -1308,27 +1310,60 @@ namespace DreamMachine.Sim
             child.State.Walker.WritePose(SimSeconds, child.Pose);
             child.Wetware.Step(Dt, wetIn);
 
-            var sil16 = new float[ArtificialCorpusCallosum.Dim];
-            sil16[0] = salience;
-            sil16[1] = pain;
-            sil16[2] = warmth;
-            sil16[3] = smoke;
-            sil16[4] = livedConf;
-            sil16[5] = child.State.Library != null ? Math.Clamp(child.State.Library.Count / 32f, 0f, 1f) : 0f;
-            sil16[6] = child.State.BeliefAccuracy;
-            sil16[7] = uncertainty;
-            sil16[8] = cultural;
-            sil16[9] = child.State.Emotions.Valence;
-            sil16[10] = child.State.Emotions.Arousal;
-            sil16[11] = child.State.Emotions.Frustration;
-            sil16[12] = child.Body.Energy;
-            sil16[13] = child.Body.Hunger;
-            sil16[14] = thirst;
-            sil16[15] = Math.Clamp(child.State.Walker.BestDistance * 0.25f, 0f, 1f);
+            int callosumDim = child.State.Callosum != null ? child.State.Callosum.Dim : ArtificialCorpusCallosum.DefaultDim;
+            float[] silVec;
+            if (child.State.MentalCanvas != null)
+            {
+                if (!IsChildSleeping(child, IsNight))
+                {
+                    child.State.MentalCanvas.ObserveReality(
+                        "env:cell", "Immediate Surroundings", "environment",
+                        child.X, 0f, child.Z, salience, uncertainty, child.State.Emotions.Valence, CoordinateMilliseconds);
+                }
+                silVec = child.State.MentalCanvas.EncodeToCallosumVector(callosumDim);
+                silVec[0] = salience;
+                silVec[7] = uncertainty;
+                if (callosumDim >= 16)
+                {
+                    silVec[12] = child.Body.Energy;
+                    silVec[13] = child.Body.Hunger;
+                    silVec[14] = thirst;
+                    silVec[15] = Math.Clamp(child.State.Walker.BestDistance * 0.25f, 0f, 1f);
+                }
+            }
+            else
+            {
+                silVec = new float[callosumDim];
+                silVec[0] = salience;
+                silVec[1] = pain;
+                silVec[2] = warmth;
+                silVec[3] = smoke;
+                silVec[4] = livedConf;
+                silVec[5] = child.State.Library != null ? Math.Clamp(child.State.Library.Count / 32f, 0f, 1f) : 0f;
+                silVec[6] = child.State.BeliefAccuracy;
+                silVec[7] = uncertainty;
+                silVec[8] = cultural;
+                silVec[9] = child.State.Emotions.Valence;
+                silVec[10] = child.State.Emotions.Arousal;
+                silVec[11] = child.State.Emotions.Frustration;
+                silVec[12] = child.Body.Energy;
+                silVec[13] = child.Body.Hunger;
+                silVec[14] = thirst;
+                silVec[15] = Math.Clamp(child.State.Walker.BestDistance * 0.25f, 0f, 1f);
+            }
 
             if (child.State.Callosum != null && child.State.HybridWetware != null)
             {
-                child.State.Callosum.StepBidirectional(child.State.HybridWetware, CoordinateMilliseconds, sil16, Dt);
+                string repId = "tick:" + TickCount + ":" + child.Spec.Id;
+                child.State.Callosum.StepBidirectional(child.State.HybridWetware, CoordinateMilliseconds, silVec, Dt, repId);
+                if (child.State.MentalCanvas != null && child.State.Callosum.LastWetwareCompleteness > 0f)
+                {
+                    child.State.MentalCanvas.ApplyWetwareCallosumFeedback(
+                        child.State.Callosum.ReadActiveWetwareToSiliconCopy(),
+                        child.State.Callosum.ActiveW2SRepresentationId,
+                        child.State.Callosum.LastWetwareCompleteness,
+                        CoordinateMilliseconds);
+                }
             }
             else if (child.State.HybridWetware != null)
             {
@@ -1344,10 +1379,25 @@ namespace DreamMachine.Sim
                     child.State.Emotions.Frustration);
             }
 
+            if (child.State.ExperienceQueue != null)
+            {
+                if (child.State.Callosum != null && child.State.Callosum.InFlightCount > 0 && (TickCount & 7) == 0)
+                {
+                    child.State.ExperienceQueue.Enqueue(
+                        CoordinateMilliseconds,
+                        ExperienceItemKind.PartialCallosumTransmission,
+                        CanvasSourceKind.ObservedReality,
+                        $"In-flight callosum queue depth={child.State.Callosum.InFlightCount}",
+                        child.State.Callosum.ActiveW2SRepresentationId,
+                        0.45f, 0.35f, 0.40f, uncertainty, child.Body.Hunger, 0f, "callosum");
+                }
+                child.State.ExperienceQueue.ProcessNext(0.25f, CoordinateMilliseconds, out _);
+            }
+
             return new WetwareStepPacket
             {
                 WetIn = wetIn,
-                Silicon16 = sil16,
+                Silicon16 = silVec,
                 Thirst = thirst,
                 Salience = salience,
                 Cultural = cultural,

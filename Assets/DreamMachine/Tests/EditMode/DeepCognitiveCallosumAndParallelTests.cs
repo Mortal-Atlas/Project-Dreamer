@@ -47,23 +47,28 @@ namespace DreamMachine.Tests.EditMode
             callosum.AdvanceDelivery(150);
             Assert.AreEqual(0f, callosum.LastSiliconCompleteness, 1e-6f);
 
-            // At 180ms: progressive chunks deliver 4 dims -> 8 -> 12 -> 16 across sequential advances.
+            // At 180ms: causal horizon reached, progressive time-based credits deliver 4 dims per 50ms sim step.
             callosum.AdvanceDelivery(180);
             Assert.AreEqual(0.25f, callosum.LastSiliconCompleteness, 1e-5f);
-            callosum.AdvanceDelivery(185);
+            // Calling again at identical timestamp 180ms MUST accrue zero extra credit or delivery.
+            callosum.AdvanceDelivery(180);
+            Assert.AreEqual(0.25f, callosum.LastSiliconCompleteness, 1e-5f);
+            callosum.AdvanceDelivery(230);
             Assert.AreEqual(0.50f, callosum.LastSiliconCompleteness, 1e-5f);
-            callosum.AdvanceDelivery(190);
+            callosum.AdvanceDelivery(280);
             Assert.AreEqual(0.75f, callosum.LastSiliconCompleteness, 1e-5f);
-            callosum.AdvanceDelivery(195);
+            callosum.AdvanceDelivery(330);
             Assert.AreEqual(1.00f, callosum.LastSiliconCompleteness, 1e-5f);
             Assert.AreEqual(0, callosum.InFlightCount);
 
             // Train reciprocal exchange and verify MSE measurably drops.
             for (int step = 0; step < 30; step++)
             {
-                long simMs = 200L + step * 100L;
+                long simMs = 400L + step * 250L;
                 callosum.StepBidirectional(bridge, simMs, vec, 0.05);
-                callosum.AdvanceDelivery(simMs + 80L);
+                callosum.AdvanceDelivery(simMs + 100L);
+                callosum.AdvanceDelivery(simMs + 150L);
+                callosum.AdvanceDelivery(simMs + 200L);
                 callosum.TrainStep(vec, learningRate: 0.12f);
             }
             Assert.Less(callosum.CurrentReconstructionMse, callosum.InitialReconstructionMse);
@@ -311,7 +316,7 @@ namespace DreamMachine.Tests.EditMode
 
                 float[] view = callosum.ReadActiveWetwareToSiliconCopy();
                 int activeDims = 0;
-                for (int d = 0; d < ArtificialCorpusCallosum.Dim; d++)
+                for (int d = 0; d < callosum.Dim; d++)
                 {
                     if (Math.Abs(view[d]) > 1e-5f) activeDims++;
                 }

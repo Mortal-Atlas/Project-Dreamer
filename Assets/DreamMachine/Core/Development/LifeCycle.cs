@@ -97,6 +97,8 @@ namespace DreamMachine.Development
         public MindCloud MindCloud;
         public ReciprocalWetwareBridge HybridWetware;
         public ArtificialCorpusCallosum Callosum;
+        public SharedMentalCanvas MentalCanvas;
+        public ExperienceBuffer ExperienceQueue;
         public DreamArchive Dreams;
         public VocalDevelopmentState VocalDevelopment;
         public PersonalLinguisticAtlas LinguisticAtlas;
@@ -162,17 +164,30 @@ namespace DreamMachine.Development
         public ArtificialCorpusCallosum EnableCallosum(
             CallosumControlMode mode = CallosumControlMode.BandwidthConstrained,
             int latencyMs = 40,
-            int bandwidthFloatsPerStep = 4)
+            int bandwidthFloatsPerStep = 4,
+            CallosumRepresentationProfile profile = CallosumRepresentationProfile.Baseline16D)
         {
-            if (Callosum == null)
-                Callosum = new ArtificialCorpusCallosum(BirthSeed, mode, latencyMs, bandwidthFloatsPerStep);
+            if (Callosum == null || Callosum.Profile != profile)
+                Callosum = new ArtificialCorpusCallosum(BirthSeed, mode, latencyMs, bandwidthFloatsPerStep, profile);
             else
             {
                 Callosum.Mode = mode;
                 Callosum.LatencyMs = Math.Max(0, latencyMs);
-                Callosum.BandwidthFloatsPerStep = Math.Clamp(bandwidthFloatsPerStep, 1, ArtificialCorpusCallosum.Dim);
+                Callosum.BandwidthFloatsPerStep = Math.Clamp(bandwidthFloatsPerStep, 1, Callosum.Dim);
             }
             return Callosum;
+        }
+
+        public SharedMentalCanvas EnsureMentalCanvas()
+        {
+            if (MentalCanvas == null) MentalCanvas = new SharedMentalCanvas();
+            return MentalCanvas;
+        }
+
+        public ExperienceBuffer EnsureExperienceQueue()
+        {
+            if (ExperienceQueue == null) ExperienceQueue = new ExperienceBuffer();
+            return ExperienceQueue;
         }
 
         public DreamArchive EnsureDreams()
@@ -297,6 +312,8 @@ namespace DreamMachine.Development
             if (MindCloud != null) snapshot["mindCloud"] = MindCloud.ToData();
             if (HybridWetware != null) snapshot["hybridWetware"] = HybridWetware.ToData();
             if (Callosum != null) snapshot["callosum"] = Callosum.ToData();
+            if (MentalCanvas != null) snapshot["mentalCanvas"] = MentalCanvas.ToData();
+            if (ExperienceQueue != null) snapshot["experienceQueue"] = ExperienceQueue.ToData();
             if (Dreams != null && Dreams.Episodes.Count > 0) snapshot["dreams"] = Dreams.ToData();
             if (VocalDevelopment != null) snapshot["vocalDevelopment"] = VocalDevelopment.ToData();
             if (LinguisticAtlas != null) snapshot["linguisticAtlas"] = LinguisticAtlas.ToData();
@@ -375,6 +392,10 @@ namespace DreamMachine.Development
                 state.HybridWetware = ReciprocalWetwareBridge.FromData(MiniJson.AsObject(hybridWetware));
             if (data.TryGetValue("callosum", out var callosumObj) && callosumObj != null)
                 state.Callosum = ArtificialCorpusCallosum.FromData(MiniJson.AsObject(callosumObj));
+            if (data.TryGetValue("mentalCanvas", out var canvasObj) && canvasObj != null)
+                state.MentalCanvas = SharedMentalCanvas.FromData(MiniJson.AsObject(canvasObj));
+            if (data.TryGetValue("experienceQueue", out var expObj) && expObj != null)
+                state.ExperienceQueue = ExperienceBuffer.FromData(MiniJson.AsObject(expObj));
             if (data.TryGetValue("dreams", out var dreamsObj) && dreamsObj != null)
                 state.Dreams = DreamArchive.FromData(MiniJson.AsObject(dreamsObj));
             if (data.TryGetValue("vocalDevelopment", out var vocalObj) && vocalObj != null)

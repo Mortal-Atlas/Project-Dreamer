@@ -12,17 +12,29 @@ namespace DreamMachine.Sim
         BoundedParallel = 1
     }
 
+    public sealed class CognitiveSubsystemTimings
+    {
+        public double SensoryMs;
+        public double RetrievalMs;
+        public double CanvasMs;
+        public double WetwareCallosumMs;
+        public double ConsolidationMs;
+    }
+
     public sealed class CognitiveExecutionTelemetry
     {
         public CognitiveExecutionMode Mode;
         public int RequestedWorkers;
         public int EffectiveWorkers;
         public int QueueDepth;
+        public double QueuePressure;
         public int ItemsProcessed;
         public double WallMs;
         public double CpuWorkMs;
+        public double EstimatedCpuUtilization;
         public double ThroughputPerSec;
         public long ManagedMemoryDeltaBytes;
+        public CognitiveSubsystemTimings Subsystems = new CognitiveSubsystemTimings();
         public string[] CommitOrder = Array.Empty<string>();
     }
 
@@ -134,6 +146,8 @@ namespace DreamMachine.Sim
             double wallMs = wallSw.Elapsed.TotalMilliseconds;
             double cpuMs = (double)cpuTicksAccum * 1000.0 / Stopwatch.Frequency;
             double throughput = wallMs > 1e-6 ? count / (wallMs / 1000.0) : count * 1000000.0;
+            double estCpuUtil = wallMs > 1e-6 ? Math.Min(1.0, cpuMs / (wallMs * Math.Max(1, workers))) : 0.0;
+            double queuePressure = Math.Min(1.0, count / Math.Max(1.0, (double)workers * 2.0));
 
             LastTelemetry = new CognitiveExecutionTelemetry
             {
@@ -141,9 +155,11 @@ namespace DreamMachine.Sim
                 RequestedWorkers = requestedWorkers,
                 EffectiveWorkers = workers,
                 QueueDepth = count,
+                QueuePressure = queuePressure,
                 ItemsProcessed = count,
                 WallMs = wallMs,
                 CpuWorkMs = cpuMs,
+                EstimatedCpuUtilization = estCpuUtil,
                 ThroughputPerSec = throughput,
                 ManagedMemoryDeltaBytes = Math.Max(0L, memAfter - memBefore),
                 CommitOrder = orderedIds

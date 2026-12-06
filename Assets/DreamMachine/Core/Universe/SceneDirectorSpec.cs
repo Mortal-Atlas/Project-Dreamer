@@ -545,6 +545,40 @@ namespace DreamMachine.Universe
             return engine;
         }
 
+        public static ComposedHistoryReport CommissionMatureIndividual(
+            SceneDirectorSpec spec,
+            FunctionalUniverseEngine engine,
+            Dictionary<string, AgentPersistentState> castStates,
+            string targetId,
+            DevelopmentalFoundation sourceFoundation,
+            DevelopmentalArtifactRegistry artifactRegistry,
+            HistoryRecontextualizationSpec historySpec,
+            LegacyArchive optionalLegacy = null)
+        {
+            if (spec == null) throw new ArgumentNullException(nameof(spec));
+            if (engine == null) throw new ArgumentNullException(nameof(engine));
+            if (castStates == null || !castStates.TryGetValue(targetId, out var target))
+                throw new ArgumentException($"Target cast member '{targetId}' is not in castStates.", nameof(targetId));
+
+            var report = LifeHistoryComposer.ComposeAndApply(
+                target, sourceFoundation, artifactRegistry, historySpec, optionalLegacy, currentTick: 0);
+
+            // Sync TimeDomain age cleanly to match composed mature arrival age.
+            for (int i = 0; i < engine.State.TimeDomains.Count; i++)
+            {
+                if (engine.State.TimeDomains[i].EntityId == targetId)
+                {
+                    engine.State.TimeDomains[i].BiologicalAgeYears = report.ComposedAgeYears;
+                    break;
+                }
+            }
+
+            if (!report.PreArrivalCompetenciesVerified)
+                throw new InvalidOperationException($"Mature arrival check failed for '{targetId}': operational competence not verified.");
+
+            return report;
+        }
+
         public static ArrivalCheckResult EvaluateArrival(
             SceneDirectorSpec spec,
             FunctionalUniverseEngine engine,

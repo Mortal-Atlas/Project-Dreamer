@@ -2,6 +2,30 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S6.13 — Shared Mental Canvas & Compositional Development (S6.13-A through S6.13-G)
+
+- **S6.13-A Corrected Artificial Corpus Callosum (`Assets/DreamMachine/Core/Wetware/ArtificialCorpusCallosum.cs`):**
+  - Replaced per-packet bandwidth multiplication with independent directional FIFO queues (`_s2wQueue`, `_w2sQueue`, `MaxQueueDepth`), aggregate directional time-based transmission credits (`StepDurationMs = 50`), zero duplicate advancement at identical simulated timestamps, strict head-of-queue staging isolation (`ActiveS2WRepresentationId` / `ActiveW2SRepresentationId`, no cross-packet chunk mixing), private `_payload` array hiding undelivered elements (`TryReadPacketAt`), neural clock decoupled from packet arrivals, and removal of all `_lastMeasuredTarget` shortcuts from wetware emissions (real transposed gradient propagation across Decoder/WetwareProjection/Encoder).
+  - Preserved `Baseline16D` control baseline and added `Multimodal40D` representation (`Visual[0..7]`, `Auditory[8..15]`, `Spatial[16..23]`, `Semantic[24..31]`, `Sensorimotor[32..39]`). Verified generalization onto previously unseen held-out 40D patterns (`Unseen 40D MSE: Trained=0.0334 vs Frozen=0.1804`).
+- **S6.13-B Shared Mental Canvas & Experience Buffer (`Assets/DreamMachine/Core/Mind/SharedMentalCanvas.cs`, `ExperienceBuffer.cs`, `LifeCycle.cs`):**
+  - Implemented `SharedMentalCanvas` (NOT a fourth library — working representational substrate shared across waking perception, memory recollection, imagination, counterfactual possibilities, composed history, internal speech, musical imagination, dreaming, and procedural rehearsal, coupled to wetware strictly across `ArtificialCorpusCallosum`).
+  - Implemented persistent `ExperienceBuffer` retaining an append-only chronological `Timeline` alongside a priority-ranked `PendingQueue`, partial processing progress persistence across JSON checkpoint save/restore, and reactivation of older memories when relevant without mutating original chronological timestamps.
+- **S6.13-C Adaptive Scheduler & Extended Parallel Telemetry (`Assets/DreamMachine/Core/Sim/AdaptiveSimulationScheduler.cs`, `ParallelCognitiveExecutor.cs`, `WorldSimulation.cs`):**
+  - Added `AdaptiveSimulationScheduler` with researcher controls (`TargetSpeedMultiplier`, `FrameBudgetMs`, `MaxWorkers`, `ExecutionMode`, `AsyncObserverVideoEnabled`), automatic wall-clock deceleration under computational backpressure while keeping `BiologicalTimeUnaltered = true` and `AuthoritativeSimTimeMs` / `Dt = 0.05s` intact, and bit-for-bit `SingleThreadedReference` == `BoundedParallel` equivalence with live `MentalCanvas` & `ExperienceQueue`.
+- **S6.13-D Multimodal Dreaming (`Assets/DreamMachine/Core/Vision/MultimodalDreamBuilder.cs`):**
+  - Constructed temporal `MultimodalDreamSequence` trajectories from `SharedMentalCanvas` + `ExperienceBuffer` + decoded `Callosum` feedback, incorporating spatial layout, audio cues, musical motifs, tactile sensation, proprioceptive rehearsal, emotional valence/arousal, coherent vs fragmented modes, configurable ComfyUI/LTX job manifest specs (`640x360`, `12 fps`), and explicit separation of cognitive reconstruction fidelity from external GPU video generation (honest offline status preserved; PNG tests never equated to video playback).
+- **S6.13-E & F Reusable Developmental Artifacts, Life History Composer & Mature Commissioning (`DevelopmentalArtifact.cs`, `LifeHistoryComposer.cs`, `SceneDirectorSpec.cs`):**
+  - Implemented versioned `DevelopmentalCompetenceArtifact` + `DevelopmentalArtifactRegistry` transferring operational locomotion (`WalkGenome`), `VocalDevelopmentState`, `PersonalLinguisticAtlas`, `HumanExpressionLibrary`, and compatible `Callosum` weights while strictly rejecting `MemoryOnly`, `FailedExperiment`, `IncompleteExperiment`, and incompatible neural/body specs.
+  - Implemented `LifeHistoryComposer.ComposeAndApply` and `SceneWorldBuilder.CommissionMatureIndividual` enforcing chronological ordering and causal prerequisites, preserving provenance (`ComposedEpisodeProvenance`) and existing `ExperienceOrigin.Lived` records untouched (`Lived=1 -> 1`), projecting first-person `CanvasSourceKind.ComposedHistory` recollections separately from `ObservedReality`, verifying pre-arrival 18y competence (`WalkerBest=1.42m`), demonstrating unscripted influence on `PersonalPossibilityNavigator` context hashes, and keeping natural newborn controls clean (`Lived=0`, `WalkerBest=0.16m`).
+- **S6.13-G Read-Only Observatory (`Assets/DreamMachine/Editor/MentalCanvasObservatoryWindow.cs`):**
+  - Added read-only `[MenuItem("Dream Machine/Mental Canvas & Development Observatory")]` inspecting canvas sources, chronological timeline vs priority queue, FIFO callosum queue backpressure & credits, scheduler metrics, dream episodes, and Library III provenance counts.
+- **Fresh Verification Results (`48248fe` -> S6.13):**
+  - Focused `.NET` (`--filter "S613CompositionalAndCanvasAcceptanceTests|S613CoreCanvasAndSchedulerTests|DeepCognitiveCallosumAndParallelTests"`): **11 passed, 0 failed** (`0.9618 s`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **360 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): **`8,336.5 ticks/s`** (`416.83` sim sec / wall sec; 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.240 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `MISSING_META=0`, `DUP_GUIDS=0`.
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`, `s613_editmode.xml`): **`TOTAL=364, PASSED=361, FAILED=0, SKIPPED=3, RESULT=Passed`**. Open Unity Editor (`dreamer-integration@4962fe65a49df859`) refreshed & compiled cleanly with **0 C# compiler errors**.
+
 ## V9 Slice S6.12 — Deep Cognitive Convergence (Artificial Corpus Callosum, Bounded Parallelism & Runtime Audit Fixes)
 
 - **Artificial Corpus Callosum (`Assets/DreamMachine/Core/Wetware/ArtificialCorpusCallosum.cs`, `LifeCycle.cs`):**
