@@ -8,13 +8,14 @@ namespace DreamMachine.Wetware
     public sealed class SyntheticWetware
     {
         const int FanOut = 8;
-        const int Version = 1;
+        const int LegacyVersion = 1;
+        const int Version = 2;
         const int MaxNeurons = 100_000;
         readonly int _seed;
         readonly int[] _targets;
         readonly float[] _weights;
         readonly float[] _eligibility;
-        readonly int[] _arrivalTick;
+        readonly long[] _arrivalTick;
         readonly float[] _voltage;
         readonly float[] _rate;
         readonly float[] _resource;
@@ -26,7 +27,7 @@ namespace DreamMachine.Wetware
 
         public int Neurons { get; }
         public int Connections => _targets.Length;
-        public int ElapsedMilliseconds { get; private set; }
+        public long ElapsedMilliseconds { get; private set; }
         public int SpikesLastStep => _previousCount;
         public bool Plastic { get; }
 
@@ -40,7 +41,7 @@ namespace DreamMachine.Wetware
             _targets = new int[neurons * FanOut];
             _weights = new float[_targets.Length];
             _eligibility = new float[_targets.Length];
-            _arrivalTick = new int[_targets.Length];
+            _arrivalTick = new long[_targets.Length];
             _voltage = new float[neurons];
             _rate = new float[neurons];
             _resource = new float[neurons];
@@ -193,13 +194,14 @@ namespace DreamMachine.Wetware
 
         public static SyntheticWetware ReadCheckpoint(BinaryReader reader)
         {
-            if (reader.ReadInt32() != Version)
+            int version = reader.ReadInt32();
+            if (version != LegacyVersion && version != Version)
                 throw new InvalidDataException("Unknown synthetic network checkpoint version.");
             int neurons = reader.ReadInt32();
             if (neurons < 32 || neurons > MaxNeurons)
                 throw new InvalidDataException("Invalid synthetic network size.");
             var restored = new SyntheticWetware(neurons, reader.ReadInt32(), reader.ReadBoolean());
-            restored.ElapsedMilliseconds = reader.ReadInt32();
+            restored.ElapsedMilliseconds = version >= Version ? reader.ReadInt64() : reader.ReadInt32();
             restored._previousCount = reader.ReadInt32();
             if (restored.ElapsedMilliseconds < 0 || restored._previousCount < 0 ||
                 restored._previousCount > neurons)
@@ -227,7 +229,7 @@ namespace DreamMachine.Wetware
             {
                 restored._weights[edge] = ReadRange(reader, 0.02f, 0.45f);
                 restored._eligibility[edge] = ReadRange(reader, 0f, float.MaxValue);
-                int arrival = reader.ReadInt32();
+                long arrival = version >= Version ? reader.ReadInt64() : reader.ReadInt32();
                 if (arrival < 0 || arrival > restored.ElapsedMilliseconds)
                     throw new InvalidDataException("Invalid synthetic network arrival time.");
                 restored._arrivalTick[edge] = arrival;

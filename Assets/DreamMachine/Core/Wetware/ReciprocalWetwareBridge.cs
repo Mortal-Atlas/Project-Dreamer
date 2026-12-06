@@ -22,7 +22,7 @@ namespace DreamMachine.Wetware
         public readonly float VerificationDrive;
         public readonly float ConfidenceDelta;
         public readonly float InhibitionSignal;
-        public readonly int ElapsedMilliseconds;
+        public readonly long ElapsedMilliseconds;
         public readonly float MeanRate;
 
         public WetwareReadoutSignal(
@@ -31,7 +31,7 @@ namespace DreamMachine.Wetware
             float verificationDrive,
             float confidenceDelta,
             float inhibitionSignal,
-            int elapsedMilliseconds,
+            long elapsedMilliseconds,
             float meanRate)
         {
             Active = active;
@@ -52,7 +52,7 @@ namespace DreamMachine.Wetware
     {
         int Neurons { get; }
         int Connections { get; }
-        int ElapsedMilliseconds { get; }
+        long ElapsedMilliseconds { get; }
         int SpikesLastStep { get; }
         bool Plastic { get; }
         void StepMillisecond(float body, float sensory, float cultural, float social);
@@ -77,7 +77,7 @@ namespace DreamMachine.Wetware
 
         public int Neurons => _network.Neurons;
         public int Connections => _network.Connections;
-        public int ElapsedMilliseconds => _network.ElapsedMilliseconds;
+        public long ElapsedMilliseconds => _network.ElapsedMilliseconds;
         public int SpikesLastStep => _network.SpikesLastStep;
         public bool Plastic => _network.Plastic;
 
@@ -131,11 +131,11 @@ namespace DreamMachine.Wetware
         public WetwareBridgeMode Mode { get; }
         public int NeuronCount => _backend.Neurons;
         public int Connections => _backend.Connections;
-        public int ElapsedMilliseconds => _backend.ElapsedMilliseconds;
+        public long ElapsedMilliseconds => _backend.ElapsedMilliseconds;
         public int SpikesLastStep => _backend.SpikesLastStep;
         public double PartialTimeCreditMs { get; private set; }
-        public int TotalStepsMs { get; private set; }
-        public int TotalWorldTicks { get; private set; }
+        public long TotalStepsMs { get; private set; }
+        public long TotalWorldTicks { get; private set; }
         public long TotalSpikes { get; private set; }
         public int TotalPlasticityUpdates { get; private set; }
         public int LastOutcomeActionId { get; private set; } = -1;
@@ -414,8 +414,8 @@ namespace DreamMachine.Wetware
             var bridge = new ReciprocalWetwareBridge(ownerId, birthSeed, mode, backend, (uint)shamState)
             {
                 PartialTimeCreditMs = data.TryGetValue("partialCreditMs", out object pc) ? Convert.ToDouble(pc, CultureInfo.InvariantCulture) : 0.0,
-                TotalStepsMs = data.TryGetValue("totalStepsMs", out object ts) ? MiniJson.AsInt(ts) : 0,
-                TotalWorldTicks = data.TryGetValue("totalWorldTicks", out object tw) ? MiniJson.AsInt(tw) : 0,
+                TotalStepsMs = data.TryGetValue("totalStepsMs", out object ts) ? Convert.ToInt64(ts, CultureInfo.InvariantCulture) : 0L,
+                TotalWorldTicks = data.TryGetValue("totalWorldTicks", out object tw) ? Convert.ToInt64(tw, CultureInfo.InvariantCulture) : 0L,
                 TotalSpikes = data.TryGetValue("totalSpikes", out object sp) ? Convert.ToInt64(sp, CultureInfo.InvariantCulture) : 0L,
                 TotalPlasticityUpdates = data.TryGetValue("plasticityUpdates", out object pu) ? MiniJson.AsInt(pu) : 0,
                 LastOutcomeActionId = data.TryGetValue("lastOutcomeActionId", out object la) ? MiniJson.AsInt(la) : -1,

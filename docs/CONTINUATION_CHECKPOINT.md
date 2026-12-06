@@ -2,6 +2,22 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S4.1 — General entity, action & world contracts; lifetime-safe 64-bit clocks
+
+- **64-Bit Lifetime Clocks & Migration (`SyntheticWetware.cs`, `ReciprocalWetwareBridge.cs`):**
+  - Audited 32-bit millisecond overflow (~24.86 simulated days) and upgraded `SyntheticWetware.ElapsedMilliseconds`, `_arrivalTick[]`, `WetwareReadoutSignal.ElapsedMilliseconds`, and `ReciprocalWetwareBridge` counters (`ElapsedMilliseconds`, `TotalStepsMs`, `TotalWorldTicks`) to 64-bit signed `long`.
+  - Upgraded `SyntheticWetware` binary checkpoint format to `Version = 2` (`Int64` timestamps) while preserving backward-compatible `LegacyVersion = 1` (`Int32`) migration.
+- **General-Purpose Universe & Multi-Domain Clock Contracts (`Assets/DreamMachine/Core/Universe/UniverseClock.cs`, `UniverseContracts.cs`):**
+  - Implemented `UniverseClock` (64-bit coordinate ms, partial tick credit preservation, 20-year multi-decade reach, deterministic `Fork(...)` counterfactual branch isolation), `IndividualTimeDomains` (proper time, bio age, subjective duration scale), and `SubsystemScheduleContract`.
+  - Implemented general `UniverseLocation`, `FunctionalObject`, `ComponentState` (strictly hiding `InternalFaultCode` from learner-facing `ObservableSummary()` / `ReadObservableIndicators()`), `ComponentLink`, `SocialRelationship`, `SocialInstitution`, `UniverseAffordance`, `ActionExecutionRequest`/`ActionExecutionResult`, `IUniverseEnvironment`, and append-only `UniverseWorldState.EventLedger` (`WorldEventProvenance`).
+- **Fresh Verification Results (`a94b676` -> S4.1):**
+  - Focused `.NET` (`--filter "UniverseContractsAndClocksTests|SyntheticWetwareTests|HybridWetwareBridgeTests"`): **10 passed, 0 failed** (verified crossing `Int32.MaxValue` ms, legacy V1 binary restore, 20-year clock + branch fork isolation, hidden fault separation, and full JSON `UniverseWorldState` round-trip).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --verbosity minimal`): **316 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`dotnet run --project dotnet/DreamMachine.Cli -c Release --no-restore -- --benchmark`): 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.252 s` (`7,938.9 ticks/s`, `396.94x`).
+  - Asset metadata check: `0` duplicate GUIDs, `0` missing `.meta` (`Universe.meta` included), `0` orphan `.meta`.
+  - Unity `6000.3.19f1` batchmode EditMode (unoccupied `D:\Games\Project Dreamer\dreamer-p1c-audit`): **total=320, passed=317, failed=0, skipped=3** (`[Explicit]` benchmarks), `UNITY_EXIT=0`, evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s4-1-editmode-results.xml`.
+- **Next Increment:** **S4.2** (functional object execution and sensory consequences connected to the S1–S3 cognitive loop), followed by **S4.3–S4.6**.
+
 ## V9 Slice S3 — Reciprocal silicon–wetware cognitive bridge (128-cell opt-in)
 
 - **Reciprocal Substrate & Clock Synchronization (`ReciprocalWetwareBridge.cs`, `WorldSimulation.cs`, `LifeCycle.cs`):**

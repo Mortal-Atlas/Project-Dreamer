@@ -27,7 +27,7 @@ namespace DreamMachine.Tests
             }
 
             Assert.AreEqual(bridgeFullStep.ElapsedMilliseconds, bridgeSplitStep.ElapsedMilliseconds);
-            Assert.AreEqual(1000, bridgeSplitStep.ElapsedMilliseconds);
+            Assert.AreEqual(1000L, bridgeSplitStep.ElapsedMilliseconds);
             Assert.AreEqual(bridgeFullStep.TotalSpikes, bridgeSplitStep.TotalSpikes);
             CollectionAssert.AreEqual(bridgeFullStep.CopyPopulationRates(), bridgeSplitStep.CopyPopulationRates());
 
@@ -156,17 +156,17 @@ namespace DreamMachine.Tests
 
                 if (mode == WetwareBridgeMode.SiliconOnly)
                 {
-                    Assert.AreEqual(0, bridge.ElapsedMilliseconds);
+                    Assert.AreEqual(0L, bridge.ElapsedMilliseconds);
                     Assert.AreEqual(0L, bridge.TotalSpikes);
                 }
                 else if (mode == WetwareBridgeMode.DisconnectedWetware)
                 {
-                    Assert.AreEqual(1600 * 50, bridge.ElapsedMilliseconds);
+                    Assert.AreEqual(1600L * 50L, bridge.ElapsedMilliseconds);
                     Assert.AreEqual(0L, bridge.TotalSpikes);
                 }
                 else
                 {
-                    Assert.AreEqual(1600 * 50, bridge.ElapsedMilliseconds);
+                    Assert.AreEqual(1600L * 50L, bridge.ElapsedMilliseconds);
                     Assert.Greater(bridge.TotalSpikes, 0L);
                 }
 
