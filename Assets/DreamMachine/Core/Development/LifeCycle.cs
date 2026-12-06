@@ -89,6 +89,8 @@ namespace DreamMachine.Development
         public CulturalStudy Culture;
         public WakingViewExperiment WakingViewTrial;
         public ReachSelfModel ReachModel;
+        public HumanExpressionLibrary HumanExpression;
+        public LibraryAblationMask LibraryMasks;
         public PossibilityNavigationState Navigation;
         public MindCloud MindCloud;
         public List<VisualObservation> Observations = new List<VisualObservation>();
@@ -125,9 +127,16 @@ namespace DreamMachine.Development
             state.Walker = new WalkLearner(person.BirthSeed);
             state.Walker.Memory = state.Muscles;
             state.Walker.Babble(new SeededRandom(person.BirthSeed ^ 0xBABB), 6);
+            state.HumanExpression = new HumanExpressionLibrary();
             state.Navigation = new PossibilityNavigationState(new BirthSeedRecord(person.Id, person.BirthSeed, 0));
             state.MindCloud = new MindCloud();
             return state;
+        }
+
+        public HumanExpressionLibrary EnsureHumanExpression()
+        {
+            if (HumanExpression == null) HumanExpression = new HumanExpressionLibrary();
+            return HumanExpression;
         }
 
         public PossibilityNavigationState EnsureNavigation(int birthTick = 0)
@@ -216,6 +225,8 @@ namespace DreamMachine.Development
             if (Culture != null) snapshot["culture"] = Culture.ToData();
             if (WakingViewTrial?.Active == true) snapshot["wakingViewTrial"] = WakingViewTrial.ToData();
             if (ReachModel != null) snapshot["reachModel"] = ReachModel.ToData();
+            if (HumanExpression != null) snapshot["humanExpression"] = HumanExpression.ToData();
+            if (LibraryMasks != LibraryAblationMask.None) snapshot["libraryMasks"] = (int)LibraryMasks;
             if (Navigation != null) snapshot["navigation"] = Navigation.ToData();
             if (MindCloud != null) snapshot["mindCloud"] = MindCloud.ToData();
             return snapshot;
@@ -281,6 +292,10 @@ namespace DreamMachine.Development
                 state.WakingViewTrial = WakingViewExperiment.FromData(MiniJson.AsObject(wakingViewTrial));
             if (data.TryGetValue("reachModel", out var reachModel))
                 state.ReachModel = ReachSelfModel.FromData(MiniJson.AsObject(reachModel));
+            if (data.TryGetValue("humanExpression", out var humanExpr) && humanExpr != null)
+                state.HumanExpression = HumanExpressionLibrary.FromData(MiniJson.AsObject(humanExpr));
+            if (data.TryGetValue("libraryMasks", out var masksObj))
+                state.LibraryMasks = (LibraryAblationMask)MiniJson.AsInt(masksObj);
             if (data.TryGetValue("navigation", out var navigation) && navigation != null)
                 state.Navigation = PossibilityNavigationState.FromData(MiniJson.AsObject(navigation));
             if (data.TryGetValue("mindCloud", out var mindCloud) && mindCloud != null)

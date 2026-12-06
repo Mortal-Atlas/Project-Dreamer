@@ -145,12 +145,16 @@ namespace DreamMachine.Libraries
         public float LocalTimeSeconds;
         public string Goal = "";
         public string Question = "";
+        public string Domain = "household";
         public float Energy = 0.8f;
         public float Hunger = 0.2f;
         public float Thirst = 0.15f;
         public float Curiosity = 0.45f;
         public float Uncertainty = 0.25f;
         public int VariationNonce;
+        public bool MaskLibraryOne;
+        public bool MaskLibraryTwo;
+        public bool MaskLibraryThree;
         public readonly List<AffordanceCue> Affordances = new List<AffordanceCue>();
         public readonly List<string> RetrievedLibraryOneSources = new List<string>();
         public readonly List<string> RetrievedLibraryThreeIds = new List<string>();
@@ -165,6 +169,7 @@ namespace DreamMachine.Libraries
                 h = h * 31 + (int)Math.Round(LocalTimeSeconds * 20f);
                 h = h * 31 + LibraryTwo.StableHash(Goal);
                 h = h * 31 + LibraryTwo.StableHash(Question);
+                h = h * 31 + LibraryTwo.StableHash(Domain);
                 h = h * 31 + (int)Math.Round(Clamp01(Energy) * 100f);
                 h = h * 31 + (int)Math.Round(Clamp01(Hunger) * 100f);
                 h = h * 31 + (int)Math.Round(Clamp01(Thirst) * 100f);
@@ -230,6 +235,30 @@ namespace DreamMachine.Libraries
         public BigInteger[] UnpairChannels() => AlternatingDiagonalPairing.UnpairTuple(CoordinateIndex, 5);
     }
 
+    public enum PlanStepKind : byte
+    {
+        Observe = 0,
+        Investigate = 1,
+        Prepare = 2,
+        Execute = 3,
+        Verify = 4,
+        Reconsider = 5
+    }
+
+    public sealed class StructuredPlan
+    {
+        public CanonicalAddress Address;
+        public string Domain = "household";
+        public string TargetLabel = "";
+        public int TargetItem = -1;
+        public int ActivityCode;
+        public float SituationalFit;
+        public string Provenance = "";
+        public readonly List<PlanStepKind> Steps = new List<PlanStepKind>();
+
+        public string StepsSummary => string.Join("->", Steps);
+    }
+
     public sealed class PossibilityCandidate
     {
         public CanonicalAddress Address;
@@ -243,6 +272,7 @@ namespace DreamMachine.Libraries
         public float RelevanceScore;
         public bool Rejected;
         public string RejectionReason;
+        public StructuredPlan Plan;
     }
 
     public enum DecisionLifecycleStatus : byte
@@ -566,17 +596,18 @@ namespace DreamMachine.Libraries
             var result = new List<PossibilityCandidate>(Math.Min(searchBudget, Math.Max(1, affordances.Count)));
             if (affordances.Count == 0) return result;
 
-            int l1Count = context.RetrievedLibraryOneSources.Count;
-            int l3Count = context.RetrievedLibraryThreeIds.Count;
-            string l1Tag = l1Count > 0 ? context.RetrievedLibraryOneSources[0] : "none";
-            string l3Tag = l3Count > 0 ? context.RetrievedLibraryThreeIds[0] : "none";
+            int l1Count = context.MaskLibraryOne ? 0 : context.RetrievedLibraryOneSources.Count;
+            int l3Count = context.MaskLibraryThree ? 0 : context.RetrievedLibraryThreeIds.Count;
+            string l1Tag = context.MaskLibraryOne ? "masked" : (l1Count > 0 ? context.RetrievedLibraryOneSources[0] : "none");
+            string l3Tag = context.MaskLibraryThree ? "masked" : (l3Count > 0 ? context.RetrievedLibraryThreeIds[0] : "none");
 
-            if (mode == NavigationMode.FixedControl)
+            if (mode == NavigationMode.FixedControl || context.MaskLibraryTwo)
             {
+                string label = context.MaskLibraryTwo ? "masked-L2-baseline" : "fixed-control";
                 int limit = Math.Min(searchBudget, affordances.Count);
                 for (int i = 0; i < limit; i++)
                 {
-                    result.Add(CreateCandidate(affordances[i], FollowUpDirect, 0, i, "fixed-control", coord, l1Tag, l3Tag));
+                    result.Add(CreateCandidate(affordances[i], FollowUpDirect, 0, i, label, context.Domain, coord, l1Tag, l3Tag));
                 }
                 return result;
             }
@@ -588,7 +619,7 @@ namespace DreamMachine.Libraries
                 int limit = Math.Min(searchBudget, ordered.Count);
                 for (int i = 0; i < limit; i++)
                 {
-                    result.Add(CreateCandidate(ordered[i], FollowUpDirect, 1, ordered.Count - i, "enumerative-control", coord, l1Tag, l3Tag));
+                    result.Add(CreateCandidate(ordered[i], FollowUpDirect, 1, ordered.Count - i, "enumerative-control", context.Domain, coord, l1Tag, l3Tag));
                 }
                 return result;
             }
@@ -607,7 +638,7 @@ namespace DreamMachine.Libraries
                 int limit = Math.Min(searchBudget, shuffled.Count);
                 for (int i = 0; i < limit; i++)
                 {
-                    result.Add(CreateCandidate(shuffled[i], FollowUpDirect, 2, limit - i, "random-control", coord, l1Tag, l3Tag));
+                    result.Add(CreateCandidate(shuffled[i], FollowUpDirect, 2, limit - i, "random-control", context.Domain, coord, l1Tag, l3Tag));
                 }
                 return result;
             }
@@ -627,17 +658,18 @@ namespace DreamMachine.Libraries
                 int provenanceCode = 3;
                 float priority = 0f;
 
-                if (cue.IsReplayTarget)
+                if (!context.MaskLibraryThree && cue.IsReplayTarget)
                 {
                     followUp = FollowUpReplayRevisit;
                     provenanceCode = 4;
                     priority += 0.90f;
                 }
-                else if (highUncertainty || cue.FailureCount > cue.SuccessCount)
+                else if (highUncertainty || (!context.MaskLibraryThree && cue.FailureCount > cue.SuccessCount))
                 {
                     followUp = FollowUpVerifyFirst;
                     provenanceCode = 5;
-                    priority += 0.65f + Math.Min(0.45f, cue.LibraryThreeConfidence * 0.40f);
+                    float l3Boost = context.MaskLibraryThree ? 0.20f : Math.Min(0.45f, cue.LibraryThreeConfidence * 0.40f);
+                    priority += 0.65f + l3Boost;
                 }
                 else if (novelCuriosity && cue.PracticeCount == 0)
                 {
@@ -650,15 +682,16 @@ namespace DreamMachine.Libraries
                 {
                     // Under low energy, prioritize nearby familiar items rather than distant exploration.
                     priority -= cue.Distance * 0.45f;
-                    if (cue.PracticeCount == 0 && !cue.IsReplayTarget) priority -= 0.40f;
+                    if (cue.PracticeCount == 0 && (!cue.IsReplayTarget || context.MaskLibraryThree)) priority -= 0.40f;
                 }
                 else
                 {
                     priority -= cue.Distance * 0.10f;
                 }
 
-                priority += cue.LibraryOnePrior * 0.25f;
-                if (cue.LibraryThreeSeen > 0f)
+                if (!context.MaskLibraryOne)
+                    priority += cue.LibraryOnePrior * 0.25f;
+                if (!context.MaskLibraryThree && cue.LibraryThreeSeen > 0f)
                     priority += (cue.SuccessCount >= cue.FailureCount ? 0.20f : -0.15f);
                 if (cue.IsLastItem) priority -= 0.80f;
 
@@ -678,7 +711,7 @@ namespace DreamMachine.Libraries
             for (int i = 0; i < take; i++)
             {
                 var entry = rankedSeeds[i];
-                result.Add(CreateCandidate(entry.Cue, entry.FollowUp, entry.ProvenanceCode, entry.Priority, "semantic-associative", coord, l1Tag, l3Tag));
+                result.Add(CreateCandidate(entry.Cue, entry.FollowUp, entry.ProvenanceCode, entry.Priority, "semantic-associative", context.Domain, coord, l1Tag, l3Tag));
             }
             return result;
         }
@@ -689,6 +722,7 @@ namespace DreamMachine.Libraries
             int provenanceCode,
             float priority,
             string modeLabel,
+            string domain,
             LiveDecisionCoordinate coord,
             string l1Tag,
             string l3Tag)
@@ -698,17 +732,58 @@ namespace DreamMachine.Libraries
                 : followUpMode == FollowUpCounterexampleProbe ? "counterexample-probe"
                 : "direct-engage";
 
+            CanonicalAddress addr = AddressPlan(cue.ItemIndex, cue.ActivityCode, followUpMode, provenanceCode);
+            string prov = modeLabel + "|coord:" + coord.CoordinateIndex.ToString(CultureInfo.InvariantCulture) +
+                "|L1:" + l1Tag + "|L3:" + l3Tag;
+
+            var plan = new StructuredPlan
+            {
+                Address = addr,
+                Domain = string.IsNullOrEmpty(domain) ? "household" : domain,
+                TargetLabel = cue.Label,
+                TargetItem = cue.ItemIndex,
+                ActivityCode = cue.ActivityCode,
+                SituationalFit = priority,
+                Provenance = prov
+            };
+            plan.Steps.Add(PlanStepKind.Observe);
+            if (followUpMode == FollowUpVerifyFirst)
+            {
+                plan.Steps.Add(PlanStepKind.Investigate);
+                plan.Steps.Add(PlanStepKind.Verify);
+                plan.Steps.Add(PlanStepKind.Prepare);
+                plan.Steps.Add(PlanStepKind.Execute);
+            }
+            else if (followUpMode == FollowUpReplayRevisit)
+            {
+                plan.Steps.Add(PlanStepKind.Verify);
+                plan.Steps.Add(PlanStepKind.Execute);
+                plan.Steps.Add(PlanStepKind.Reconsider);
+            }
+            else if (followUpMode == FollowUpCounterexampleProbe)
+            {
+                plan.Steps.Add(PlanStepKind.Investigate);
+                plan.Steps.Add(PlanStepKind.Prepare);
+                plan.Steps.Add(PlanStepKind.Execute);
+                plan.Steps.Add(PlanStepKind.Verify);
+            }
+            else
+            {
+                plan.Steps.Add(PlanStepKind.Prepare);
+                plan.Steps.Add(PlanStepKind.Execute);
+            }
+
             return new PossibilityCandidate
             {
-                Address = AddressPlan(cue.ItemIndex, cue.ActivityCode, followUpMode, provenanceCode),
+                Address = addr,
                 ItemIndex = cue.ItemIndex,
                 ActivityCode = cue.ActivityCode,
                 FollowUpMode = followUpMode,
                 ProvenanceCode = provenanceCode,
                 Statement = modeName + ":" + cue.Label,
-                Provenance = modeLabel + "|coord:" + coord.CoordinateIndex.ToString(CultureInfo.InvariantCulture) +
-                    "|L1:" + l1Tag + "|L3:" + l3Tag,
-                GenerationPriority = priority
+                Provenance = prov,
+                GenerationPriority = priority,
+                Plan = plan
             };
         }
 
@@ -751,11 +826,14 @@ namespace DreamMachine.Libraries
 
             int preference = (birthSeed + 3 * cue.ItemIndex) & 7;
             float novelty = cue.PracticeCount == 0 ? 0.30f : 0f;
-            float retained = cue.IsReplayTarget ? 0.16f : 0f;
+            float retained = !context.MaskLibraryThree && cue.IsReplayTarget ? 0.16f : 0f;
             float curiosity = context.Curiosity;
-            float evidenceInterest = Math.Min(0.24f, 0.05f * cue.SuccessCount) - Math.Min(0.35f, 0.08f * cue.FailureCount);
+            float evidenceInterest = context.MaskLibraryThree
+                ? 0f
+                : Math.Min(0.24f, 0.05f * cue.SuccessCount) - Math.Min(0.35f, 0.08f * cue.FailureCount);
             float libraryAdjustment = mode == NavigationMode.SemanticAssociative
-                ? (cue.LibraryOnePrior - 0.45f) * 0.12f + (cue.LibraryThreeSeen > 0f ? (cue.LibraryThreeConfidence - 0.5f) * 0.15f : 0f)
+                ? (context.MaskLibraryOne ? 0f : (cue.LibraryOnePrior - 0.45f) * 0.12f) +
+                  (context.MaskLibraryThree || cue.LibraryThreeSeen <= 0f ? 0f : (cue.LibraryThreeConfidence - 0.5f) * 0.15f)
                 : 0f;
 
             return preference * 0.07f + curiosity * novelty + retained -
@@ -789,10 +867,19 @@ namespace DreamMachine.Libraries
         public int ActiveActionId = -1;
         public int ActiveFollowUpMode;
         public readonly List<NavigationDecisionTrace> RecentTraces = new List<NavigationDecisionTrace>();
+        public readonly Dictionary<string, float> PersonalAtlasWeights = new Dictionary<string, float>();
 
         public PossibilityNavigationState(BirthSeedRecord birthSeed)
         {
             BirthSeed = birthSeed ?? throw new ArgumentNullException(nameof(birthSeed));
+        }
+
+        public void UpdateAtlasWeight(string key, float delta)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            float current = PersonalAtlasWeights.TryGetValue(key, out float w) ? w : 0.5f;
+            float next = Math.Clamp(current + delta, 0.05f, 0.99f);
+            PersonalAtlasWeights[key] = next;
         }
 
         public int AllocateActionId()
@@ -845,6 +932,9 @@ namespace DreamMachine.Libraries
             var traces = new List<object>(RecentTraces.Count);
             for (int i = 0; i < RecentTraces.Count; i++)
                 traces.Add(RecentTraces[i].ToData());
+            var atlas = new Dictionary<string, object>(PersonalAtlasWeights.Count);
+            foreach (var pair in PersonalAtlasWeights)
+                atlas[pair.Key] = pair.Value;
             return new Dictionary<string, object>
             {
                 { "schemaVersion", 1 },
@@ -855,6 +945,7 @@ namespace DreamMachine.Libraries
                 { "activeTraceSequence", ActiveTraceSequence },
                 { "activeActionId", ActiveActionId },
                 { "activeFollowUpMode", ActiveFollowUpMode },
+                { "atlasWeights", atlas },
                 { "recentTraces", traces }
             };
         }
@@ -886,6 +977,12 @@ namespace DreamMachine.Libraries
                     ? MiniJson.AsInt(afmObj)
                     : 0
             };
+            if (data.TryGetValue("atlasWeights", out object awObj) && awObj != null)
+            {
+                var aw = MiniJson.AsObject(awObj);
+                foreach (var pair in aw)
+                    state.PersonalAtlasWeights[pair.Key] = MiniJson.AsFloat(pair.Value);
+            }
             if (data.TryGetValue("recentTraces", out object trObj) && trObj != null)
             {
                 var rows = MiniJson.AsArray(trObj);

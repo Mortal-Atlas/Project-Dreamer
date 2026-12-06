@@ -418,19 +418,38 @@ namespace DreamMachine.Sim
             string question = p.Replay >= 0 ? "revisit:" + questionTarget : "which-household-activity";
             cloud.GenerateQuestion(tick, questionTarget, uncertainty, goal);
 
+            LibraryAblationMask masks = p.Child.State.LibraryMasks;
             var context = new PreDecisionContext
             {
                 Tick = tick,
                 LocalTimeSeconds = _world.SimSeconds,
                 Goal = goal,
                 Question = question,
+                Domain = "household",
                 Energy = p.Child.Body.Energy,
                 Hunger = p.Child.Body.Hunger,
                 Thirst = p.Thirst,
                 Curiosity = p.Child.State.Emotions.Curiosity,
                 Uncertainty = uncertainty,
-                VariationNonce = nav.DecisionSequence
+                VariationNonce = nav.DecisionSequence,
+                MaskLibraryOne = (masks & LibraryAblationMask.MaskLibraryOne) != 0,
+                MaskLibraryTwo = (masks & LibraryAblationMask.MaskLibraryTwo) != 0,
+                MaskLibraryThree = (masks & LibraryAblationMask.MaskLibraryThree) != 0
             };
+
+            HumanExpressionLibrary exprLib = !context.MaskLibraryOne ? p.Child.State.EnsureHumanExpression() : null;
+            if (!context.MaskLibraryThree)
+            {
+                List<BeliefRecord> contextualMemories = p.Child.State.Library.RetrieveByContext(
+                    "household " + questionTarget, goal, maxResults: 2);
+                for (int m = 0; m < contextualMemories.Count; m++)
+                {
+                    BeliefRecord mem = contextualMemories[m];
+                    context.RetrievedLibraryThreeIds.Add(mem.Id);
+                    cloud.AddRetrievedCue("LibraryIII", mem.Id, mem.Source ?? mem.Origin.ToString(),
+                        mem.Statement ?? "", mem.Confidence, tick);
+                }
+            }
 
             if (p.Replay >= 0)
                 context.WorkingHypotheses.Add("replay:" + ItemName(_memory[p.Replay].Target));
@@ -445,17 +464,35 @@ namespace DreamMachine.Sim
                 float dist2 = Distance2(p.X, p.Z, x, z);
                 var action = item == 3 && target.Value == 1 ? HomeActivity.Close : candidate.Activity;
                 string l1Key = "library-I:home:" + action;
-                float l1Prior = StatisticalLibraryOne.FeaturePrior(
-                    action == HomeActivity.Open || action == HomeActivity.Close ? "mark:Spot" : "shape:Cube");
-                if (l1Sources.Add(l1Key))
+                float l1Prior = 0.5f;
+                if (!context.MaskLibraryOne)
                 {
-                    context.RetrievedLibraryOneSources.Add(l1Key);
-                    cloud.AddRetrievedCue("LibraryI", l1Key, "StatisticalLibraryOne", action + " prior=" + l1Prior.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), l1Prior, tick);
+                    List<ExpressionKnowledgeItem> l1Hits = exprLib.Retrieve(tick, action.ToString(), "household", allowLocalModel: false, maxResults: 1);
+                    if (l1Hits.Count > 0)
+                    {
+                        ExpressionKnowledgeItem hit = l1Hits[0];
+                        l1Prior = hit.PriorProbability;
+                        if (l1Sources.Add(hit.Id))
+                        {
+                            context.RetrievedLibraryOneSources.Add(hit.Id);
+                            cloud.AddRetrievedCue("LibraryI", hit.Id, hit.Attribution, hit.Statement, hit.PriorProbability, tick);
+                        }
+                    }
+                    else
+                    {
+                        l1Prior = StatisticalLibraryOne.FeaturePrior(
+                            action == HomeActivity.Open || action == HomeActivity.Close ? "mark:Spot" : "shape:Cube");
+                        if (l1Sources.Add(l1Key))
+                        {
+                            context.RetrievedLibraryOneSources.Add(l1Key);
+                            cloud.AddRetrievedCue("LibraryI", l1Key, "StatisticalLibraryOne", action + " prior=" + l1Prior.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), l1Prior, tick);
+                        }
+                    }
                 }
 
                 string l3Key = "home:nav:item:" + item;
-                BeliefRecord l3 = p.Child.State.Library.GetOrNull(l3Key);
-                if (l3 != null)
+                BeliefRecord l3 = !context.MaskLibraryThree ? p.Child.State.Library.GetOrNull(l3Key) : null;
+                if (l3 != null && !context.RetrievedLibraryThreeIds.Contains(l3Key))
                 {
                     context.RetrievedLibraryThreeIds.Add(l3Key);
                     cloud.AddRetrievedCue("LibraryIII", l3Key, l3.Source ?? "lived", l3.Statement ?? "", l3.Confidence, tick);
@@ -569,6 +606,9 @@ namespace DreamMachine.Sim
             float nextConf = success
                 ? Math.Min(0.98f, priorConf * 0.70f + 0.30f)
                 : Math.Max(0.05f, priorConf * 0.70f + 0.02f);
+            string contradiction = (success && trace.PredictedSuccessChance < 0.35f) || (!success && trace.PredictedSuccessChance > 0.65f)
+                ? "prediction-outcome-divergence:" + trace.PredictedSuccessChance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "->" + (success ? "1" : "0")
+                : "";
 
             p.Child.State.Library.AppendExperience(
                 recordId,
@@ -576,7 +616,12 @@ namespace DreamMachine.Sim
                 evidence,
                 nextConf,
                 tick,
-                "lived-navigation:" + addr);
+                "lived-navigation:" + addr,
+                ExperienceOrigin.Lived,
+                "household|" + activity + "|" + ItemName(item),
+                contradiction);
+
+            nav.UpdateAtlasWeight("home:" + activity + ":" + ItemName(item), success ? 0.06f : -0.05f);
 
             trace.LifecycleStatus = lifecycleStatus;
             trace.LifecycleReason = string.IsNullOrEmpty(lifecycleReason) ? (success ? "completed" : "failed") : lifecycleReason;

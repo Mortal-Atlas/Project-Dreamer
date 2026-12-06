@@ -2,6 +2,20 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S2 Complete (S2.3–S2.7) & Unity Compilation Recovery
+
+- **Unity Compilation Recovery:** Diagnosed why `D:\Games\Project Dreamer\dreamer-integration` reported 16 errors on reopen (`MotionLimb`, `MotionLimbCount`, `StepContactAge`, `StepBody`, `StepGrip`, `GetMattressSupport` missing + incomplete `LibraryObservatory` wiring): `Assets/DreamMachine/Unity/EmbodimentDriver.cs` had been externally overwritten at 10:43 AM with the older 120,593-byte `dreamer-playverify` copy. Restored authoritative 126,818-byte `EmbodimentDriver.cs` from `HEAD` (`11213f8`), confirmed `PID 37176` is running against `D:\Games\Project Dreamer\dreamer-integration`, and completed `LifeCycle.cs` / `HouseholdLife.cs` S2 wiring.
+- **S2.3 Library I Human Expression (`HumanExpressionLibrary.cs`):** Added versioned attributed knowledge items (`ExpressionProvenance`: statistical prior, external testimony, educational shelf text, local model suggestion, cultural rule), explicit offline/unavailable reporting, opt-in `ILocalExpressionTransport` (always tagged `LearnerVerified = false`), and retrieval history ring buffer (`24`).
+- **S2.4–S2.5 Compositional Plans & Context Library III (`PossibilityNavigation.cs`, `Libraries.cs`, `HouseholdLife.cs`):** Added `PlanStepKind` / `StructuredPlan` compositional plans usable across arbitrary domains beyond fixed `Play`, persistent `PersonalAtlasWeights`, `ExperienceOrigin` (`Lived`, `Observed`, `Imagined`, `Dreamed`, `Inherited`, `Reconstructed`, `ExternalCommunicated`), contradiction notes, and `LibraryThree.RetrieveByContext`.
+- **S2.6–S2.7 Observatories & Live Ablations (`LibraryObservatory.cs`, `LifeCycle.cs`, `ThreeLibraryExperienceLoopTests.cs`):** Implemented strictly read-only `LibraryObservatory` over all three libraries (without adding a fourth library) and `LibraryAblationMask` (`MaskLibraryOne`, `MaskLibraryTwo`, `MaskLibraryThree`) wired directly into the live `HouseholdLife` decision path. Verified across household and dissimilar `workshop-equipment-fault` domains.
+- **Fresh Verification Results (`11213f8` -> S2 Complete):**
+  - Focused `.NET` (`--filter "ThreeLibraryExperienceLoopTests|MindCloudAndExecutionTests|PossibilityNavigationTests"`): **14 passed, 0 failed**.
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --verbosity minimal`): **310 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` benchmarks skipped).
+  - Headless CLI Release benchmark (`dotnet run --project dotnet/DreamMachine.Cli -c Release --no-restore -- --benchmark`): 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.286 s` (`6,994.7 ticks/s`, `349.73x`).
+  - Asset metadata check: `0` duplicate GUIDs, `0` missing `.meta`, `0` orphan `.meta`.
+  - Unity `6000.3.19f1` batchmode EditMode (unoccupied `D:\Games\Project Dreamer\dreamer-p1c-audit`): **total=314, passed=311, failed=0, skipped=3** (`[Explicit]` benchmarks), `UNITY_EXIT=0`, evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s2-complete-editmode-results.xml`.
+- **Next Deliverable:** **S3** (opt-in 128-cell reciprocal `SyntheticWetware` owner wired onto the authoritative `WorldSimulation` clock with learned encoder/readout and matched silicon-only/frozen/sham/disconnected controls), alongside Parallel P native physical/sleep/conversation tracks.
+
 ## V9 Slice S2 Increment 1 (S2.1 + S2.2) — Executable follow-up behaviors, strict action-ID attribution & bounded MindCloud
 
 - **Executable Follow-Up Modes & Strict Attribution (`PossibilityNavigation.cs`, `HouseholdLife.cs`):**
