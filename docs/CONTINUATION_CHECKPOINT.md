@@ -2,6 +2,22 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S4 Complete (S4.4–S4.6) — Executable prior-life runner, festival & station scenarios, researcher modes
+
+- **Executable Prior-Life History Runner (`DevelopmentalHistoryRunner.cs`):**
+  - Executes `FoundationSource.Lived` episodes chronologically through genuine cognitive/universe trials (`UniverseCognitiveRunner.StepSquireDecision`), credits competencies only for executed episodes, logs non-lived episodes (`Told`, `Observed`, `Inherited`, `Reconstructed`) separately without fabricating lived memories, transfers persistent casts across environments with intact identity/memory, and explicitly qualifies accelerated runs as bounded milestone simulation rather than 18 continuous real-time years.
+- **Unscripted Functional Scenarios (`FunctionalScenarios.cs`):**
+  - Implemented `BuildUniversityFestivalSpec` (Arthur & Alice at ~18y with multi-stage faulted `stage-amplifier` `psu -> preamp -> power-stage`, Campus Music Guild, peer link, and repair kit; zero prescribed choices/outcomes) and dissimilar `BuildRailSignalStationSpec` (`junction-signal-panel` under rainy conditions) on the exact same universe engine.
+- **Authoritative Researcher Modes (`ResearcherSession.cs`):**
+  - Enforced `Observer` (read-only zero-mutation snapshots & `LibraryObservatory` inspection), `Director` (logged `DirectorIntervention`), `Actor` (embodied action execution), `Permutation` (counterfactual `ForkBranch` clone isolating parent timeline and cast), and `WorldBuilder` (dynamic location/object addition).
+- **Fresh Verification Results (`41aa08c` -> S4 Complete):**
+  - Focused S4 tests (`--filter "SceneDirectorAndModesTests|SceneDirectorSpecTests|FunctionalUniverseExecutionTests|UniverseContractsAndClocksTests"`): **9 passed, 0 failed** (`69 ms`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --verbosity minimal`): **322 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): `6,932.5 ticks/s` (`346.62x`).
+  - Asset metadata check: `0` duplicate GUIDs, `0` missing `.meta`, `0` orphan `.meta`.
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=326, passed=323, failed=0, skipped=3** (`[Explicit]` benchmarks), `UNITY_EXIT=0`, evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s4-complete-editmode-results.xml`.
+- **Remaining Open Architecture & Next Tracks:** Concrete runtime local-LLM transports (`ILocalExpressionTransport` & `ITextToSpecTransport`), Unity visual mesh binding for generated `UniverseWorldState` venues, Parallel P (individualized sleep `§20.29`, timed conversation `§20.30`, native Day 3 / Block A locomotion & caregiving thresholds), and S5 (3+ Mentor–Squire pairs, generations & culture).
+
 ## V9 Slice S4.3 — Scene Director declarative schema, NL adapter & world builder
 
 - **Declarative Schema & Validator (`SceneDirectorSpec.cs`):**
