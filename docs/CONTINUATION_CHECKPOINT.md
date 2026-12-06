@@ -2,6 +2,21 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S2 Increment 1 (S2.1 + S2.2) — Executable follow-up behaviors, strict action-ID attribution & bounded MindCloud
+
+- **Executable Follow-Up Modes & Strict Attribution (`PossibilityNavigation.cs`, `HouseholdLife.cs`):**
+  - `FollowUpVerifyFirst`, `FollowUpReplayRevisit`, and `FollowUpCounterexampleProbe` now drive distinct runtime execution paths in `HouseholdLife.Approach` and `HouseholdLife.ScanSockets`: `VerifyFirst` forces full socket inspection on `Sort` and bounded pre-act verification inspection (`VerifiedBeforeAct`); `ReplayRevisit` checks live item revision drift against the remembered episode (`RevisitDetectedChange`) and scales act duration; `CounterexampleProbe` tests alternative sockets `(explore + 1) % 3` and logs counterexample hypotheses (`CounterexampleTested`).
+  - Added unique per-action `ExecutedActionId` allocation (`AllocateActionId`), `DecisionLifecycleStatus` (`Intended`, `Completed`, `Rejected`, `Abandoned`, `Interrupted`, `SupersededByConcentration`, `SupersededByCare`, `SupersededByImitation`), explicit care/search/culture/imitation/teacher-watch/night preemption (`SupersedeActiveNavigation`), concentration diversion binding (`BindConcentrationTake`), and outcome guard checks (`RecordNavigationOutcome`) so interrupted or superseded plans are never misattributed to another action.
+- **Bounded Mind Cloud (`MindCloud.cs`, `LifeCycle.cs`):**
+  - Added per-Squire persistent `MindCloud` (explicitly working cognition, NOT a fourth library) with ring-capped observations (`8`), self-generated questions (`4`), goals with lifecycle status (`4`), attributed Library I & III retrieved cues (`6`), working hypotheses (`4`), pre-action predictions with Brier error resolution (`8`), live physiology/affect snapshot, plus `EvaluateRefusal`, `ReconsiderGoal`, and `AbandonActiveGoal`, serialized cleanly in `AgentPersistentState`.
+- **Architecture Trace Corrections (`V79_ARCHITECTURE_TRACE.md`):** Corrected section mappings for `§20.28` (physical vitality/care/airway), `§20.29` (individualized sleep), `§20.30` (spoken conversation), `§20.31` (mnemonic phenomena), `§20.32–20.33` (culture/mentorship/legacy archive), and `§§20.34–20.35` (scientific fidelity/welfare/status).
+- **Fresh Verification Results (`3279594` -> S2 Increment 1):**
+  - Focused `.NET` (`--filter "MindCloudAndExecutionTests|PossibilityNavigationTests"`): **9 passed, 0 failed**.
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --verbosity minimal`): **305 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` benchmarks skipped by NUnit `[Explicit]`).
+  - Headless CLI Release benchmark (`dotnet run --project dotnet/DreamMachine.Cli -c Release --no-restore -- --benchmark`): 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.278 s` (`7,194.4 ticks/s`, `359.72x`).
+  - Unity `6000.3.19f1` batchmode EditMode (in unoccupied `D:\Games\Project Dreamer\dreamer-p1c-audit`): **total=309, passed=306, failed=0, skipped=3** (`[Explicit]` benchmarks), `UNITY_EXIT=0`, evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s2-inc1-editmode-results.xml`.
+- **Remaining in S2 (Next Increment):** S2.3 (attributed Library I + optional local LLM adapter w/ offline fallback), S2.4 (compositional plans beyond fixed Play list), S2.5 (context-based Library III retrieval & source tags), S2.6 (read-only Library I/II/III observatories), S2.7 (end-to-end episode + dissimilar context + I/II/III ablations). Preserved native DX12 blockers and null/negative scientific controls remain unchanged.
+
 ## V9 Slice S1 — Library II reversible addressing, immutable birth seed & live pre-decision coordinate
 
 - **Architecture & Trace:** Reconciled `AGENTS.md` with v79/v9 (`fixed-step` reference with bounded adaptive multirate permitted when equivalence-validated, independent higher-cognition and physical locomotion tracks, no mature weight/biography copying into natural newborns) and created [V79 Architecture Trace](V79_ARCHITECTURE_TRACE.md) mapping §§20.13–20.35 and slices S0–S5 / Parallel P to actual repository symbols, runtime status, and historical vs fresh verification.

@@ -90,6 +90,7 @@ namespace DreamMachine.Development
         public WakingViewExperiment WakingViewTrial;
         public ReachSelfModel ReachModel;
         public PossibilityNavigationState Navigation;
+        public MindCloud MindCloud;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -125,6 +126,7 @@ namespace DreamMachine.Development
             state.Walker.Memory = state.Muscles;
             state.Walker.Babble(new SeededRandom(person.BirthSeed ^ 0xBABB), 6);
             state.Navigation = new PossibilityNavigationState(new BirthSeedRecord(person.Id, person.BirthSeed, 0));
+            state.MindCloud = new MindCloud();
             return state;
         }
 
@@ -133,6 +135,12 @@ namespace DreamMachine.Development
             if (Navigation == null)
                 Navigation = new PossibilityNavigationState(new BirthSeedRecord(AgentId ?? "", BirthSeed, birthTick));
             return Navigation;
+        }
+
+        public MindCloud EnsureMindCloud()
+        {
+            if (MindCloud == null) MindCloud = new MindCloud();
+            return MindCloud;
         }
 
         public float BeliefAccuracy
@@ -209,6 +217,7 @@ namespace DreamMachine.Development
             if (WakingViewTrial?.Active == true) snapshot["wakingViewTrial"] = WakingViewTrial.ToData();
             if (ReachModel != null) snapshot["reachModel"] = ReachModel.ToData();
             if (Navigation != null) snapshot["navigation"] = Navigation.ToData();
+            if (MindCloud != null) snapshot["mindCloud"] = MindCloud.ToData();
             return snapshot;
         }
 
@@ -274,6 +283,8 @@ namespace DreamMachine.Development
                 state.ReachModel = ReachSelfModel.FromData(MiniJson.AsObject(reachModel));
             if (data.TryGetValue("navigation", out var navigation) && navigation != null)
                 state.Navigation = PossibilityNavigationState.FromData(MiniJson.AsObject(navigation));
+            if (data.TryGetValue("mindCloud", out var mindCloud) && mindCloud != null)
+                state.MindCloud = MindCloud.FromData(MiniJson.AsObject(mindCloud));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

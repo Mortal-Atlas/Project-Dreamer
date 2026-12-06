@@ -245,10 +245,35 @@ namespace DreamMachine.Libraries
         public string RejectionReason;
     }
 
+    public enum DecisionLifecycleStatus : byte
+    {
+        Intended = 0,
+        Completed = 1,
+        Rejected = 2,
+        Abandoned = 3,
+        Interrupted = 4,
+        SupersededByConcentration = 5,
+        SupersededByCare = 6,
+        SupersededByImitation = 7
+    }
+
     public sealed class NavigationDecisionTrace
     {
         public int Sequence;
         public int Tick;
+        public int ExecutedActionId = -1;
+        public int IntendedItem = -1;
+        public int IntendedActivity;
+        public int ExecutedItem = -1;
+        public int ExecutedActivity;
+        public int ExecutedFollowUpMode;
+        public DecisionLifecycleStatus LifecycleStatus = DecisionLifecycleStatus.Intended;
+        public string LifecycleReason = "";
+        public float PredictedSuccessChance = 0.5f;
+        public float PredictionBrierError;
+        public bool VerifiedBeforeAct;
+        public bool RevisitDetectedChange;
+        public bool CounterexampleTested;
         public BirthSeedRecord BirthSeed;
         public LiveDecisionCoordinate Coordinate;
         public NavigationMode Mode;
@@ -296,6 +321,19 @@ namespace DreamMachine.Libraries
             {
                 { "sequence", Sequence },
                 { "tick", Tick },
+                { "actionId", ExecutedActionId },
+                { "intendedItem", IntendedItem },
+                { "intendedActivity", IntendedActivity },
+                { "executedItem", ExecutedItem },
+                { "executedActivity", ExecutedActivity },
+                { "executedFollowUp", ExecutedFollowUpMode },
+                { "lifecycle", (int)LifecycleStatus },
+                { "lifecycleReason", LifecycleReason ?? "" },
+                { "predictedChance", PredictedSuccessChance },
+                { "brierError", PredictionBrierError },
+                { "verifiedBeforeAct", VerifiedBeforeAct },
+                { "revisitChanged", RevisitDetectedChange },
+                { "counterexampleTested", CounterexampleTested },
                 { "mode", (int)Mode },
                 { "searchBudget", SearchBudget },
                 { "coordIndex", Coordinate.CoordinateIndex.ToString(CultureInfo.InvariantCulture) },
@@ -327,6 +365,19 @@ namespace DreamMachine.Libraries
             {
                 Sequence = data.TryGetValue("sequence", out object seqObj) ? MiniJson.AsInt(seqObj) : 0,
                 Tick = tick,
+                ExecutedActionId = data.TryGetValue("actionId", out object aidObj) ? MiniJson.AsInt(aidObj) : -1,
+                IntendedItem = data.TryGetValue("intendedItem", out object iiObj) ? MiniJson.AsInt(iiObj) : -1,
+                IntendedActivity = data.TryGetValue("intendedActivity", out object iaObj) ? MiniJson.AsInt(iaObj) : 0,
+                ExecutedItem = data.TryGetValue("executedItem", out object eiObj) ? MiniJson.AsInt(eiObj) : -1,
+                ExecutedActivity = data.TryGetValue("executedActivity", out object eaObj) ? MiniJson.AsInt(eaObj) : 0,
+                ExecutedFollowUpMode = data.TryGetValue("executedFollowUp", out object efnObj) ? MiniJson.AsInt(efnObj) : 0,
+                LifecycleStatus = data.TryGetValue("lifecycle", out object lcObj) ? (DecisionLifecycleStatus)MiniJson.AsInt(lcObj) : DecisionLifecycleStatus.Intended,
+                LifecycleReason = data.TryGetValue("lifecycleReason", out object lcrObj) ? MiniJson.AsString(lcrObj) : "",
+                PredictedSuccessChance = data.TryGetValue("predictedChance", out object predChanceObj) ? MiniJson.AsFloat(predChanceObj) : 0.5f,
+                PredictionBrierError = data.TryGetValue("brierError", out object beObj) ? MiniJson.AsFloat(beObj) : 0f,
+                VerifiedBeforeAct = data.TryGetValue("verifiedBeforeAct", out object vbaObj) && Convert.ToBoolean(vbaObj, CultureInfo.InvariantCulture),
+                RevisitDetectedChange = data.TryGetValue("revisitChanged", out object rdcObj) && Convert.ToBoolean(rdcObj, CultureInfo.InvariantCulture),
+                CounterexampleTested = data.TryGetValue("counterexampleTested", out object ctObj) && Convert.ToBoolean(ctObj, CultureInfo.InvariantCulture),
                 BirthSeed = seed,
                 Coordinate = new LiveDecisionCoordinate(seed.Fingerprint, coordIndex, contextHash, tick, nonce, summary),
                 Mode = data.TryGetValue("mode", out object modeObj) ? (NavigationMode)MiniJson.AsInt(modeObj) : NavigationMode.SemanticAssociative,
@@ -487,6 +538,20 @@ namespace DreamMachine.Libraries
             }
             trace.SelectedCandidateIndex = bestIdx;
             trace.AlternativeCandidateIndex = altIdx;
+            if (trace.SelectedCandidate != null)
+            {
+                trace.IntendedItem = trace.SelectedCandidate.ItemIndex;
+                trace.IntendedActivity = trace.SelectedCandidate.ActivityCode;
+                trace.ExecutedItem = trace.SelectedCandidate.ItemIndex;
+                trace.ExecutedActivity = trace.SelectedCandidate.ActivityCode;
+                trace.ExecutedFollowUpMode = trace.SelectedCandidate.FollowUpMode;
+                trace.LifecycleStatus = DecisionLifecycleStatus.Intended;
+            }
+            else if (trace.Candidates.Count > 0)
+            {
+                trace.LifecycleStatus = DecisionLifecycleStatus.Rejected;
+                trace.LifecycleReason = "no-valid-candidate";
+            }
             return trace;
         }
 
@@ -719,12 +784,37 @@ namespace DreamMachine.Libraries
         public BirthSeedRecord BirthSeed { get; private set; }
         public NavigationMode Mode = NavigationMode.SemanticAssociative;
         public int DecisionSequence { get; private set; }
+        public int NextActionId { get; private set; }
         public int ActiveTraceSequence = -1;
+        public int ActiveActionId = -1;
+        public int ActiveFollowUpMode;
         public readonly List<NavigationDecisionTrace> RecentTraces = new List<NavigationDecisionTrace>();
 
         public PossibilityNavigationState(BirthSeedRecord birthSeed)
         {
             BirthSeed = birthSeed ?? throw new ArgumentNullException(nameof(birthSeed));
+        }
+
+        public int AllocateActionId()
+        {
+            NextActionId++;
+            return NextActionId;
+        }
+
+        public void MarkActiveTraceStatus(DecisionLifecycleStatus status, string reason)
+        {
+            if (ActiveTraceSequence >= 0)
+            {
+                NavigationDecisionTrace active = FindTrace(ActiveTraceSequence);
+                if (active != null && !active.OutcomeRecorded)
+                {
+                    active.LifecycleStatus = status;
+                    active.LifecycleReason = reason ?? "";
+                }
+            }
+            ActiveTraceSequence = -1;
+            ActiveActionId = -1;
+            ActiveFollowUpMode = 0;
         }
 
         public NavigationDecisionTrace RecordDecision(PreDecisionContext context, int searchBudget = 6)
@@ -761,7 +851,10 @@ namespace DreamMachine.Libraries
                 { "birthSeed", BirthSeed.ToData() },
                 { "mode", (int)Mode },
                 { "decisionSequence", DecisionSequence },
+                { "nextActionId", NextActionId },
                 { "activeTraceSequence", ActiveTraceSequence },
+                { "activeActionId", ActiveActionId },
+                { "activeFollowUpMode", ActiveFollowUpMode },
                 { "recentTraces", traces }
             };
         }
@@ -780,9 +873,18 @@ namespace DreamMachine.Libraries
                 DecisionSequence = data.TryGetValue("decisionSequence", out object seqObj)
                     ? MiniJson.AsInt(seqObj)
                     : 0,
+                NextActionId = data.TryGetValue("nextActionId", out object naiObj)
+                    ? MiniJson.AsInt(naiObj)
+                    : 0,
                 ActiveTraceSequence = data.TryGetValue("activeTraceSequence", out object atsObj)
                     ? MiniJson.AsInt(atsObj)
-                    : -1
+                    : -1,
+                ActiveActionId = data.TryGetValue("activeActionId", out object aaiObj)
+                    ? MiniJson.AsInt(aaiObj)
+                    : -1,
+                ActiveFollowUpMode = data.TryGetValue("activeFollowUpMode", out object afmObj)
+                    ? MiniJson.AsInt(afmObj)
+                    : 0
             };
             if (data.TryGetValue("recentTraces", out object trObj) && trObj != null)
             {

@@ -154,7 +154,12 @@ namespace DreamMachine.Sim
                     else if (p.Phase == HomePhase.Approach || p.Phase == HomePhase.Act || p.Phase == HomePhase.Scan)
                     {
                         int interruptedEvent = Record(index, HomeEvidence.Failed, p.Source, false);
-                        RecordNavigationOutcome(p, p.Item, p.Activity, tick, false, false, interruptedEvent);
+                        RecordNavigationOutcome(p, p.Item, p.Activity, tick, false, false, interruptedEvent,
+                            DecisionLifecycleStatus.Interrupted, "night-onset");
+                    }
+                    else
+                    {
+                        SupersedeActiveNavigation(p, DecisionLifecycleStatus.Interrupted, "night-onset", tick);
                     }
                     Assign(p, HomeActivity.Sleep, 8 + index, HomeReason.Night, tick);
                     if (p.LastActual >= 0)
@@ -194,31 +199,67 @@ namespace DreamMachine.Sim
         {
             Person p = _people[index];
             Concentration focus = p.Child?.State.Concentration;
+            if (p.Child != null)
+            {
+                var cloud = p.Child.State.EnsureMindCloud();
+                cloud.UpdatePhysiologyAndAffect(
+                    p.Child.Body.Energy,
+                    p.Child.Body.Hunger,
+                    p.Thirst,
+                    p.Child.Body.MeanFatigue,
+                    p.Child.State.Emotions.Curiosity,
+                    p.Child.State.Emotions.Frustration,
+                    p.Child.State.Emotions.Valence,
+                    p.Child.State.Emotions.Arousal);
+                cloud.ConcentrationMode = focus != null ? focus.Mode.ToString() : "None";
+            }
             if (p.Child != null && p.Child.Body.Hunger > .43f && _items[4].Value > 0 && Available(index, 4))
-            { focus?.Cancel(); Assign(p, HomeActivity.Eat, 4, HomeReason.Hunger, tick); return; }
+            {
+                focus?.Cancel();
+                SupersedeActiveNavigation(p, DecisionLifecycleStatus.SupersededByCare, "hunger-eat", tick);
+                Assign(p, HomeActivity.Eat, 4, HomeReason.Hunger, tick);
+                return;
+            }
             if (p.Thirst > .42f && _items[5].Value > 0 && Available(index, 5))
-            { focus?.Cancel(); Assign(p, HomeActivity.Drink, 5, HomeReason.Thirst, tick); return; }
+            {
+                focus?.Cancel();
+                SupersedeActiveNavigation(p, DecisionLifecycleStatus.SupersededByCare, "thirst-drink", tick);
+                Assign(p, HomeActivity.Drink, 5, HomeReason.Thirst, tick);
+                return;
+            }
             if (p.Child != null && p.Child.Body.Energy < .21f && tick >= p.RestAllowedAfter)
             {
                 p.RestAllowedAfter = tick + 220;
                 focus?.Cancel();
+                SupersedeActiveNavigation(p, DecisionLifecycleStatus.SupersededByCare, "low-energy-rest", tick);
                 Assign(p, HomeActivity.Rest, 6 + index % 2, HomeReason.Resting, tick);
                 return;
             }
 
-            if (SelectSearch(index, tick)) { focus?.Cancel(); return; }
+            if (SelectSearch(index, tick))
+            {
+                focus?.Cancel();
+                SupersedeActiveNavigation(p, DecisionLifecycleStatus.SupersededByCare, "spatial-search", tick);
+                return;
+            }
             if (focus?.HasPending == true)
             {
                 int planned = focus.Take(tick, out HomeActivity plan);
                 if (planned < 0) return;
                 if (Available(index, planned))
                 {
+                    BindConcentrationTake(p, planned, plan, focus.LastResponse.ToString(), tick);
                     Assign(p, plan, planned, HomeReason.Curiosity, tick);
                     focus.BeginAction(planned);
                     return;
                 }
+                SupersedeActiveNavigation(p, DecisionLifecycleStatus.Abandoned, "concentration-target-unavailable", tick);
             }
-            if (p.Child?.State.Culture != null && TryCulture(index, tick)) return;
+            if (p.Child?.State.Culture != null && TryCulture(index, tick))
+            {
+                SupersedeActiveNavigation(p, DecisionLifecycleStatus.SupersededByCare, "cultural-reply", tick);
+                return;
+            }
 
             // Recent observed actions are candidates. They never increment independent practice.
             if (p.Child != null && p.ObservedSource >= 0 && p.ObservedSource != p.LastImitation && tick - _memory[p.ObservedSource].Tick < 220)
@@ -226,6 +267,7 @@ namespace DreamMachine.Sim
                 HomeExperience model = _memory[p.ObservedSource];
                 if (model.Activity != HomeActivity.Open && model.Activity != HomeActivity.Close && Available(index, model.Target))
                 {
+                    SupersedeActiveNavigation(p, DecisionLifecycleStatus.SupersededByImitation, "imitate-observed-model", tick);
                     Assign(p, model.Activity, model.Target, HomeReason.ObservedExample, tick);
                     p.Source = p.ObservedSource;
                     p.LastImitation = p.Source;
@@ -237,6 +279,7 @@ namespace DreamMachine.Sim
                 _people[teacher].Reason == HomeReason.Teach &&
                 Distance2(p.X, p.Z, _people[teacher].X, _people[teacher].Z) <= 9f)
             {
+                SupersedeActiveNavigation(p, DecisionLifecycleStatus.SupersededByImitation, "watch-teacher", tick);
                 p.Activity = HomeActivity.Watch; p.Phase = HomePhase.Observe; p.Reason = HomeReason.Teach;
                 p.Watch = teacher; p.Item = -1; p.Until = tick + 34;
                 p.LastWatched = _people[teacher].Sequence;
@@ -249,24 +292,83 @@ namespace DreamMachine.Sim
             if (p.Child != null)
             {
                 var nav = p.Child.State.EnsureNavigation(tick);
-                PreDecisionContext context = BuildPlayPreDecisionContext(index, p, tick, nav);
+                var cloud = p.Child.State.EnsureMindCloud();
+                if (nav.ActiveTraceSequence >= 0)
+                    nav.MarkActiveTraceStatus(DecisionLifecycleStatus.Abandoned, "re-selected-before-completion");
+
+                PreDecisionContext context = BuildPlayPreDecisionContext(index, p, tick, nav, cloud);
                 NavigationDecisionTrace trace = nav.RecordDecision(context, searchBudget: Play.Length);
+
                 if (trace.SelectedCandidate != null)
                 {
-                    chosen = trace.SelectedCandidate.ItemIndex;
-                    activity = (HomeActivity)trace.SelectedCandidate.ActivityCode;
-                    best = trace.SelectedCandidate.RelevanceScore;
-                    nav.ActiveTraceSequence = trace.Sequence;
+                    int primaryIdx = trace.SelectedCandidateIndex;
+                    PossibilityCandidate primary = trace.SelectedCandidate;
+                    if (cloud.EvaluateRefusal(tick, primary.ItemIndex, p.Failed[primary.ItemIndex],
+                        p.Child.Body.Energy, p.Child.State.Emotions.Frustration, out string refusalReason))
+                    {
+                        primary.Rejected = true;
+                        primary.RejectionReason = refusalReason;
+                        PossibilityCandidate alt = trace.AlternativeCandidate;
+                        if (alt != null && !alt.Rejected &&
+                            !cloud.EvaluateRefusal(tick, alt.ItemIndex, p.Failed[alt.ItemIndex],
+                                p.Child.Body.Energy, p.Child.State.Emotions.Frustration, out _))
+                        {
+                            trace.SelectedCandidateIndex = trace.AlternativeCandidateIndex;
+                            trace.AlternativeCandidateIndex = -1;
+                            trace.ExecutedItem = alt.ItemIndex;
+                            trace.ExecutedActivity = alt.ActivityCode;
+                            trace.ExecutedFollowUpMode = alt.FollowUpMode;
+                            trace.LifecycleReason = "reconsidered-after-refusal:" + refusalReason;
+                            cloud.ReconsiderGoal(tick, alt.ItemIndex, alt.ActivityCode, alt.RelevanceScore, trace.LifecycleReason);
+                        }
+                        else
+                        {
+                            trace.SelectedCandidateIndex = -1;
+                            trace.LifecycleStatus = DecisionLifecycleStatus.Rejected;
+                            trace.LifecycleReason = refusalReason;
+                            nav.ActiveTraceSequence = -1;
+                            nav.ActiveActionId = -1;
+                            nav.ActiveFollowUpMode = 0;
+                            Rest(p, tick + 14, HomeReason.Resting);
+                            return;
+                        }
+                    }
+
+                    PossibilityCandidate activeCand = trace.SelectedCandidate;
+                    chosen = activeCand.ItemIndex;
+                    activity = (HomeActivity)activeCand.ActivityCode;
+                    best = activeCand.RelevanceScore;
                     if (trace.AlternativeCandidate != null)
                     {
                         alternative = trace.AlternativeCandidate.ItemIndex;
                         alternateActivity = (HomeActivity)trace.AlternativeCandidate.ActivityCode;
                         second = trace.AlternativeCandidate.RelevanceScore;
                     }
+
+                    int actionId = nav.AllocateActionId();
+                    trace.ExecutedActionId = actionId;
+                    trace.ExecutedItem = chosen;
+                    trace.ExecutedActivity = (int)activity;
+                    trace.ExecutedFollowUpMode = activeCand.FollowUpMode;
+                    nav.ActiveTraceSequence = trace.Sequence;
+                    nav.ActiveActionId = actionId;
+                    nav.ActiveFollowUpMode = activeCand.FollowUpMode;
+
+                    BeliefRecord itemMem = p.Child.State.Library.GetOrNull("home:nav:item:" + chosen);
+                    float pChance = itemMem != null
+                        ? Math.Clamp(itemMem.Confidence, 0.08f, 0.95f)
+                        : Math.Clamp((p.SoloSuccesses[chosen] + 1f) / (p.SoloSuccesses[chosen] + p.Failed[chosen] + 2f), 0.10f, 0.90f);
+                    trace.PredictedSuccessChance = pChance;
+                    cloud.AttentionTarget = ItemName(chosen);
+                    cloud.SetGoal(tick, "goal:" + actionId, chosen, (int)activity, best, activeCand.Statement);
+                    cloud.SetHypothesis(activeCand.Statement, activeCand.Address.ToString(), pChance, tick);
+                    cloud.RecordPreActionPrediction(actionId, tick, activeCand.Statement, pChance);
                 }
                 else
                 {
                     nav.ActiveTraceSequence = -1;
+                    nav.ActiveActionId = -1;
+                    nav.ActiveFollowUpMode = 0;
                 }
             }
             else
@@ -302,21 +404,26 @@ namespace DreamMachine.Sim
             Assign(p, activity, chosen, demonstrate ? HomeReason.Teach : p.Practice[chosen] == 0 ? HomeReason.Curiosity : HomeReason.Practice, tick);
         }
 
-        PreDecisionContext BuildPlayPreDecisionContext(int index, Person p, int tick, PossibilityNavigationState nav)
+        PreDecisionContext BuildPlayPreDecisionContext(int index, Person p, int tick, PossibilityNavigationState nav, MindCloud cloud)
         {
             int attempts = Math.Max(0, p.Attempts);
             int failures = 0;
             foreach (var candidate in Play) failures += p.Failed[candidate.Item];
             float uncertainty = Math.Clamp((failures + 1f) / (attempts + 3f), 0.10f, 0.92f);
 
+            string goal = p.LastActual >= 0 && _memory[p.LastActual].Evidence == HomeEvidence.Failed
+                ? "reassess-household-affordance"
+                : "explore-household-affordances";
+            string questionTarget = p.Replay >= 0 ? ItemName(_memory[p.Replay].Target) : "household-affordances";
+            string question = p.Replay >= 0 ? "revisit:" + questionTarget : "which-household-activity";
+            cloud.GenerateQuestion(tick, questionTarget, uncertainty, goal);
+
             var context = new PreDecisionContext
             {
                 Tick = tick,
                 LocalTimeSeconds = _world.SimSeconds,
-                Goal = p.LastActual >= 0 && _memory[p.LastActual].Evidence == HomeEvidence.Failed
-                    ? "reassess-household-affordance"
-                    : "explore-household-affordances",
-                Question = p.Replay >= 0 ? "revisit:" + ItemName(_memory[p.Replay].Target) : "which-household-activity",
+                Goal = goal,
+                Question = question,
                 Energy = p.Child.Body.Energy,
                 Hunger = p.Child.Body.Hunger,
                 Thirst = p.Thirst,
@@ -340,11 +447,21 @@ namespace DreamMachine.Sim
                 string l1Key = "library-I:home:" + action;
                 float l1Prior = StatisticalLibraryOne.FeaturePrior(
                     action == HomeActivity.Open || action == HomeActivity.Close ? "mark:Spot" : "shape:Cube");
-                if (l1Sources.Add(l1Key)) context.RetrievedLibraryOneSources.Add(l1Key);
+                if (l1Sources.Add(l1Key))
+                {
+                    context.RetrievedLibraryOneSources.Add(l1Key);
+                    cloud.AddRetrievedCue("LibraryI", l1Key, "StatisticalLibraryOne", action + " prior=" + l1Prior.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), l1Prior, tick);
+                }
 
                 string l3Key = "home:nav:item:" + item;
                 BeliefRecord l3 = p.Child.State.Library.GetOrNull(l3Key);
-                if (l3 != null) context.RetrievedLibraryThreeIds.Add(l3Key);
+                if (l3 != null)
+                {
+                    context.RetrievedLibraryThreeIds.Add(l3Key);
+                    cloud.AddRetrievedCue("LibraryIII", l3Key, l3.Source ?? "lived", l3.Statement ?? "", l3.Confidence, tick);
+                }
+
+                cloud.AddObservation(tick, "local-affordance", ItemName(item), "rev=" + target.Revision, dist2, p.Practice[item] == 0 ? 0.9f : 0.5f);
 
                 context.Affordances.Add(new AffordanceCue(
                     item,
@@ -363,21 +480,90 @@ namespace DreamMachine.Sim
             return context;
         }
 
-        static void RecordNavigationOutcome(Person p, int item, HomeActivity activity, int tick, bool success, bool changed, int eventIndex)
+        static void SupersedeActiveNavigation(Person p, DecisionLifecycleStatus status, string reason, int tick)
+        {
+            if (p.Child == null) return;
+            PossibilityNavigationState nav = p.Child.State.Navigation;
+            if (nav == null) return;
+            if (nav.ActiveTraceSequence >= 0)
+            {
+                nav.MarkActiveTraceStatus(status, reason);
+                p.Child.State.MindCloud?.AbandonActiveGoal(tick, reason);
+            }
+        }
+
+        static void BindConcentrationTake(Person p, int plannedItem, HomeActivity plannedActivity, string concentrationResponse, int tick)
+        {
+            if (p.Child == null) return;
+            PossibilityNavigationState nav = p.Child.State.Navigation;
+            MindCloud cloud = p.Child.State.MindCloud;
+            if (nav == null || nav.ActiveTraceSequence < 0) return;
+            NavigationDecisionTrace trace = nav.FindTrace(nav.ActiveTraceSequence);
+            if (trace == null || trace.OutcomeRecorded) return;
+
+            if (plannedItem != trace.IntendedItem || (int)plannedActivity != trace.IntendedActivity)
+            {
+                trace.LifecycleStatus = DecisionLifecycleStatus.SupersededByConcentration;
+                trace.LifecycleReason = "concentration:" + concentrationResponse;
+                trace.ExecutedItem = plannedItem;
+                trace.ExecutedActivity = (int)plannedActivity;
+                int newActionId = nav.AllocateActionId();
+                trace.ExecutedActionId = newActionId;
+                nav.ActiveActionId = newActionId;
+                cloud?.ReconsiderGoal(tick, plannedItem, (int)plannedActivity, trace.SelectedCandidate != null ? trace.SelectedCandidate.RelevanceScore : 0f, trace.LifecycleReason);
+                cloud?.RecordPreActionPrediction(newActionId, tick, "diverted:" + plannedActivity + ":" + ItemName(plannedItem), trace.PredictedSuccessChance);
+            }
+        }
+
+        static void RecordNavigationOutcome(
+            Person p,
+            int item,
+            HomeActivity activity,
+            int tick,
+            bool success,
+            bool changed,
+            int eventIndex,
+            DecisionLifecycleStatus lifecycleStatus = DecisionLifecycleStatus.Completed,
+            string lifecycleReason = "")
         {
             if (p.Child == null || item < 0 || item >= ItemCount) return;
             var nav = p.Child.State.Navigation;
             if (nav == null || nav.ActiveTraceSequence < 0) return;
             NavigationDecisionTrace trace = nav.FindTrace(nav.ActiveTraceSequence);
+            int expectedActionId = nav.ActiveActionId;
             nav.ActiveTraceSequence = -1;
+            nav.ActiveActionId = -1;
+            nav.ActiveFollowUpMode = 0;
+
             if (trace == null || trace.SelectedCandidate == null) return;
+            if ((expectedActionId >= 0 && trace.ExecutedActionId != expectedActionId) ||
+                trace.ExecutedItem != item ||
+                trace.ExecutedActivity != (int)activity)
+            {
+                trace.LifecycleStatus = DecisionLifecycleStatus.Abandoned;
+                trace.LifecycleReason = "outcome-mismatch-guard";
+                return;
+            }
+
+            MindCloud cloud = p.Child.State.MindCloud;
+            float brierError = 0f;
+            if (cloud != null && trace.ExecutedActionId >= 0)
+            {
+                PreActionPrediction resolvedPred = cloud.ResolvePrediction(trace.ExecutedActionId, success);
+                if (resolvedPred != null) brierError = resolvedPred.BrierError;
+                if (lifecycleStatus == DecisionLifecycleStatus.Completed)
+                    cloud.CompleteActiveGoal();
+                else
+                    cloud.AbandonActiveGoal(tick, lifecycleReason);
+                cloud.ResolveQuestionForTarget(ItemName(item));
+            }
 
             string recordId = "home:nav:item:" + item;
             string addr = trace.SelectedCandidate.Address.ToString();
             string evidence = string.Format(
                 System.Globalization.CultureInfo.InvariantCulture,
-                "tick={0};coord={1};addr={2};act={3};success={4};changed={5};event={6}",
-                tick, trace.Coordinate.CoordinateIndex, addr, activity, success, changed, eventIndex);
+                "tick={0};actionId={1};coord={2};addr={3};act={4};status={5};success={6};changed={7};brier={8:0.000};event={9}",
+                tick, trace.ExecutedActionId, trace.Coordinate.CoordinateIndex, addr, activity, lifecycleStatus, success, changed, brierError, eventIndex);
             BeliefRecord existing = p.Child.State.Library.GetOrNull(recordId);
             float priorConf = existing != null ? existing.Confidence : 0.5f;
             float nextConf = success
@@ -392,6 +578,9 @@ namespace DreamMachine.Sim
                 tick,
                 "lived-navigation:" + addr);
 
+            trace.LifecycleStatus = lifecycleStatus;
+            trace.LifecycleReason = string.IsNullOrEmpty(lifecycleReason) ? (success ? "completed" : "failed") : lifecycleReason;
+            trace.PredictionBrierError = brierError;
             trace.OutcomeRecorded = true;
             trace.OutcomeSuccess = success;
             trace.OutcomeChanged = changed;
@@ -454,7 +643,40 @@ namespace DreamMachine.Sim
             {
                 bool inspect = p.Activity == HomeActivity.Sort && p.Child != null;
                 p.Phase = inspect ? HomePhase.Scan : HomePhase.Act;
-                p.Until = tick + (inspect ? 4 : p.Activity == HomeActivity.Sleep ? 2000 : 18);
+                int actDuration = 18;
+                if (p.Child != null && !inspect && p.Activity != HomeActivity.Sleep &&
+                    p.Child.State.Navigation != null && p.Child.State.Navigation.ActiveTraceSequence >= 0)
+                {
+                    var nav = p.Child.State.Navigation;
+                    NavigationDecisionTrace trace = nav.FindTrace(nav.ActiveTraceSequence);
+                    int followUp = nav.ActiveFollowUpMode;
+                    if (followUp == PersonalPossibilityNavigator.FollowUpVerifyFirst)
+                    {
+                        actDuration = 24;
+                        if (trace != null) trace.VerifiedBeforeAct = true;
+                        p.Child.State.MindCloud?.AddObservation(tick, "verification", ItemName(p.Item),
+                            "pre-act-inspect:rev=" + _items[p.Item].Revision, distance, 0.95f);
+                    }
+                    else if (followUp == PersonalPossibilityNavigator.FollowUpReplayRevisit)
+                    {
+                        bool revChanged = p.Replay >= 0 && _items[p.Item].Revision != _memory[p.Replay].Revision;
+                        actDuration = revChanged ? 22 : 14;
+                        if (trace != null) trace.RevisitDetectedChange = revChanged;
+                        p.Child.State.MindCloud?.AddObservation(tick, "replay-revisit", ItemName(p.Item),
+                            revChanged ? "state-changed-since-replay" : "matches-replay", distance, 0.90f);
+                    }
+                    else if (followUp == PersonalPossibilityNavigator.FollowUpCounterexampleProbe)
+                    {
+                        actDuration = 20;
+                        if (trace != null) trace.CounterexampleTested = true;
+                        p.Child.State.MindCloud?.SetHypothesis(
+                            "counterexample-probe:" + p.Activity + ":" + ItemName(p.Item),
+                            trace?.SelectedCandidate != null ? trace.SelectedCandidate.Address.ToString() : "",
+                            0.55f,
+                            tick);
+                    }
+                }
+                p.Until = tick + (inspect ? 4 : p.Activity == HomeActivity.Sleep ? 2000 : actDuration);
                 return;
             }
             if (tick >= p.Until)
@@ -463,7 +685,8 @@ namespace DreamMachine.Sim
                 else
                 {
                     int blockedEvent = Record(index, HomeEvidence.Failed, p.Source, false);
-                    RecordNavigationOutcome(p, p.Item, p.Activity, tick, false, false, blockedEvent);
+                    RecordNavigationOutcome(p, p.Item, p.Activity, tick, false, false, blockedEvent,
+                        DecisionLifecycleStatus.Abandoned, "approach-timeout");
                 }
                 p.Child?.State.Concentration?.ObserveOutcome(p.Item, false);
                 Rest(p, tick + 25, HomeReason.Blocked);
@@ -503,6 +726,25 @@ namespace DreamMachine.Sim
             int explore = (int)((uint)(p.Spec.BirthSeed + p.Failed[SortingBoard] + p.SoloSuccesses[SortingBoard]) % 3);
             bool contradictsMemory = memorySlot >= 0 && (marker != memoryMarker || rejected == memorySlot);
             bool verify = p.Child.State.Concentration?.ShouldVerifyCue(SortingBoard, contradictsMemory) == true;
+            var nav = p.Child.State.Navigation;
+            if (nav != null && nav.ActiveTraceSequence >= 0)
+            {
+                NavigationDecisionTrace navTrace = nav.FindTrace(nav.ActiveTraceSequence);
+                if (nav.ActiveFollowUpMode == PersonalPossibilityNavigator.FollowUpVerifyFirst)
+                {
+                    verify = true;
+                    if (navTrace != null) navTrace.VerifiedBeforeAct = true;
+                }
+                else if (nav.ActiveFollowUpMode == PersonalPossibilityNavigator.FollowUpCounterexampleProbe)
+                {
+                    explore = (explore + 1) % 3;
+                    if (navTrace != null) navTrace.CounterexampleTested = true;
+                }
+                else if (nav.ActiveFollowUpMode == PersonalPossibilityNavigator.FollowUpReplayRevisit && navTrace != null)
+                {
+                    navTrace.RevisitDetectedChange = contradictsMemory;
+                }
+            }
             var decision = SocketInspection.Choose(verify ? SocketPolicy.Verify : SocketPolicy.Contextual, SocketFeatures.Shape(cue), marker,
                 memorySlot, memoryMarker, rejected, explore, slot => SocketInspection.ObserveBoard(marker, slot));
             p.ActiveScan = Append(index, HomeActivity.Sort, SortingBoard, HomeEvidence.SocketDecision, previousId, board.Revision, false, decision.Data);
