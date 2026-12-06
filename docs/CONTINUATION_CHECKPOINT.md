@@ -2,6 +2,22 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S6 Increment 3 (S6.8, S6.9 & S6.11) — Integrated Continuous Existence & Acceptance Verification
+
+- **End-to-End Integrated S6 Session (`Assets/DreamMachine/Tests/EditMode/IntegratedS6AcceptanceTests.cs`):**
+  - Executed unified `WorldSimulation` session across 3 Mentor–Squire pairs (`Merlin/Arthur`, `Marie/Alice`, `Elena/Leo`, 6 individuals, 3 Squires) over `1,200` ticks (`60 s`, day/night transition + `ConsolidateNightLearning()`) uniting adapted plastic `ConnectomeSubstrateBackend` (`Arthur`), 128-cell `SyntheticWetwareBackend` (`Alice`), `SiliconOnly` matched baseline (`Leo`), extended polyphonic Bach harpsichord listening (completely independent of `ObserverMuted = true`), full-length unclipped mentor acoustic utterance (`> 1.85 s`), live `VocalDevelopmentState` + `PersonalLinguisticAtlas` growth, executed `CultureArchive` engagement rankings, individualized `DreamArchive` generation + SHA-256 verified `ScanDreamSpoolDirectory` late video attachment without rolling back live `TickCount`/`LibraryThree`, read-only observatory snapshot boundary, and full `CaptureCheckpoint()` / `RestoreCheckpoint()` continuation.
+  - Verified S6.8 & S6.9 extended developmental lifetime & multigenerational mechanics (`SceneWorldBuilder` + `DevelopmentalHistoryRunner.RunAcceleratedHistory` at ~18y age, distinct elapsed `AgeDays > 6000` vs accumulated lived memories, `GenerationalReproductionEngine` bounded-inheritance vs zero-inheritance newborn controls with `0` copied `Lived` histories, isolated `CanonEventManager.ForkCounterfactualBranch`, and consent-gated `MindConsolidationEngine.VoluntaryConsolidate`).
+- **Fresh Verification Results (`ed0ebbe` -> S6 Increment 3):**
+  - Focused `.NET` (`--filter IntegratedS6AcceptanceTests`): **2 passed, 0 failed** (`2.07 s`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **349 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): `7,545.9 ticks/s` (`377.30x`, 4 agents, 2,000 ticks in `0.265 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `0` missing `.meta`, `0` duplicate GUIDs (`342` GUIDs).
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=353, passed=350, failed=0, skipped=3** (`[Explicit]` benchmarks), evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s6-inc3-editmode-results.xml`. Open Unity Editor compiled cleanly with `0` C# errors.
+- **Honestly Preserved External / Hardware Prerequisites & Open Blockers:**
+  - **S6.2 External Worker Run:** Real `VideoPlayer` decoding, spool scanning, and SHA-256 validation are integrated in `DreamObservatoryWindow` and `WorldSimulation`; running an actual external ComfyUI/LTX video render requires starting the external local GPU generation worker (offline status reported honestly until run).
+  - **S6.7 Raw Biological Export:** The 96-neuron canonical MB+CX motif fixture (`CanonicalMotifFixture`) and `FlyWireConnectomeImporter` are integrated; importing a real licensed FlyWire v783 CSV edge/neuron subset awaits supplying those external CSV files.
+  - **S6.10 Native DX12 Physical Blockers:** Preserved unchanged without threshold relaxation (Day 3 `0.2331 rad < 1.5 rad`, Block A `0` independent attempts, `[Explicit]` stacking/standing/walking/paresthesia, and historical GIDB nulls).
+
 ## V9 Slice S6 Increment 2 (S6.3–S6.6) — Live Vocal/Music/Culture Convergence, Polyphonic Repertoire & Unity Functional Scene Builder
 
 - **Embodied Vocal & Conversation Convergence (`HouseholdConversation.cs`, `OralVocalLearning.cs`, `WorldSimulation.cs`, `WorldCheckpoint.cs`):**
