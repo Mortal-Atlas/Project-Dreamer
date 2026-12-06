@@ -55,12 +55,12 @@ controls events.
 - Store dream experiences with explicit provenance. A dream-derived idea requires waking evidence before the learner earns a physical capability.
 
 ### Ground rules
-- **Performance first.** Every tick is always simulated, even at 1000x. Never
-  skip, coarsen, or approximate ticks to go faster. Don't let ticks/sec drop
-  meaningfully (baseline ~75.9k/sec for 4 people, Laptop preset, 16x16 grid).
-- **No code copying between learners.** Kids learn only by perceiving and
-  mimicking. Never copy a parent's weights, beliefs, or code into a child.
-- **Library III is append‑only.** Never edit or delete memory entries; add new ones.
+- **Architecture & trace:** Dreaming Machines v79 (§§20.13–20.35) and [V79 Architecture Trace](docs/V79_ARCHITECTURE_TRACE.md) govern cognitive/world extensions alongside [Continuation Checkpoint](docs/CONTINUATION_CHECKPOINT.md).
+- **Inspect first; no blind `git pull`.** Check local status, worktrees, diffs, stashes, and remote refs before syncing or editing.
+- **Fixed-step reference & bounded adaptive scheduling.** Fixed `0.05s` world ticks (backed by `0.02s` physics steps in native mode) remain the deterministic reference (`baseline ~75.9k/sec` headless benchmark for 4 people, Laptop preset, 16x16 grid). Adaptive multirate or backpressure is permitted only when validated against the fixed-step reference without skipping contact or causal sensory events; achieved speed follows backpressure rather than guaranteeing 1000x.
+- **Independent development tracks.** Higher cognition, three-library integration, synthetic wetware, Scene Director, and physical locomotor milestones advance independently; do not block cognitive work on infant walking, and preserve all native physical regression gates unchanged.
+- **No code or biography copying into natural newborns.** Kids learn only by perceiving and mimicking. Never copy a parent's mature weights, beliefs, autobiography, worldview, or code into a natural child; any authorized commissioning/inheritance must follow v79 attribution and provenance rules.
+- **Library III is append‑only.** Never edit or delete memory entries; add new ones with provenance. Keep strictly three cognitive libraries (I, II, III).
 - **One sim implementation.** The sim is a shared .NET kernel; Unity only views it.
   Don't fork sim logic into Unity scripts.
 - **Unity 6.3 LTS (6000.3.19f1), URP, new Input System.** Use Unity 6 APIs

@@ -1,6 +1,20 @@
 # Continuation checkpoint
 
-Updated December 5, 2026.
+Updated December 6, 2026.
+
+## V9 Slice S1 — Library II reversible addressing, immutable birth seed & live pre-decision coordinate
+
+- **Architecture & Trace:** Reconciled `AGENTS.md` with v79/v9 (`fixed-step` reference with bounded adaptive multirate permitted when equivalence-validated, independent higher-cognition and physical locomotion tracks, no mature weight/biography copying into natural newborns) and created [V79 Architecture Trace](V79_ARCHITECTURE_TRACE.md) mapping §§20.13–20.35 and slices S0–S5 / Parallel P to actual repository symbols, runtime status, and historical vs fresh verification.
+- **Canonical Library II Mathematics (`PossibilityAddress.cs`):** Added versioned `CanonicalAddress` (`v1:{namespace}#{index}`), lazy `FixedLengthNamespace` (base-`K` rank/unrank preserving leading zeros; e.g., `K=3, L=2` over `ABC` unranks `5 -> BC`), `BoundedVariableLengthNamespace`, separately named countably infinite `UnboundedFiniteStringNamespace`, and zero-based `AlternatingDiagonalPairing` with exact arbitrary-precision `BigInteger` Newton integer square root unrank (explicitly distinct from `DenseRectangleRank`/`Unrank`).
+- **Birth Seed & Live Pre-Decision Navigation (`PossibilityNavigation.cs`):** Added immutable versioned `BirthSeedRecord`, `PreDecisionContext` (live observations, goal, question, physiology, uncertainty, Library I & Library III retrievals, working hypotheses, variation nonce), `LiveDecisionCoordinate` computed *before* candidate generation, `PersonalPossibilityNavigator` (`SemanticAssociative` plus matched-budget `EnumerativeControl`, `RandomControl`, and `FixedControl`), and `PossibilityNavigationState` persisted cleanly in `AgentPersistentState` (`LifeCycle.cs`).
+- **Ordinary Household Integration (`HouseholdLife.cs`):** Connected Arthur and Alice's ordinary `HouseholdLife.Select` affordance choice to `PersonalPossibilityNavigator` and recorded measured outcomes (`Execute`, blocked `Approach` timeout, night interruption) into append-only Library III (`"home:nav:item:<item>"` with coordinate and canonical candidate address provenance), while preserving legacy `PossibilityAtlas`, `LibraryTwo`, and `AgentMind` untouched for reproducible controls and save compatibility.
+- **Fresh Verification Results (baseline `2c33d6b` -> S1):**
+  - Asset metadata & JSON checks (`scripts/verify_slice.ps1` steps 1–2): `0` duplicate GUIDs, `0` missing `.meta`, `0` orphan `.meta`; `media_manifest.json`, `appearances.json`, `family.json` valid.
+  - Headless Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --verbosity minimal`): **302 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` benchmarks skipped by NUnit `[Explicit]`).
+  - Focused S1 tests (`--filter PossibilityNavigationTests`): **6 passed, 0 failed**.
+  - Headless CLI Release benchmark (`dotnet run --project dotnet/DreamMachine.Cli -c Release --no-restore -- --benchmark`): 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.285 s` (`7,021.1 ticks/s`, `351.05x`).
+  - Unity `6000.3.19f1` batchmode EditMode (run in unoccupied disposable verification project `D:\Games\Project Dreamer\dreamer-p1c-audit` with the 8 S1 files synced because `dreamer-integration` held `Temp/UnityLockfile`): **total=306, passed=303, failed=0, skipped=3** (`[Explicit]` benchmarks), `UNITY_EXIT=0`, evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s1-editmode-results.xml`.
+- **Honest Scope & Next Slice:** S1 establishes mathematical Library II addressing, birth seed provenance, and live pre-decision coordinates in headless `.NET` and Unity EditMode; native DX12 PlayMode was not rerun for S1 and all prior DX12 physical blockers (Arthur Day 3 `0.2331 rad < 1.5 rad`, Block A `0` attempts, stacking/walking/paresthesia) and null/negative scientific controls remain preserved unchanged. Next deliverable: **S2** (close full experience loop with versioned offline Library I adapter, I/II/III ablation masks, prediction scoring, and read-only library/rejected-candidate observatory).
 
 ## V7 caregiving and independent activity audit
 

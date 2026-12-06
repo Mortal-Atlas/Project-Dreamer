@@ -89,6 +89,7 @@ namespace DreamMachine.Development
         public CulturalStudy Culture;
         public WakingViewExperiment WakingViewTrial;
         public ReachSelfModel ReachModel;
+        public PossibilityNavigationState Navigation;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -120,9 +121,18 @@ namespace DreamMachine.Development
             state.Attachment = new ComfortAttachmentMemory();
             state.AssistedLocomotion = new AssistedLocomotionState();
             state.LocomotorExperiment = new LocomotorExperimentTracker();
+            state.Walker = new WalkLearner(person.BirthSeed);
             state.Walker.Memory = state.Muscles;
             state.Walker.Babble(new SeededRandom(person.BirthSeed ^ 0xBABB), 6);
+            state.Navigation = new PossibilityNavigationState(new BirthSeedRecord(person.Id, person.BirthSeed, 0));
             return state;
+        }
+
+        public PossibilityNavigationState EnsureNavigation(int birthTick = 0)
+        {
+            if (Navigation == null)
+                Navigation = new PossibilityNavigationState(new BirthSeedRecord(AgentId ?? "", BirthSeed, birthTick));
+            return Navigation;
         }
 
         public float BeliefAccuracy
@@ -198,6 +208,7 @@ namespace DreamMachine.Development
             if (Culture != null) snapshot["culture"] = Culture.ToData();
             if (WakingViewTrial?.Active == true) snapshot["wakingViewTrial"] = WakingViewTrial.ToData();
             if (ReachModel != null) snapshot["reachModel"] = ReachModel.ToData();
+            if (Navigation != null) snapshot["navigation"] = Navigation.ToData();
             return snapshot;
         }
 
@@ -261,6 +272,8 @@ namespace DreamMachine.Development
                 state.WakingViewTrial = WakingViewExperiment.FromData(MiniJson.AsObject(wakingViewTrial));
             if (data.TryGetValue("reachModel", out var reachModel))
                 state.ReachModel = ReachSelfModel.FromData(MiniJson.AsObject(reachModel));
+            if (data.TryGetValue("navigation", out var navigation) && navigation != null)
+                state.Navigation = PossibilityNavigationState.FromData(MiniJson.AsObject(navigation));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

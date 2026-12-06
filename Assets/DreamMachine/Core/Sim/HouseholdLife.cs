@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using DreamMachine.Body;
+using DreamMachine.Libraries;
 using DreamMachine.Mind;
 using DreamMachine.Social;
 using DreamMachine.World;
@@ -151,7 +152,10 @@ namespace DreamMachine.Sim
                     p.Child?.State.Concentration?.Cancel();
                     if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick);
                     else if (p.Phase == HomePhase.Approach || p.Phase == HomePhase.Act || p.Phase == HomePhase.Scan)
-                        Record(index, HomeEvidence.Failed, p.Source, false);
+                    {
+                        int interruptedEvent = Record(index, HomeEvidence.Failed, p.Source, false);
+                        RecordNavigationOutcome(p, p.Item, p.Activity, tick, false, false, interruptedEvent);
+                    }
                     Assign(p, HomeActivity.Sleep, 8 + index, HomeReason.Night, tick);
                     if (p.LastActual >= 0)
                     {
@@ -242,27 +246,53 @@ namespace DreamMachine.Sim
             float second = float.NegativeInfinity;
             int chosen = -1, alternative = -1;
             HomeActivity activity = HomeActivity.Rest, alternateActivity = HomeActivity.Rest;
-            foreach (var candidate in Play)
+            if (p.Child != null)
             {
-                int item = candidate.Item;
-                if ((item == BallItem && BallManaged) || !Available(index, item) || (item == ToyBin && _items[2].Value == 0)) continue;
-                Item target = _items[item];
-                var (x, z) = ItemPosition(item);
-                int preference = (p.Spec.BirthSeed + 3 * item) & 7;
-                float novelty = p.Practice[item] == 0 ? .30f : 0f;
-                float retained = p.Replay >= 0 && _memory[p.Replay].Target == item ? .16f : 0f;
-                float curiosity = p.Child == null ? .45f : p.Child.State.Emotions.Curiosity;
-                float evidenceInterest = Math.Min(.24f, .05f * p.SoloSuccesses[item]) - Math.Min(.35f, .08f * p.Failed[item]);
-                float score = preference * .07f + curiosity * novelty + retained -
-                    Math.Min(2f, Distance2(p.X, p.Z, x, z) * .13f) -
-                    (p.LastItem == item ? 1.4f : 0f) - Math.Min(.55f, p.Practice[item] * .025f) + evidenceInterest;
-                var action = item == 3 && target.Value == 1 ? HomeActivity.Close : candidate.Activity;
-                if (score > best)
+                var nav = p.Child.State.EnsureNavigation(tick);
+                PreDecisionContext context = BuildPlayPreDecisionContext(index, p, tick, nav);
+                NavigationDecisionTrace trace = nav.RecordDecision(context, searchBudget: Play.Length);
+                if (trace.SelectedCandidate != null)
                 {
-                    second = best; alternative = chosen; alternateActivity = activity;
-                    best = score; chosen = item; activity = action;
+                    chosen = trace.SelectedCandidate.ItemIndex;
+                    activity = (HomeActivity)trace.SelectedCandidate.ActivityCode;
+                    best = trace.SelectedCandidate.RelevanceScore;
+                    nav.ActiveTraceSequence = trace.Sequence;
+                    if (trace.AlternativeCandidate != null)
+                    {
+                        alternative = trace.AlternativeCandidate.ItemIndex;
+                        alternateActivity = (HomeActivity)trace.AlternativeCandidate.ActivityCode;
+                        second = trace.AlternativeCandidate.RelevanceScore;
+                    }
                 }
-                else if (score > second) { second = score; alternative = item; alternateActivity = action; }
+                else
+                {
+                    nav.ActiveTraceSequence = -1;
+                }
+            }
+            else
+            {
+                foreach (var candidate in Play)
+                {
+                    int item = candidate.Item;
+                    if ((item == BallItem && BallManaged) || !Available(index, item) || (item == ToyBin && _items[2].Value == 0)) continue;
+                    Item target = _items[item];
+                    var (x, z) = ItemPosition(item);
+                    int preference = (p.Spec.BirthSeed + 3 * item) & 7;
+                    float novelty = p.Practice[item] == 0 ? .30f : 0f;
+                    float retained = p.Replay >= 0 && _memory[p.Replay].Target == item ? .16f : 0f;
+                    float curiosity = .45f;
+                    float evidenceInterest = Math.Min(.24f, .05f * p.SoloSuccesses[item]) - Math.Min(.35f, .08f * p.Failed[item]);
+                    float score = preference * .07f + curiosity * novelty + retained -
+                        Math.Min(2f, Distance2(p.X, p.Z, x, z) * .13f) -
+                        (p.LastItem == item ? 1.4f : 0f) - Math.Min(.55f, p.Practice[item] * .025f) + evidenceInterest;
+                    var action = item == 3 && target.Value == 1 ? HomeActivity.Close : candidate.Activity;
+                    if (score > best)
+                    {
+                        second = best; alternative = chosen; alternateActivity = activity;
+                        best = score; chosen = item; activity = action;
+                    }
+                    else if (score > second) { second = score; alternative = item; alternateActivity = action; }
+                }
             }
             if (chosen < 0) { Rest(p, tick + 14, HomeReason.Resting); return; }
             bool doubt = p.LastActual >= 0 && _memory[p.LastActual].Evidence == HomeEvidence.Failed;
@@ -270,6 +300,102 @@ namespace DreamMachine.Sim
                 alternateActivity, second, p.LastActual, doubt, p.Child.Body.Energy)) return;
             bool demonstrate = p.Child == null && UsefulDemonstration(index, chosen, tick);
             Assign(p, activity, chosen, demonstrate ? HomeReason.Teach : p.Practice[chosen] == 0 ? HomeReason.Curiosity : HomeReason.Practice, tick);
+        }
+
+        PreDecisionContext BuildPlayPreDecisionContext(int index, Person p, int tick, PossibilityNavigationState nav)
+        {
+            int attempts = Math.Max(0, p.Attempts);
+            int failures = 0;
+            foreach (var candidate in Play) failures += p.Failed[candidate.Item];
+            float uncertainty = Math.Clamp((failures + 1f) / (attempts + 3f), 0.10f, 0.92f);
+
+            var context = new PreDecisionContext
+            {
+                Tick = tick,
+                LocalTimeSeconds = _world.SimSeconds,
+                Goal = p.LastActual >= 0 && _memory[p.LastActual].Evidence == HomeEvidence.Failed
+                    ? "reassess-household-affordance"
+                    : "explore-household-affordances",
+                Question = p.Replay >= 0 ? "revisit:" + ItemName(_memory[p.Replay].Target) : "which-household-activity",
+                Energy = p.Child.Body.Energy,
+                Hunger = p.Child.Body.Hunger,
+                Thirst = p.Thirst,
+                Curiosity = p.Child.State.Emotions.Curiosity,
+                Uncertainty = uncertainty,
+                VariationNonce = nav.DecisionSequence
+            };
+
+            if (p.Replay >= 0)
+                context.WorkingHypotheses.Add("replay:" + ItemName(_memory[p.Replay].Target));
+
+            var l1Sources = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var candidate in Play)
+            {
+                int item = candidate.Item;
+                if ((item == BallItem && BallManaged) || !Available(index, item) || (item == ToyBin && _items[2].Value == 0)) continue;
+                Item target = _items[item];
+                var (x, z) = ItemPosition(item);
+                float dist2 = Distance2(p.X, p.Z, x, z);
+                var action = item == 3 && target.Value == 1 ? HomeActivity.Close : candidate.Activity;
+                string l1Key = "library-I:home:" + action;
+                float l1Prior = StatisticalLibraryOne.FeaturePrior(
+                    action == HomeActivity.Open || action == HomeActivity.Close ? "mark:Spot" : "shape:Cube");
+                if (l1Sources.Add(l1Key)) context.RetrievedLibraryOneSources.Add(l1Key);
+
+                string l3Key = "home:nav:item:" + item;
+                BeliefRecord l3 = p.Child.State.Library.GetOrNull(l3Key);
+                if (l3 != null) context.RetrievedLibraryThreeIds.Add(l3Key);
+
+                context.Affordances.Add(new AffordanceCue(
+                    item,
+                    (int)action,
+                    ItemName(item),
+                    dist2,
+                    p.Practice[item],
+                    p.SoloSuccesses[item],
+                    p.Failed[item],
+                    p.LastItem == item,
+                    p.Replay >= 0 && _memory[p.Replay].Target == item,
+                    l1Prior,
+                    l3 != null ? l3.Confidence : 0.5f,
+                    l3 != null ? l3.SeenCount : 0f));
+            }
+            return context;
+        }
+
+        static void RecordNavigationOutcome(Person p, int item, HomeActivity activity, int tick, bool success, bool changed, int eventIndex)
+        {
+            if (p.Child == null || item < 0 || item >= ItemCount) return;
+            var nav = p.Child.State.Navigation;
+            if (nav == null || nav.ActiveTraceSequence < 0) return;
+            NavigationDecisionTrace trace = nav.FindTrace(nav.ActiveTraceSequence);
+            nav.ActiveTraceSequence = -1;
+            if (trace == null || trace.SelectedCandidate == null) return;
+
+            string recordId = "home:nav:item:" + item;
+            string addr = trace.SelectedCandidate.Address.ToString();
+            string evidence = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "tick={0};coord={1};addr={2};act={3};success={4};changed={5};event={6}",
+                tick, trace.Coordinate.CoordinateIndex, addr, activity, success, changed, eventIndex);
+            BeliefRecord existing = p.Child.State.Library.GetOrNull(recordId);
+            float priorConf = existing != null ? existing.Confidence : 0.5f;
+            float nextConf = success
+                ? Math.Min(0.98f, priorConf * 0.70f + 0.30f)
+                : Math.Max(0.05f, priorConf * 0.70f + 0.02f);
+
+            p.Child.State.Library.AppendExperience(
+                recordId,
+                activity + " " + ItemName(item) + " -> " + (success ? "succeeded" : "failed"),
+                evidence,
+                nextConf,
+                tick,
+                "lived-navigation:" + addr);
+
+            trace.OutcomeRecorded = true;
+            trace.OutcomeSuccess = success;
+            trace.OutcomeChanged = changed;
+            trace.LibraryThreeRecordId = recordId;
         }
 
         bool UsefulDemonstration(int teacher, int item, int tick)
@@ -334,7 +460,11 @@ namespace DreamMachine.Sim
             if (tick >= p.Until)
             {
                 if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick, blocked: true);
-                else Record(index, HomeEvidence.Failed, p.Source, false);
+                else
+                {
+                    int blockedEvent = Record(index, HomeEvidence.Failed, p.Source, false);
+                    RecordNavigationOutcome(p, p.Item, p.Activity, tick, false, false, blockedEvent);
+                }
                 p.Child?.State.Concentration?.ObserveOutcome(p.Item, false);
                 Rest(p, tick + 25, HomeReason.Blocked);
                 return;
@@ -452,6 +582,7 @@ namespace DreamMachine.Sim
             HomeEvidence evidence = !success ? HomeEvidence.Failed : p.Source >= 0 ? HomeEvidence.Imitation :
                 p.Child == null && p.Reason == HomeReason.Teach ? HomeEvidence.Demonstration : HomeEvidence.Firsthand;
             int eventIndex = Record(index, evidence, success ? appliedSource : p.Source, changed, details);
+            RecordNavigationOutcome(p, p.Item, p.Activity, tick, success, changed, eventIndex);
             p.Child?.State.Concentration?.ObserveOutcome(p.Item, success);
             if (success)
             {
