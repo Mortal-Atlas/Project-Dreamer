@@ -286,6 +286,27 @@ namespace DreamMachine.Audio
             ISoundOcclusion occlusion = null,
             float hearingThreshold = 0.04f)
         {
+            List<PerceivedMusicalEvent> perceived = PerceiveCurrentAtEar(listenerHead, occlusion, hearingThreshold);
+            AdvanceNoteIndices();
+            return perceived;
+        }
+
+        public void AdvanceNoteIndices()
+        {
+            for (int i = 0; i < Sources.Count; i++)
+            {
+                MusicalSoundSource src = Sources[i];
+                if (!src.Active || src.ActiveScore == null || src.ActiveScore.Notes.Count == 0)
+                    continue;
+                src.CurrentNoteIndex++;
+            }
+        }
+
+        public List<PerceivedMusicalEvent> PerceiveCurrentAtEar(
+            Vector3 listenerHead,
+            ISoundOcclusion occlusion = null,
+            float hearingThreshold = 0.04f)
+        {
             // ObserverMuted and ObserverVolume NEVER gate or attenuate what learners hear!
             var perceived = new List<PerceivedMusicalEvent>();
             for (int i = 0; i < Sources.Count; i++)
@@ -295,8 +316,6 @@ namespace DreamMachine.Audio
                     continue;
 
                 MusicNoteEvent note = src.ActiveScore.Notes[src.CurrentNoteIndex % src.ActiveScore.Notes.Count];
-                src.CurrentNoteIndex++;
-
                 float dist = Vector3.Distance(src.Position, listenerHead);
                 float distFactor = 1f / (1f + 0.18f * dist * dist);
                 float transmission = occlusion == null ? 1f : Math.Clamp(occlusion.Transmission(src.Position, listenerHead), 0f, 1f);

@@ -82,8 +82,12 @@ namespace DreamMachine.Tests
                 loudness: 0.75f);
             Assert.Greater(mentorSpeech.DurationSec, 1.85f);
 
-            // Run across Day 1 awake -> night consolidation -> Day 2 awake (1,200 ticks = 60 sim seconds).
-            sim.RunTicks(600);
+            // Run across Day 1 awake (recording voluntary musical participation during Day 1) -> night consolidation -> Day 2 awake (1,200 ticks = 60 sim seconds).
+            sim.RunTicks(300);
+            Assert.AreEqual(0, sim.CultureArchive.Artifacts.Count);
+            sim.RecordVoluntaryCulturalAction("son", "bach_wtc1_c", CulturalDomain.Music, "Arthur voluntarily played along");
+            sim.RecordVoluntaryCulturalAction("daughter", "mozart_k545_1", CulturalDomain.Music, "Alice voluntarily accompanied", shared: true);
+            sim.RunTicks(300);
             sim.ConsolidateNightLearning();
             sim.RunTicks(600);
 
@@ -105,7 +109,7 @@ namespace DreamMachine.Tests
             Assert.Greater(alice.State.HybridWetware.TotalSpikes, 0L);
             Assert.AreEqual(0L, leo.State.HybridWetware.TotalSpikes);
 
-            // Emergent culture recorded voluntary musical participation.
+            // Emergent culture recorded voluntary musical participation during Day 1.
             Assert.Greater(sim.CultureArchive.Artifacts.Count, 0);
             Assert.Greater(sim.CultureArchive.ComputeAnnualTopRankings(CulturalDomain.Music, year: 1).Count, 0);
 

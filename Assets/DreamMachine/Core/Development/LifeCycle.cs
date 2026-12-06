@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -95,6 +96,7 @@ namespace DreamMachine.Development
         public PossibilityNavigationState Navigation;
         public MindCloud MindCloud;
         public ReciprocalWetwareBridge HybridWetware;
+        public ArtificialCorpusCallosum Callosum;
         public DreamArchive Dreams;
         public VocalDevelopmentState VocalDevelopment;
         public PersonalLinguisticAtlas LinguisticAtlas;
@@ -155,6 +157,22 @@ namespace DreamMachine.Development
         {
             if (MindCloud == null) MindCloud = new MindCloud();
             return MindCloud;
+        }
+
+        public ArtificialCorpusCallosum EnableCallosum(
+            CallosumControlMode mode = CallosumControlMode.BandwidthConstrained,
+            int latencyMs = 40,
+            int bandwidthFloatsPerStep = 4)
+        {
+            if (Callosum == null)
+                Callosum = new ArtificialCorpusCallosum(BirthSeed, mode, latencyMs, bandwidthFloatsPerStep);
+            else
+            {
+                Callosum.Mode = mode;
+                Callosum.LatencyMs = Math.Max(0, latencyMs);
+                Callosum.BandwidthFloatsPerStep = Math.Clamp(bandwidthFloatsPerStep, 1, ArtificialCorpusCallosum.Dim);
+            }
+            return Callosum;
         }
 
         public DreamArchive EnsureDreams()
@@ -278,6 +296,7 @@ namespace DreamMachine.Development
             if (Navigation != null) snapshot["navigation"] = Navigation.ToData();
             if (MindCloud != null) snapshot["mindCloud"] = MindCloud.ToData();
             if (HybridWetware != null) snapshot["hybridWetware"] = HybridWetware.ToData();
+            if (Callosum != null) snapshot["callosum"] = Callosum.ToData();
             if (Dreams != null && Dreams.Episodes.Count > 0) snapshot["dreams"] = Dreams.ToData();
             if (VocalDevelopment != null) snapshot["vocalDevelopment"] = VocalDevelopment.ToData();
             if (LinguisticAtlas != null) snapshot["linguisticAtlas"] = LinguisticAtlas.ToData();
@@ -354,6 +373,8 @@ namespace DreamMachine.Development
                 state.MindCloud = MindCloud.FromData(MiniJson.AsObject(mindCloud));
             if (data.TryGetValue("hybridWetware", out var hybridWetware) && hybridWetware != null)
                 state.HybridWetware = ReciprocalWetwareBridge.FromData(MiniJson.AsObject(hybridWetware));
+            if (data.TryGetValue("callosum", out var callosumObj) && callosumObj != null)
+                state.Callosum = ArtificialCorpusCallosum.FromData(MiniJson.AsObject(callosumObj));
             if (data.TryGetValue("dreams", out var dreamsObj) && dreamsObj != null)
                 state.Dreams = DreamArchive.FromData(MiniJson.AsObject(dreamsObj));
             if (data.TryGetValue("vocalDevelopment", out var vocalObj) && vocalObj != null)

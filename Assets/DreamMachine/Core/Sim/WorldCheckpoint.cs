@@ -40,6 +40,7 @@ namespace DreamMachine.Sim
         const int TownCheckpointVersion = 13;
         const int MaxCheckpointBytes = 64 * 1024 * 1024;
         const uint ConversationTrailerMagic = 0x434F4E56u; // "CONV"
+        const uint S612TrailerMagic = 0x32313653u; // "S612"
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
 
@@ -141,6 +142,11 @@ namespace DreamMachine.Sim
                 writer.Write(ConversationTrailerMagic);
                 Conversation.WriteCheckpoint(writer);
             }
+            if (HasS612TrailerState)
+            {
+                writer.Write(S612TrailerMagic);
+                WriteS612Trailer(writer);
+            }
             byte[] bytes = payload.ToArray();
             using var envelope = new MemoryStream();
             using var manifest = new BinaryWriter(envelope);
@@ -196,12 +202,15 @@ namespace DreamMachine.Sim
                         if (version >= 11) world.Home.ReadPhysicalBodies(payload);
                     }
                 }
-                if (payload.BaseStream.Position + 4 <= payload.BaseStream.Length)
+                while (payload.BaseStream.Position + 4 <= payload.BaseStream.Length)
                 {
                     uint maybeMagic = payload.ReadUInt32();
-                    if (maybeMagic != ConversationTrailerMagic)
+                    if (maybeMagic == ConversationTrailerMagic)
+                        world.Conversation.ReadCheckpoint(payload);
+                    else if (maybeMagic == S612TrailerMagic)
+                        world.ReadS612Trailer(payload);
+                    else
                         throw new InvalidDataException("Unexpected trailing checkpoint data.");
-                    world.Conversation.ReadCheckpoint(payload);
                 }
                 if (payload.BaseStream.Position != payload.BaseStream.Length)
                     throw new InvalidDataException("Unexpected trailing checkpoint data.");
@@ -430,6 +439,32 @@ namespace DreamMachine.Sim
             {
                 File.Delete(pending);
             }
+        }
+
+        bool HasS612TrailerState =>
+            CultureArchive.Artifacts.Count > 0 || _individuallySleeping.Count > 0;
+
+        void WriteS612Trailer(BinaryWriter writer)
+        {
+            var sleeping = _individuallySleeping.OrderBy(id => id, StringComparer.Ordinal).ToList();
+            writer.Write(sleeping.Count);
+            for (int i = 0; i < sleeping.Count; i++)
+                writer.Write(sleeping[i]);
+            writer.Write(MiniJson.Stringify(CultureArchive.ToData()));
+        }
+
+        void ReadS612Trailer(BinaryReader reader)
+        {
+            _individuallySleeping.Clear();
+            int sleepCount = reader.ReadInt32();
+            for (int i = 0; i < sleepCount; i++)
+                _individuallySleeping.Add(reader.ReadString());
+
+            string archiveJson = reader.ReadString();
+            var parsed = DreamMachine.Universe.CulturalArchive.FromData(MiniJson.AsObject(MiniJson.Parse(archiveJson)));
+            CultureArchive.Artifacts.Clear();
+            foreach (var kv in parsed.Artifacts)
+                CultureArchive.Artifacts[kv.Key] = kv.Value;
         }
     }
 }

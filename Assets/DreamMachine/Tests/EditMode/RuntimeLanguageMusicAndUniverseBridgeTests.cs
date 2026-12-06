@@ -51,6 +51,8 @@ namespace DreamMachine.Tests
             Assert.Greater(longUtt.DurationSec, 1.85f, "Full-length utterance must not be clipped at 1.85 seconds.");
 
             sim.RunTicks(160);
+            Assert.AreEqual(0, sim.CultureArchive.Artifacts.Count, "Passive listening alone must not auto-publish cultural artifacts.");
+            sim.RecordVoluntaryCulturalAction("son", "bach_wtc1_c", DreamMachine.Universe.CulturalDomain.Music, "Arthur hummed along cleanly");
 
             Assert.IsNotNull(arthur.State.VocalDevelopment);
             Assert.Greater(arthur.State.VocalDevelopment.Repertoire.Count, 0);

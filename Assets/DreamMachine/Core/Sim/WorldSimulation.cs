@@ -82,12 +82,17 @@ namespace DreamMachine.Sim
         public readonly InfantState[] Infants = { new InfantState(), new InfantState() };
         public readonly LearningProfile[] LearnerProfiles = new LearningProfile[2];
         public long CoordinateMilliseconds => (long)TickCount * 50L;
+        public readonly ParallelCognitiveExecutor ParallelExecutor =
+            new ParallelCognitiveExecutor();
         public readonly DreamMachine.Universe.CulturalArchive CultureArchive = new DreamMachine.Universe.CulturalArchive();
         public readonly DreamMachine.Development.LegacyArchive LegacyArchive = new DreamMachine.Development.LegacyArchive();
         public readonly DreamMachine.Development.CanonEventManager CanonEvents = new DreamMachine.Development.CanonEventManager();
         public readonly DreamMachine.Audio.MusicalEnvironment MusicEnvironment = new DreamMachine.Audio.MusicalEnvironment();
         public readonly Dictionary<string, DreamMachine.Audio.MusicalPerceptionState> MusicPerception =
             new Dictionary<string, DreamMachine.Audio.MusicalPerceptionState>(StringComparer.Ordinal);
+        readonly HashSet<string> _individuallySleeping = new HashSet<string>(StringComparer.Ordinal);
+        readonly Dictionary<string, (float Cultural, float Social, long ExpiresMs)> _liveMusicMod =
+            new Dictionary<string, (float, float, long)>(StringComparer.Ordinal);
         float[] _acousticScratch;
         public readonly MentorTeachingMemory[] TeachingMemory =
         {
@@ -530,7 +535,7 @@ namespace DreamMachine.Sim
 
         void StepDevelopmentAndPlay(bool night)
         {
-            if (night || (TickCount & 15) != 0 || Children.Count == 0) return;
+            if ((TickCount & 15) != 0 || Children.Count == 0) return;
             float ambientNoise = Conversation.TryGetActive(SimSeconds, out SpeechUtterance active)
                 ? active.Loudness * 0.85f
                 : 0.14f;
@@ -540,6 +545,7 @@ namespace DreamMachine.Sim
             for (int i = 0; i < Children.Count; i++)
             {
                 SimChild child = Children[i];
+                if (IsChildSleeping(child, night)) continue;
                 InfantState infant = GetInfantState(child.Spec.Id);
                 float cur = infant != null ? infant.PersistentCuriosity : child.State.Emotions.Curiosity;
                 float en = child.Body.Energy;
@@ -720,7 +726,34 @@ namespace DreamMachine.Sim
         {
             for (int i = 0; i < Children.Count; i++)
             {
-                SimChild child = Children[i];
+                ConsolidateChildNight(Children[i]);
+            }
+        }
+
+        public void SetIndividualSleeping(string agentId, bool sleeping)
+        {
+            if (string.IsNullOrEmpty(agentId)) return;
+            if (sleeping) _individuallySleeping.Add(agentId);
+            else _individuallySleeping.Remove(agentId);
+        }
+
+        public bool IsIndividualSleeping(string agentId)
+            => !string.IsNullOrEmpty(agentId) && _individuallySleeping.Contains(agentId);
+
+        bool IsChildSleeping(SimChild child, bool globalNight)
+            => globalNight || (child?.Spec != null && _individuallySleeping.Contains(child.Spec.Id));
+
+        public bool ConsolidateIndividualNight(string agentId)
+        {
+            SimChild child = Find(agentId);
+            if (child == null) return false;
+            ConsolidateChildNight(child);
+            return true;
+        }
+
+        void ConsolidateChildNight(SimChild child)
+        {
+            {
                 int seat = child.Spec.Id == "son" ? FamilySeats.Son : child.Spec.Id == "daughter" ? FamilySeats.Daughter : -1;
                 int attempts = 0;
                 int successes = 0;
@@ -928,9 +961,14 @@ namespace DreamMachine.Sim
             int motherStyle = mother != null ? mother.BirthSeed : 2;
             MentorMotion.WriteAngles(parentClip, SimSeconds, fatherStyle, _parentA);
             MentorMotion.WriteAngles(parentClip, SimSeconds, motherStyle, _parentB);
+            ParallelExecutor.ExecuteBatch(
+                Children,
+                c => c.Spec.Id,
+                child => ComputeChildWetwareStep(child),
+                (child, packet) => CommitChildWetwareStep(child, packet));
             for (int i = 0; i < Children.Count; i++)
             {
-                StepChild(Children[i], night, routine);
+                StepChild(Children[i], IsChildSleeping(Children[i], night), routine);
             }
             SimSeconds += Dt;
             TickCount++;
@@ -947,9 +985,69 @@ namespace DreamMachine.Sim
             StepLiveLanguageMusicAndCulture(night);
         }
 
+        /// <summary>
+        /// Explicitly records voluntary cultural participation from an executed action/intent
+        /// (passive listening alone never classifies as active participation).
+        /// </summary>
+        public void RecordVoluntaryCulturalAction(
+            string childId,
+            string workId,
+            DreamMachine.Universe.CulturalDomain domain = DreamMachine.Universe.CulturalDomain.Music,
+            string summary = "Voluntary cultural participation",
+            bool shared = false)
+        {
+            SimChild child = Find(childId);
+            if (child == null || string.IsNullOrEmpty(workId)) return;
+
+            string artId = "culture:" + domain.ToString().ToLowerInvariant() + ":" + workId;
+            if (!CultureArchive.Artifacts.ContainsKey(artId))
+            {
+                CultureArchive.PublishExecutedArtifact(
+                    artId, domain, workId,
+                    summary ?? "Voluntary cultural participation", new[] { child.Spec.Id },
+                    executedActionId: Math.Max(1, TickCount), generation: child.State.Generation,
+                    year: DayIndex + 1, timestampMs: CoordinateMilliseconds);
+            }
+            CultureArchive.RecordVoluntaryEngagement(artId, child.Spec.Id, listened: true, participated: true, shared: shared, rejected: false);
+
+            if (domain == DreamMachine.Universe.CulturalDomain.Music)
+            {
+                if (!MusicPerception.TryGetValue(child.Spec.Id, out DreamMachine.Audio.MusicalPerceptionState mp))
+                {
+                    mp = new DreamMachine.Audio.MusicalPerceptionState(child.Spec.BirthSeed);
+                    MusicPerception[child.Spec.Id] = mp;
+                }
+                var evt = new DreamMachine.Audio.PerceivedMusicalEvent("voluntary", workId, 60, 0.7f, 100f, 1f, "Voice");
+                mp.ObserveMusicalEvent(evt, child.State.EnsureLinguisticAtlas(), child.State.Library, CoordinateMilliseconds, activeParticipation: true);
+            }
+        }
+
+        System.Numerics.Vector3 ComputeChildEarPosition(SimChild child)
+        {
+            float earHeight = child.Body != null ? 0.55f + 0.75f * child.Body.Maturity : 0.75f;
+            if (Home != null)
+            {
+                int seat = ChildSlot(child) + 2;
+                var act = Home.ReadPerson(seat);
+                return new System.Numerics.Vector3(act.X, earHeight, act.Z);
+            }
+            return new System.Numerics.Vector3(child.X, earHeight, child.Z);
+        }
+
         void StepLiveLanguageMusicAndCulture(bool night)
         {
-            if (night || Children.Count == 0) return;
+            if (Children.Count == 0) return;
+
+            bool anyAwake = false;
+            for (int i = 0; i < Children.Count; i++)
+            {
+                if (!IsChildSleeping(Children[i], night))
+                {
+                    anyAwake = true;
+                    break;
+                }
+            }
+            if (!anyAwake) return;
 
             bool hasNewUtterance = (Home != null || MusicEnvironment.Sources.Count > 0) &&
                 Conversation.TotalUtterances > 0 && Conversation.LastUtterance.Tick == TickCount;
@@ -962,11 +1060,14 @@ namespace DreamMachine.Sim
                 var earSynth = new DreamMachine.Audio.VoiceSynth(22050);
                 if (_acousticScratch == null) _acousticScratch = new float[640];
 
-                // Render acoustic properties strictly from pitch/prosody/loudness (no hidden transcript or teacher motor leak).
+                // Acoustic proxy derived strictly from pitch band, loudness, and prosody (no phoneme signature leakage).
+                int prosodyBand = (int)utt.Prosody;
+                float prosodyTongue = 0.42f + (prosodyBand % 4) * 0.08f;
+                float prosodyDiameter = 0.45f + ((prosodyBand / 2) % 3) * 0.08f;
                 var heardProxy = new DreamMachine.Audio.VoiceParams
                 {
-                    TonguePosition = 0.35f + ((utt.PhonemeSignature & 15u) / 30f),
-                    TongueDiameter = 0.35f + (((utt.PhonemeSignature >> 4) & 15u) / 30f),
+                    TonguePosition = prosodyTongue,
+                    TongueDiameter = prosodyDiameter,
                     LipOpening = 0.40f + utt.Loudness * 0.35f,
                     Jaw = 0.45f,
                     Velum = utt.Prosody == SpeechProsody.Warm ? 0.12f : 0.04f,
@@ -980,10 +1081,13 @@ namespace DreamMachine.Sim
                 DreamMachine.Audio.AcousticSignature sig = DreamMachine.Audio.AcousticSignature.ExtractFromPinkTrombone(
                     earSynth, heardProxy, _acousticScratch, 640);
 
-                string acousticKey = "utt:sig_" + utt.PhonemeSignature;
+                int f0Bucket = (int)Math.Round(sig.PitchHz / 25f) * 25;
+                int centroidBucket = (int)Math.Round(sig.SpectralBrightness * 10f);
+                string acousticKey = FormattableString.Invariant($"utt:f0_{f0Bucket}_c{centroidBucket}");
                 for (int i = 0; i < Children.Count; i++)
                 {
                     SimChild child = Children[i];
+                    if (IsChildSleeping(child, night)) continue;
                     float scale = child.Body != null ? Math.Clamp(0.25f + 0.75f * child.Body.Maturity, 0.25f, 1.0f) : 0.45f;
                     var learned = child.State.EnsureVocalDevelopment().PracticeTargetAcoustic(
                         acousticKey, sig, scale, iterations: 2, sampleCount: 640);
@@ -993,7 +1097,7 @@ namespace DreamMachine.Sim
                         kind: LinguisticUnitKind.AcousticSignature,
                         contextTag: "live-conversation",
                         meaningKey: "acoustic-utterance",
-                        multimodalCueSummary: $"f0={sig.PitchHz:F0}Hz; rms={sig.RmsLoudness:F2}",
+                        multimodalCueSummary: FormattableString.Invariant($"f0={sig.PitchHz:F0}Hz; rms={sig.RmsLoudness:F2}"),
                         verifiedGroundedOutcome: false,
                         emotionalValence: child.State.Emotions != null ? child.State.Emotions.Valence : 0f,
                         provenance: ExperienceOrigin.ExternalCommunicated,
@@ -1007,13 +1111,17 @@ namespace DreamMachine.Sim
             if (stepMusic)
             {
                 DreamMachine.Body.ISoundOcclusion occlusion = Skeleton != null ? Skeleton.Occlusion : null;
-                var heardNotes = MusicEnvironment.StepAndPerceiveAtEar(System.Numerics.Vector3.Zero, occlusion);
-                if (heardNotes.Count == 0) return;
+                MusicEnvironment.AdvanceNoteIndices();
 
-                var season = (DevelopmentalSeason)((DayIndex) % 4);
                 for (int i = 0; i < Children.Count; i++)
                 {
                     SimChild child = Children[i];
+                    if (IsChildSleeping(child, night)) continue;
+
+                    System.Numerics.Vector3 earPos = ComputeChildEarPosition(child);
+                    var heardNotes = MusicEnvironment.PerceiveCurrentAtEar(earPos, occlusion);
+                    if (heardNotes.Count == 0) continue;
+
                     if (!MusicPerception.TryGetValue(child.Spec.Id, out DreamMachine.Audio.MusicalPerceptionState mp))
                     {
                         mp = new DreamMachine.Audio.MusicalPerceptionState(child.Spec.BirthSeed);
@@ -1021,39 +1129,14 @@ namespace DreamMachine.Sim
                     }
 
                     PersonalLinguisticAtlas atlas = child.State.EnsureLinguisticAtlas();
-                    float loudest = 0f;
                     for (int n = 0; n < heardNotes.Count; n++)
                     {
-                        var evt = heardNotes[n];
-                        if (evt.AttenuatedLoudness > loudest) loudest = evt.AttenuatedLoudness;
-                        bool activePart = (TickCount % 32 == 0) && (n == i % heardNotes.Count);
-                        mp.ObserveMusicalEvent(evt, atlas, child.State.Library, CoordinateMilliseconds, activePart);
-
-                        if (activePart)
-                        {
-                            string artId = "culture:music:" + evt.WorkId;
-                            if (!CultureArchive.Artifacts.ContainsKey(artId))
-                            {
-                                CultureArchive.PublishExecutedArtifact(
-                                    artId, DreamMachine.Universe.CulturalDomain.Music, evt.WorkId,
-                                    "Live spatial musical participation", new[] { child.Spec.Id },
-                                    executedActionId: Math.Max(1, TickCount), generation: child.State.Generation,
-                                    year: DayIndex + 1, timestampMs: CoordinateMilliseconds);
-                            }
-                            CultureArchive.RecordVoluntaryEngagement(artId, child.Spec.Id, listened: true, participated: true, shared: false, rejected: false);
-                        }
+                        mp.ObserveMusicalEvent(heardNotes[n], atlas, child.State.Library, CoordinateMilliseconds, activeParticipation: false);
                     }
 
-                    if (child.State.HybridWetware != null)
-                    {
-                        float hr = child.Body != null ? child.Body.HeartRate : 90f;
-                        float en = child.Body != null ? child.Body.Energy : 0.75f;
-                        float cul = Math.Clamp(mp.AnticipationAccuracy * 0.5f + 0.3f, 0f, 1f);
-                        float soc = hasNewUtterance ? 0.85f : 0.45f;
-                        var symFrame = SymphonicStreamScheduler.FromLiveExperience(
-                            hr, en, loudest, loudest, cul, soc, 1f - mp.AnticipationAccuracy, season);
-                        SymphonicStreamScheduler.ApplyToBridge(child.State.HybridWetware, symFrame, Dt);
-                    }
+                    float cul = Math.Clamp(mp.AnticipationAccuracy * 0.5f + 0.3f, 0f, 1f);
+                    float soc = hasNewUtterance ? 0.85f : 0.45f;
+                    _liveMusicMod[child.Spec.Id] = (cul, soc, CoordinateMilliseconds + 800L);
                 }
             }
         }
@@ -1170,6 +1253,115 @@ namespace DreamMachine.Sim
             return 0;
         }
 
+        struct WetwareStepPacket
+        {
+            public float[] WetIn;
+            public float[] Silicon16;
+            public float Thirst;
+            public float Salience;
+            public float Cultural;
+            public float LivedConf;
+            public float Uncertainty;
+            public float Frustration;
+        }
+
+        WetwareStepPacket ComputeChildWetwareStep(SimChild child)
+        {
+            int cx, cy;
+            Elements.CellAt(child.X, child.Z, HalfExtent, out cx, out cy);
+            int cell = Elements.Index(cx, cy);
+            float temp = Elements.Temperature[cell];
+            float warmth = Math.Clamp((temp - 18f) / 50f, 0f, 1f);
+            float pain = temp > 48f ? (temp - 48f) / 80f : 0f;
+            if (Elements.Burning[cell] != 0) pain += 0.65f;
+            pain = Math.Clamp(pain, 0f, 1f);
+            float smoke = Math.Clamp(Elements.Smoke[cell], 0f, 1f);
+
+            var wetIn = new float[4]
+            {
+                child.State.Walker.BestDistance,
+                child.State.Emotions.Curiosity,
+                child.State.Emotions.FearOfFalling,
+                smoke
+            };
+
+            var cloud = child.State.MindCloud;
+            int slot = child.Spec.Id == "son" ? 2 : child.Spec.Id == "daughter" ? 3 : 2;
+            float thirst = Home != null ? Home.ReadPerson(slot).Thirst : 0.15f;
+            float obsSalience = cloud != null && cloud.Observations.Count > 0
+                ? cloud.Observations[cloud.Observations.Count - 1].Salience
+                : 0.35f;
+            float salience = Math.Clamp(pain * 0.4f + warmth * 0.2f + smoke * 0.2f + obsSalience * 0.4f, 0f, 1f);
+            float cultural = cloud != null && cloud.RetrievedItems.Count > 0
+                ? cloud.RetrievedItems[cloud.RetrievedItems.Count - 1].Relevance
+                : 0.50f;
+            if (_liveMusicMod.TryGetValue(child.Spec.Id, out var mod) && CoordinateMilliseconds <= mod.ExpiresMs)
+                cultural = Math.Clamp((cultural + mod.Cultural) * 0.5f, 0f, 1f);
+            float uncertainty = cloud != null && cloud.Questions.Count > 0
+                ? cloud.Questions[cloud.Questions.Count - 1].Uncertainty
+                : 0.30f;
+            float livedConf = child.State.Library != null && child.State.Library.Count > 0
+                ? Math.Clamp(0.4f + child.State.BeliefAccuracy * 0.4f, 0.1f, 0.9f)
+                : 0.50f;
+
+            // Advance each child's independent wetware / callosum substrate concurrently with isolated arrays.
+            child.State.Walker.WritePose(SimSeconds, child.Pose);
+            child.Wetware.Step(Dt, wetIn);
+
+            var sil16 = new float[ArtificialCorpusCallosum.Dim];
+            sil16[0] = salience;
+            sil16[1] = pain;
+            sil16[2] = warmth;
+            sil16[3] = smoke;
+            sil16[4] = livedConf;
+            sil16[5] = child.State.Library != null ? Math.Clamp(child.State.Library.Count / 32f, 0f, 1f) : 0f;
+            sil16[6] = child.State.BeliefAccuracy;
+            sil16[7] = uncertainty;
+            sil16[8] = cultural;
+            sil16[9] = child.State.Emotions.Valence;
+            sil16[10] = child.State.Emotions.Arousal;
+            sil16[11] = child.State.Emotions.Frustration;
+            sil16[12] = child.Body.Energy;
+            sil16[13] = child.Body.Hunger;
+            sil16[14] = thirst;
+            sil16[15] = Math.Clamp(child.State.Walker.BestDistance * 0.25f, 0f, 1f);
+
+            if (child.State.Callosum != null && child.State.HybridWetware != null)
+            {
+                child.State.Callosum.StepBidirectional(child.State.HybridWetware, CoordinateMilliseconds, sil16, Dt);
+            }
+            else if (child.State.HybridWetware != null)
+            {
+                child.State.HybridWetware.Advance(
+                    Dt,
+                    child.Body.Energy,
+                    child.Body.Hunger,
+                    thirst,
+                    salience,
+                    cultural,
+                    livedConf,
+                    uncertainty,
+                    child.State.Emotions.Frustration);
+            }
+
+            return new WetwareStepPacket
+            {
+                WetIn = wetIn,
+                Silicon16 = sil16,
+                Thirst = thirst,
+                Salience = salience,
+                Cultural = cultural,
+                LivedConf = livedConf,
+                Uncertainty = uncertainty,
+                Frustration = child.State.Emotions.Frustration
+            };
+        }
+
+        void CommitChildWetwareStep(SimChild child, WetwareStepPacket packet)
+        {
+            // Deterministic commit point in sorted AgentId order; state already resides in isolated per-child objects.
+        }
+
         void StepChild(SimChild child, bool night, FamilyRoutine routine)
         {
             int cx, cy;
@@ -1185,41 +1377,7 @@ namespace DreamMachine.Sim
             if (pain > 1f) pain = 1f;
             float smoke = Elements.Smoke[cell];
             if (smoke > 1f) smoke = 1f;
-            child.State.Walker.WritePose(SimSeconds, child.Pose);
-            _wetIn[0] = child.State.Walker.BestDistance;
-            _wetIn[1] = child.State.Emotions.Curiosity;
-            _wetIn[2] = child.State.Emotions.FearOfFalling;
-            _wetIn[3] = smoke;
-            child.Wetware.Step(Dt, _wetIn);
             float[] brain = child.Wetware.Readout();
-            if (child.State.HybridWetware != null)
-            {
-                var cloud = child.State.MindCloud;
-                float thirst = Home != null ? Home.ReadPerson(ChildSlot(child) + 2).Thirst : 0.15f;
-                float obsSalience = cloud != null && cloud.Observations.Count > 0
-                    ? cloud.Observations[cloud.Observations.Count - 1].Salience
-                    : 0.35f;
-                float salience = Math.Clamp(pain * 0.4f + warmth * 0.2f + smoke * 0.2f + obsSalience * 0.4f, 0f, 1f);
-                float cultural = cloud != null && cloud.RetrievedItems.Count > 0
-                    ? cloud.RetrievedItems[cloud.RetrievedItems.Count - 1].Relevance
-                    : 0.50f;
-                float uncertainty = cloud != null && cloud.Questions.Count > 0
-                    ? cloud.Questions[cloud.Questions.Count - 1].Uncertainty
-                    : 0.30f;
-                float livedConf = child.State.Library != null && child.State.Library.Count > 0
-                    ? Math.Clamp(0.4f + child.State.BeliefAccuracy * 0.4f, 0.1f, 0.9f)
-                    : 0.50f;
-                child.State.HybridWetware.Advance(
-                    Dt,
-                    child.Body.Energy,
-                    child.Body.Hunger,
-                    thirst,
-                    salience,
-                    cultural,
-                    livedConf,
-                    uncertainty,
-                    child.State.Emotions.Frustration);
-            }
             bool meal = routine == FamilyRoutine.MorningMeal || routine == FamilyRoutine.EveningMeal;
             bool eat = Home != null ? Home.Ate(child.Spec.Id) : meal && child.Body.Hunger > 0.35f && !night;
             bool caregiverRest = false;

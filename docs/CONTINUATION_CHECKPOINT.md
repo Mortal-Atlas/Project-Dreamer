@@ -2,6 +2,34 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S6.12 — Deep Cognitive Convergence (Artificial Corpus Callosum, Bounded Parallelism & Runtime Audit Fixes)
+
+- **Artificial Corpus Callosum (`Assets/DreamMachine/Core/Wetware/ArtificialCorpusCallosum.cs`, `LifeCycle.cs`):**
+  - Implemented 16D multimodal vector exchange (`[0..3]` Sensory, `[4..7]` AssociativeMemory, `[8..11]` LanguageAffect, `[12..15]` ExecutiveMotor) across 6 experimental control modes (`BandwidthConstrained`, `Instantaneous`, `ScalarBridge`, `Frozen`, `Disconnected`, `SiliconOnly`) with strict single-identity cognition (Libraries I–III remain authoritative in Silicon).
+  - Enforced strict causal latency horizons (`AvailableAtMs <= currentSimMs` — premature reads increment `BlockedPrematureAccessCount` and return `false`), progressive dimension chunk delivery (`BandwidthFloatsPerStep`), trainable `16x16` encoder/decoder matrices with online reconstruction MSE tracking, and JSON `AgentPersistentState` serialization (`"callosum"`).
+- **Bounded Multithreaded Cognitive Execution (`Assets/DreamMachine/Core/Sim/ParallelCognitiveExecutor.cs`):**
+  - Implemented `ParallelCognitiveExecutor` supporting `SingleThreadedReference` vs `BoundedParallel` (`1..Environment.ProcessorCount`) with pre-sorted ordinal `AgentId` slot computation and deterministic sorted commit ordering (`daughter` -> `son`), reporting wall ms, CPU work ms, throughput/s, queue depth, and managed heap deltas.
+  - Verified bit-for-bit `StateHash()`, wetware spikes, elapsed ms, reconstruction MSE, and output vector equivalence across modes over multi-agent household runs.
+- **Runtime Convergence Audit Fixes (`WorldSimulation.cs`, `WorldCheckpoint.cs`, `MusicalEnvironment.cs`):**
+  - Eliminated duplicate `HybridWetware` advance inside `StepLiveLanguageMusicAndCulture`; consolidated wetware & callosum stepping into a single per-tick `ComputeChildWetwareStep` batch on `WorldSimulation.Tick()`.
+  - Added `MusicalEnvironment.AdvanceNoteIndices()` + `PerceiveCurrentAtEar(...)` and wired per-child spatial ear coordinates (`ComputeChildEarPosition`) instead of shared `Vector3.Zero`.
+  - Removed `utt.PhonemeSignature` bit-masking from acoustic synthesis proxy and atlas keys (`utt:f0_<Hz>_c<brightness>`); removed tick-modulo `CultureArchive` auto-publishing (`RecordVoluntaryCulturalAction` is explicit).
+  - Added per-child individualized sleep gating (`SetIndividualSleeping`, `IsIndividualSleeping`, `ConsolidateIndividualNight`) and backward-compatible `"S612"` checkpoint trailer persistence in `WorldCheckpoint.cs` (zero trailing bytes when idle).
+- **Real Decodable Media & Observatory (`DreamMediaVerifier.cs`, `CognitiveBridgeObservatoryWindow.cs`):**
+  - Implemented pure-C# `.NET Standard 2.1` lossless RGBA PNG writer, strict structural/CRC-32/Adler-32/filter decoder (`TryDecodeAndValidatePng`), SHA-256 spool attachment of verified PNG dream renders, honest local ComfyUI/LTX reachability probe (`ProbeLocalComfyUiStatus` -> offline status when unstarted, zero fabricated renders), and read-only `[MenuItem("Dream Machine/Cognitive Bridge Observatory")]`.
+- **Fresh Verification Results (`cfca9c6` -> S6.12):**
+  - Focused `.NET` (`--filter DeepCognitiveCallosumAndParallelTests`): **5 passed, 0 failed** (`1.01 s`), including 6-condition unfamiliar-object encounter telemetry:
+    - `SiliconOnly`: `Sent=0`, `Completed=0`, `ActiveDims=0`, `ReconMSE=0.3281`, `Spikes=0`
+    - `Disconnected`: `Sent=0`, `Completed=0`, `ActiveDims=0`, `ReconMSE=0.3281`, `Spikes=0`
+    - `ScalarBridge`: `Sent=72`, `Completed=70`, `ActiveDims=1`, `ReconMSE=0.3228`, `Spikes=14219`
+    - `Frozen`: `Sent=72`, `Completed=68`, `ActiveDims=16`, `ReconMSE=0.2942`, `Spikes=15655`
+    - `Instantaneous`: `Sent=72`, `Completed=72`, `ActiveDims=16`, `ReconMSE=0.0000`, `Spikes=16851`
+    - `BandwidthConstrained`: `Sent=72`, `Completed=68`, `ActiveDims=16`, `ReconMSE=0.0000`, `Spikes=16637`
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **354 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): `5,564.3 ticks/s` (`278.22x` sim/wall speed, 4 agents, 2,000 ticks in `0.359 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `0` missing `.meta`, `0` duplicate GUIDs.
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=358, passed=355, failed=0, skipped=3** (`[Explicit]` benchmarks), verified cleanly in `s612_editmode.xml`. Open Unity Editor (`dreamer-integration@4962fe65a49df859`) refreshed & recompiled with `0` C# compiler errors (`UnityAI NoSubscription` external HTTP banner excluded).
+
 ## V9 Slice S6 Increment 3 (S6.8, S6.9 & S6.11) — Integrated Continuous Existence & Acceptance Verification
 
 - **End-to-End Integrated S6 Session (`Assets/DreamMachine/Tests/EditMode/IntegratedS6AcceptanceTests.cs`):**
