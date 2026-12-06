@@ -2,6 +2,20 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S4.2 — Functional object execution, prerequisite gating & general cognitive runner
+
+- **General Operational Engine (`FunctionalUniverseEngine.cs`):**
+  - Implemented `IUniverseEnvironment` over `UniverseWorldState` with location transitions (`move-to`), surface inspection (`inspect`), upstream component-graph continuity & power probing (`probe`), loose connection restoration (`reseat`), prerequisite-gated replacement (`replace-part` requiring accessible spare part / tool), and true operational testing (`operate`).
+  - Surface consequences and component indicators update strictly from component-link propagation without exposing `InternalFaultCode` to learners.
+- **Persistent Cognitive Loop Adapter (`UniverseCognitiveRunner`):**
+  - Connected `AgentPersistentState` (S1 `PersonalPossibilityNavigator`, S2 `MindCloud` / `HumanExpressionLibrary` / `LibraryThree` / `LibraryAblationMask`, S3 optional 128-cell `ReciprocalWetwareBridge`) to any `IUniverseEnvironment` without household-specific hardcoding.
+- **Fresh Verification Results (`1b7261c` -> S4.2):**
+  - Focused `.NET` (`--filter FunctionalUniverseExecutionTests`): **2 passed, 0 failed** (verified missing spare-part prerequisite blocking, loose preamp reseat + damaged stage replacement restoring healthy amplifier output, and end-to-end cognitive predictions/wetware updates/Library III revisions without hidden-fault leakage).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --verbosity minimal`): **318 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`dotnet run --project dotnet/DreamMachine.Cli -c Release --no-restore -- --benchmark`): 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.320 s` (`6,257.6 ticks/s`, `312.88x`).
+  - Unity `6000.3.19f1` batchmode EditMode (unoccupied `D:\Games\Project Dreamer\dreamer-p1c-audit`): **total=322, passed=319, failed=0, skipped=3** (`[Explicit]` benchmarks), `UNITY_EXIT=0`, evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s4-2-editmode-results.xml`.
+- **Next Increment:** **S4.3** (Scene Director declarative schema, validation, natural-language translation adapter, and world builder).
+
 ## V9 Slice S4.1 — General entity, action & world contracts; lifetime-safe 64-bit clocks
 
 - **64-Bit Lifetime Clocks & Migration (`SyntheticWetware.cs`, `ReciprocalWetwareBridge.cs`):**
