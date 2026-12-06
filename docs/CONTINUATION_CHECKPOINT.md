@@ -2,6 +2,22 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S5 Increment 2 (S5.2 + S5.3) — Embodied Vocal Learning, Oral Skin Topology, Personal Linguistic Atlas & Observatory
+
+- **Internal Oral Topological Skin & Independent Vocal Learning (`Assets/DreamMachine/Core/Audio/OralVocalLearning.cs`, `LifeCycle.cs`):**
+  - Added 10-region `OralSensoryFrame` (`TongueTip`, `TongueBody`, `HardPalate`, `SoftPalate`, `InnerCheeks`, `Lips`, `TeethAndGums`, `JawArticulation`, `VocalFolds`, `ThroatRespiration`) capturing contact pressure, proprioception, airflow velocity, and vibration across infant-to-adult growth while explicitly documenting physical waveguide synthesis vs engineered approximations.
+  - Implemented closed-loop `VocalDevelopmentState` (`PracticeTargetAcoustic`: hear `AcousticSignature` -> attempt `PinkTrombone`/`VoiceSynth` waveform synthesis -> feel oral feedback -> hear self waveform -> compare F0/ZCR/brightness/RMS/nasality -> adjust motor parameters -> store `LearnedArticulation`) without exposing hidden teacher articulatory parameters (`MatureSpeechAssisted = false` by default). Verified distinct articulatory solutions across individuals (`Arthur` vs `Alice`) and progression across developmental stages (`Babbling`..`Singing`).
+- **Personal Linguistic Atlas & Read-Only Unity Linguistic Observatory (`PersonalLinguisticAtlas.cs`, `LinguisticObservatoryWindow.cs`):**
+  - Added 8-dimensional `PersonalLinguisticAtlas` with interactive 3D projection, weighted associative edges, polysemy/contradiction tracking (`ReviseMeaning`), multimodal provenance (`ExperienceOrigin`), and strict separation between raw `UsageFrequency` and grounded `Comprehension`. Kept strictly distinct from the three cognitive libraries (`LifeCycle.cs` JSON round-trip verified).
+  - Added read-only `[MenuItem("Dream Machine/Linguistic Observatory")]` (`LinguisticObservatoryWindow.cs`) supporting 3D mouse-orbit rotation/zoom, 7 `AtlasVisualizationMetric`s, pronunciation history inspection, read-only `PinkTrombone` audition, contradiction/revision inspection, and individual comparisons over `CaptureReadOnlySnapshot()`.
+- **Fresh Verification Results (`0d3be4d` -> S5 Increment 2):**
+  - Focused `.NET` (`--filter VocalAndLinguisticAtlasTests`): **4 passed, 0 failed** (`1.99 s`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **333 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): `7,592.1 ticks/s` (`379.60x`, 4 agents, 2,000 ticks in `0.263 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `0` missing `.meta`, `0` duplicate GUIDs (`330` GUIDs).
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=337, passed=334, failed=0, skipped=3** (`[Explicit]` benchmarks), evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s5-inc2-editmode-results.xml`. Open interactive Unity Editor refreshed & compiled cleanly with `0` C# errors.
+- **Next S5 Increments:** **S5.4–S5.5** (Symphonic Neural Architecture rich temporal streams + classical music exposure & experiments) and **S5.7–S5.12** (emergent culture & archive, Legacy Archive & Artificial Inheritance Genome, generational reproduction, canon events/permutations, consolidation & rebirth).
+
 ## V9 Slice S5 Increment 1 (S5.1 + Early S5.6) — Expandable 3+ Pair Society, DreamArchive & Unity Dream Observatory
 
 - **Expandable Population & Multi-Pair Society (`Society.cs`, `ExpandableSociety.cs`, `LocalDreamSpool.cs`, `LibraryObservatoryWindow.cs`):**

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using DreamMachine.Affect;
+using DreamMachine.Audio;
 using DreamMachine.Physiology;
 using DreamMachine.Body;
 using DreamMachine.Libraries;
@@ -95,6 +96,8 @@ namespace DreamMachine.Development
         public MindCloud MindCloud;
         public ReciprocalWetwareBridge HybridWetware;
         public DreamArchive Dreams;
+        public VocalDevelopmentState VocalDevelopment;
+        public PersonalLinguisticAtlas LinguisticAtlas;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -158,6 +161,18 @@ namespace DreamMachine.Development
         {
             if (Dreams == null) Dreams = new DreamArchive();
             return Dreams;
+        }
+
+        public VocalDevelopmentState EnsureVocalDevelopment()
+        {
+            if (VocalDevelopment == null) VocalDevelopment = new VocalDevelopmentState(BirthSeed);
+            return VocalDevelopment;
+        }
+
+        public PersonalLinguisticAtlas EnsureLinguisticAtlas()
+        {
+            if (LinguisticAtlas == null) LinguisticAtlas = new PersonalLinguisticAtlas(AgentId ?? "", BirthSeed);
+            return LinguisticAtlas;
         }
 
         public ReciprocalWetwareBridge EnableHybridWetware(
@@ -264,6 +279,8 @@ namespace DreamMachine.Development
             if (MindCloud != null) snapshot["mindCloud"] = MindCloud.ToData();
             if (HybridWetware != null) snapshot["hybridWetware"] = HybridWetware.ToData();
             if (Dreams != null && Dreams.Episodes.Count > 0) snapshot["dreams"] = Dreams.ToData();
+            if (VocalDevelopment != null) snapshot["vocalDevelopment"] = VocalDevelopment.ToData();
+            if (LinguisticAtlas != null) snapshot["linguisticAtlas"] = LinguisticAtlas.ToData();
             return snapshot;
         }
 
@@ -339,6 +356,10 @@ namespace DreamMachine.Development
                 state.HybridWetware = ReciprocalWetwareBridge.FromData(MiniJson.AsObject(hybridWetware));
             if (data.TryGetValue("dreams", out var dreamsObj) && dreamsObj != null)
                 state.Dreams = DreamArchive.FromData(MiniJson.AsObject(dreamsObj));
+            if (data.TryGetValue("vocalDevelopment", out var vocalObj) && vocalObj != null)
+                state.VocalDevelopment = VocalDevelopmentState.FromData(MiniJson.AsObject(vocalObj));
+            if (data.TryGetValue("linguisticAtlas", out var atlasObj) && atlasObj != null)
+                state.LinguisticAtlas = PersonalLinguisticAtlas.FromData(MiniJson.AsObject(atlasObj));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);
