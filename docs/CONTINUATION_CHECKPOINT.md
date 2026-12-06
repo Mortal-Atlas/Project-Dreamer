@@ -2,6 +2,31 @@
 
 Updated December 6, 2026.
 
+## Architectural Addition — Biological Connectome Bootstrapping and Functional Adaptation
+
+- **Biological Graph Schema, FlyWire Importer & Controls (`Assets/DreamMachine/Core/Wetware/ConnectomeGraph.cs`):**
+  - Implemented versioned `ConnectomeManifest` (`DatasetName`, `DatasetVersion`, `Sha256`, `ProvenanceKind`, `Attribution`, `SourceRegions`, `KnownAssumptions`, `UnknownParameters`) and `ConnectomeGraph`.
+  - Implemented `FlyWireConnectomeImporter.ImportFromTables` for CSV/TSV edge (`pre_root_id`, `post_root_id`, `syn_count`, `nt_type`) and neuron (`root_id`, `super_class`, `cell_type`, `neuropil`, `nt_type`) tables with SHA-256 verification and explicit parameter gaps.
+  - Because no raw FlyWire v783 export CSV/TSV is bundled in the repository, added `BuildMushroomBodyCentralComplexFixture` (96 neurons covering MB associative expansion/readout/modulatory + CX compass-ring/opponent/action-selection motifs), strictly tagged `ConnectomeProvenanceKind.CanonicalMotifFixture` rather than claiming raw FlyWire v783 origin.
+  - Implemented `CreateDegreeMatchedRandomizedControl` via directed double-edge swaps preserving exact per-neuron in/out degrees and edge sign multiset while rewiring circuit topology, plus `ConnectomeAdapter.AdaptForHumanoidSquire` stripping insect-specific sensory/motor tags (`olfactory`, `antennal`, `proboscis`, `wing`, etc.) and mapping channels onto species-independent Squire interfaces.
+- **Developmentally Plastic Wetware Substrate (`Assets/DreamMachine/Core/Wetware/ConnectomeSubstrateBackend.cs`, `ReciprocalWetwareBridge.cs`, `LifeCycle.cs`):**
+  - Implemented `ConnectomeSubstrateBackend : INeuralSubstrateBackend` with 64-bit `ElapsedMilliseconds` (`long`), homeostatic rate regulation, neuromodulated weight eligibility updates, activity-dependent synaptic pruning (`PrunedEdgeCount`) & bounded sprouting (`SproutedEdgeCount`), `StructuralDivergenceFrom(...)`, and exact binary checkpointing (`"CNTM"` v1).
+  - Extended `ReciprocalWetwareBridge` with `WetwareBackendKind`, `"backendKind"` checkpoint serialization (defaulting to `SyntheticLattice` for backward compatibility), and `AgentPersistentState.EnableConnectomeWetware(...)` while preserving strict three-library architecture (I/II/III) and individual identity.
+- **Honest 6-Condition Controlled Telemetry (`ConnectomeBootstrappingTests.cs`, 1,200 household ticks + 8 universe steps, seed 41):**
+  - `SiliconOnly`: `hhDecisions=4`, `hhCompleted=4`, `hhBrier=0.2500`, `hhL3=6`, `hhSpikes=0`, `pruned=0`, `sprouted=0`, `wallMs=192.3` | `uniDecisions=8`, `uniL3=2`
+  - `SyntheticLattice`: `hhDecisions=4`, `hhCompleted=4`, `hhBrier=0.2505`, `hhL3=6`, `hhSpikes=431,969`, `pruned=0`, `sprouted=0`, `wallMs=333.8` | `uniDecisions=8`, `uniL3=1`
+  - `UnmodifiedConnectome`: `hhDecisions=4`, `hhCompleted=4`, `hhBrier=0.2546`, `hhL3=6`, `hhSpikes=422,721`, `pruned=0`, `sprouted=0`, `wallMs=293.1` | `uniDecisions=8`, `uniL3=1`
+  - `DegreeMatchedRandomConnectome`: `hhDecisions=4`, `hhCompleted=4`, `hhBrier=0.2541`, `hhL3=6`, `hhSpikes=439,216`, `pruned=0`, `sprouted=0`, `wallMs=293.6` | `uniDecisions=8`, `uniL3=1`
+  - `AdaptedFixedConnectome`: `hhDecisions=4`, `hhCompleted=4`, `hhBrier=0.2536`, `hhL3=6`, `hhSpikes=443,644`, `pruned=0`, `sprouted=0`, `wallMs=298.3` | `uniDecisions=8`, `uniL3=1`
+  - `AdaptedPlasticConnectome`: `hhDecisions=4`, `hhCompleted=4`, `hhBrier=0.2519`, `hhL3=6`, `hhSpikes=461,108`, `pruned=0`, `sprouted=8`, `wallMs=442.1` | `uniDecisions=8`, `uniL3=1`
+  - Preserves neutral short-horizon outcome honestly without claiming biological equivalence or superior intelligence over silicon-only baselines.
+- **Fresh Verification Results (`29bf44a` -> Connectome Bootstrapping):**
+  - Focused `.NET` (`--filter ConnectomeBootstrappingTests`): **4 passed, 0 failed** (`3.18 s`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **326 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): `7,478.8 ticks/s` (`373.94x`, 4 agents, 2,000 ticks in `0.267 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `0` missing `.meta`, `0` duplicate GUIDs (`322` GUIDs).
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=330, passed=327, failed=0, skipped=3** (`[Explicit]` benchmarks), evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\connectome-editmode-results.xml`. Open interactive Unity Editor (`PID 37176`, `dreamer-integration@4962fe65a49df859`) refreshed & compiled cleanly with 0 C# errors.
+
 ## V9 Slice S4 Complete (S4.4–S4.6) — Executable prior-life runner, festival & station scenarios, researcher modes
 
 - **Executable Prior-Life History Runner (`DevelopmentalHistoryRunner.cs`):**

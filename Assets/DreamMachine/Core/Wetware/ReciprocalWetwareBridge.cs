@@ -15,6 +15,15 @@ namespace DreamMachine.Wetware
         DisconnectedWetware = 4
     }
 
+    public enum WetwareBackendKind : byte
+    {
+        SyntheticLattice = 0,
+        ConnectomeUnmodified = 1,
+        ConnectomeDegreeMatchedRandom = 2,
+        ConnectomeAdaptedFixed = 3,
+        ConnectomeAdaptedPlastic = 4
+    }
+
     public readonly struct WetwareReadoutSignal
     {
         public readonly bool Active;
@@ -129,6 +138,8 @@ namespace DreamMachine.Wetware
         public string OwnerAgentId { get; }
         public int OwnerBirthSeed { get; }
         public WetwareBridgeMode Mode { get; }
+        public WetwareBackendKind BackendKind { get; }
+        public INeuralSubstrateBackend Backend => _backend;
         public int NeuronCount => _backend.Neurons;
         public int Connections => _backend.Connections;
         public long ElapsedMilliseconds => _backend.ElapsedMilliseconds;
@@ -159,9 +170,32 @@ namespace DreamMachine.Wetware
             OwnerAgentId = ownerAgentId;
             OwnerBirthSeed = ownerBirthSeed;
             Mode = mode;
+            BackendKind = WetwareBackendKind.SyntheticLattice;
             bool plasticSubstrate = mode == WetwareBridgeMode.ReciprocalPlastic;
             int substrateSeed = ownerBirthSeed ^ unchecked((int)0x57E7B12E);
             _backend = new SyntheticWetwareBackend(neuronCount, substrateSeed, plasticSubstrate);
+            _shamState = (uint)(ownerBirthSeed ^ 0x51A0999);
+            if (_shamState == 0u) _shamState = 1u;
+
+            InitializeWeights(ownerBirthSeed);
+            RefreshPopulationRates();
+        }
+
+        public ReciprocalWetwareBridge(
+            string ownerAgentId,
+            int ownerBirthSeed,
+            WetwareBridgeMode mode,
+            INeuralSubstrateBackend customBackend,
+            WetwareBackendKind backendKind)
+        {
+            if (string.IsNullOrWhiteSpace(ownerAgentId))
+                throw new ArgumentException("Owner agent id is required.", nameof(ownerAgentId));
+            _backend = customBackend ?? throw new ArgumentNullException(nameof(customBackend));
+
+            OwnerAgentId = ownerAgentId;
+            OwnerBirthSeed = ownerBirthSeed;
+            Mode = mode;
+            BackendKind = backendKind;
             _shamState = (uint)(ownerBirthSeed ^ 0x51A0999);
             if (_shamState == 0u) _shamState = 1u;
 
@@ -173,12 +207,14 @@ namespace DreamMachine.Wetware
             string ownerAgentId,
             int ownerBirthSeed,
             WetwareBridgeMode mode,
+            WetwareBackendKind backendKind,
             INeuralSubstrateBackend backend,
             uint shamState)
         {
             OwnerAgentId = ownerAgentId;
             OwnerBirthSeed = ownerBirthSeed;
             Mode = mode;
+            BackendKind = backendKind;
             _backend = backend;
             _shamState = shamState == 0u ? 1u : shamState;
             RefreshPopulationRates();
@@ -380,6 +416,7 @@ namespace DreamMachine.Wetware
                 { "ownerAgentId", OwnerAgentId },
                 { "ownerBirthSeed", OwnerBirthSeed },
                 { "mode", (int)Mode },
+                { "backendKind", (int)BackendKind },
                 { "neurons", NeuronCount },
                 { "partialCreditMs", PartialTimeCreditMs },
                 { "totalStepsMs", TotalStepsMs },
@@ -407,11 +444,16 @@ namespace DreamMachine.Wetware
             string ownerId = MiniJson.AsString(data["ownerAgentId"]);
             int birthSeed = MiniJson.AsInt(data["ownerBirthSeed"]);
             var mode = (WetwareBridgeMode)MiniJson.AsInt(data["mode"]);
+            var backendKind = data.TryGetValue("backendKind", out object bk)
+                ? (WetwareBackendKind)MiniJson.AsInt(bk)
+                : WetwareBackendKind.SyntheticLattice;
             int shamState = data.TryGetValue("shamState", out object sh) ? MiniJson.AsInt(sh) : (birthSeed ^ 0x51A0999);
             byte[] rawBackend = Convert.FromBase64String(MiniJson.AsString(data["backendStateB64"]));
-            SyntheticWetwareBackend backend = SyntheticWetwareBackend.RestoreState(rawBackend);
+            INeuralSubstrateBackend backend = backendKind == WetwareBackendKind.SyntheticLattice
+                ? (INeuralSubstrateBackend)SyntheticWetwareBackend.RestoreState(rawBackend)
+                : ConnectomeSubstrateBackend.RestoreState(rawBackend);
 
-            var bridge = new ReciprocalWetwareBridge(ownerId, birthSeed, mode, backend, (uint)shamState)
+            var bridge = new ReciprocalWetwareBridge(ownerId, birthSeed, mode, backendKind, backend, (uint)shamState)
             {
                 PartialTimeCreditMs = data.TryGetValue("partialCreditMs", out object pc) ? Convert.ToDouble(pc, CultureInfo.InvariantCulture) : 0.0,
                 TotalStepsMs = data.TryGetValue("totalStepsMs", out object ts) ? Convert.ToInt64(ts, CultureInfo.InvariantCulture) : 0L,

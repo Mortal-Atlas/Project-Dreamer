@@ -161,6 +161,23 @@ namespace DreamMachine.Development
             return HybridWetware;
         }
 
+        public ReciprocalWetwareBridge EnableConnectomeWetware(
+            ConnectomeGraph graph,
+            WetwareBridgeMode mode,
+            WetwareBackendKind backendKind,
+            bool enableDevelopmentalPlasticity = false)
+        {
+            bool plasticSubstrate = mode == WetwareBridgeMode.ReciprocalPlastic;
+            int substrateSeed = BirthSeed ^ 0x434E544D;
+            var backend = new ConnectomeSubstrateBackend(
+                graph,
+                substrateSeed,
+                plastic: plasticSubstrate,
+                developmentalPlasticity: plasticSubstrate && enableDevelopmentalPlasticity);
+            HybridWetware = new ReciprocalWetwareBridge(AgentId ?? "", BirthSeed, mode, backend, backendKind);
+            return HybridWetware;
+        }
+
         public float BeliefAccuracy
         {
             get { return BeliefsTried == 0 ? 0f : (float)BeliefsCorrect / BeliefsTried; }
