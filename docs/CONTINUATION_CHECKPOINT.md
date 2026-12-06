@@ -2,6 +2,28 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S3 — Reciprocal silicon–wetware cognitive bridge (128-cell opt-in)
+
+- **Reciprocal Substrate & Clock Synchronization (`ReciprocalWetwareBridge.cs`, `WorldSimulation.cs`, `LifeCycle.cs`):**
+  - Added opt-in per-Squire `AgentPersistentState.HybridWetware` (`ReciprocalWetwareBridge`, default 128 cells via `INeuralSubstrateBackend` / `SyntheticWetwareBackend`, keeping `32..100,000` scalability intact) with immutable `OwnerAgentId` and `OwnerBirthSeed`, partial millisecond time credit (`PartialTimeCreditMs`), and binary state persistence inside JSON checkpoints (`CaptureCheckpoint`/`RestoreCheckpoint`).
+  - Advanced on authoritative simulation time (`WorldSimulation.StepChild`) from grounded local physiology, sensation (`pain`/`warmth`/`smoke`/`MindCloud`), retrieved cultural priors, Library III confidence, uncertainty, and frustration, while preserving legacy `HebbianWetware` unmodified as a distinct control.
+- **Bidirectional Trainable Coupling & Outcome Provenance (`PossibilityNavigation.cs`, `HouseholdLife.cs`):**
+  - Trainable `4x6` encoder and `4x4` readout (`WetwareReadoutSignal`) causally shift `LiveDecisionCoordinate`, Library II candidate generation (`FollowUpVerifyFirst` / `FollowUpCounterexampleProbe`), and pre-action confidence before prediction commitment, while `RecordNavigationOutcome` applies outcome-modulated plasticity (`ApplyExperiencedOutcome`) bound to unique `ExecutedActionId` and Library III record IDs.
+- **Matched 5-Condition Telemetry (`HybridWetwareBridgeTests.cs`, 1,600 ticks, seed 41, 128 cells):**
+  - `SiliconOnly`: `decisions=5`, `completions=5`, `meanBrier=0.2245`, `l3Books=6`, `spikes=0`, `plasticUpdates=0`, `wallMs=237.9`
+  - `ReciprocalPlastic`: `decisions=5`, `completions=5`, `meanBrier=0.2250`, `l3Books=6`, `spikes=580,258`, `plasticUpdates=5`, `wallMs=435.3`
+  - `FrozenWetware`: `decisions=5`, `completions=5`, `meanBrier=0.2260`, `l3Books=6`, `spikes=529,916`, `plasticUpdates=0`, `wallMs=352.3`
+  - `ShamReadout`: `decisions=5`, `completions=5`, `meanBrier=0.2331`, `l3Books=6`, `spikes=529,916`, `plasticUpdates=0`, `wallMs=139.6`
+  - `DisconnectedWetware`: `decisions=5`, `completions=5`, `meanBrier=0.2245`, `l3Books=6`, `spikes=0`, `plasticUpdates=0`, `wallMs=115.5`
+  - Preserves neutral short-horizon accuracy outcome honestly: bidirectional causal coupling and outcome plasticity are verified, without claiming superiority over silicon-only on 5 household decisions.
+- **Fresh Verification Results (`58bcb67` -> S3):**
+  - Focused `.NET` (`--filter HybridWetwareBridgeTests`): **3 passed, 0 failed**.
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo --verbosity minimal`): **313 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`dotnet run --project dotnet/DreamMachine.Cli -c Release --no-restore -- --benchmark`): 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.263 s` (`7,602.4 ticks/s`, `380.12x`).
+  - Asset metadata check: `0` duplicate GUIDs, `0` missing `.meta`, `0` orphan `.meta`.
+  - Unity `6000.3.19f1` batchmode EditMode (unoccupied `D:\Games\Project Dreamer\dreamer-p1c-audit`): **total=317, passed=314, failed=0, skipped=3** (`[Explicit]` benchmarks), `UNITY_EXIT=0`, evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s3-editmode-results.xml`.
+- **Outstanding Architectural Gaps & Next Focus:** Preserved as explicit open requirements: (1) S2's workshop context is a unit-level demonstration and still requires **S4 Scene Director** to generate functional simulated worlds where Squires encounter and learn from real consequences; (2) `ILocalExpressionTransport` still requires a concrete runtime local-LLM backend alongside its offline fallback; (3) individualized sleep (`§20.29`), full spoken conversation (`§20.30`), native Day 3 / Block A (`§20.28`), and Scene Director (`S4`) remain active next tracks.
+
 ## V9 Slice S2 Complete (S2.3–S2.7) & Unity Compilation Recovery
 
 - **Unity Compilation Recovery:** Diagnosed why `D:\Games\Project Dreamer\dreamer-integration` reported 16 errors on reopen (`MotionLimb`, `MotionLimbCount`, `StepContactAge`, `StepBody`, `StepGrip`, `GetMattressSupport` missing + incomplete `LibraryObservatory` wiring): `Assets/DreamMachine/Unity/EmbodimentDriver.cs` had been externally overwritten at 10:43 AM with the older 120,593-byte `dreamer-playverify` copy. Restored authoritative 126,818-byte `EmbodimentDriver.cs` from `HEAD` (`11213f8`), confirmed `PID 37176` is running against `D:\Games\Project Dreamer\dreamer-integration`, and completed `LifeCycle.cs` / `HouseholdLife.cs` S2 wiring.

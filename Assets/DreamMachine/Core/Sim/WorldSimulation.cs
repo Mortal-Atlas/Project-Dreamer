@@ -947,6 +947,34 @@ namespace DreamMachine.Sim
             _wetIn[3] = smoke;
             child.Wetware.Step(Dt, _wetIn);
             float[] brain = child.Wetware.Readout();
+            if (child.State.HybridWetware != null)
+            {
+                var cloud = child.State.MindCloud;
+                float thirst = Home != null ? Home.ReadPerson(ChildSlot(child) + 2).Thirst : 0.15f;
+                float obsSalience = cloud != null && cloud.Observations.Count > 0
+                    ? cloud.Observations[cloud.Observations.Count - 1].Salience
+                    : 0.35f;
+                float salience = Math.Clamp(pain * 0.4f + warmth * 0.2f + smoke * 0.2f + obsSalience * 0.4f, 0f, 1f);
+                float cultural = cloud != null && cloud.RetrievedItems.Count > 0
+                    ? cloud.RetrievedItems[cloud.RetrievedItems.Count - 1].Relevance
+                    : 0.50f;
+                float uncertainty = cloud != null && cloud.Questions.Count > 0
+                    ? cloud.Questions[cloud.Questions.Count - 1].Uncertainty
+                    : 0.30f;
+                float livedConf = child.State.Library != null && child.State.Library.Count > 0
+                    ? Math.Clamp(0.4f + child.State.BeliefAccuracy * 0.4f, 0.1f, 0.9f)
+                    : 0.50f;
+                child.State.HybridWetware.Advance(
+                    Dt,
+                    child.Body.Energy,
+                    child.Body.Hunger,
+                    thirst,
+                    salience,
+                    cultural,
+                    livedConf,
+                    uncertainty,
+                    child.State.Emotions.Frustration);
+            }
             bool meal = routine == FamilyRoutine.MorningMeal || routine == FamilyRoutine.EveningMeal;
             bool eat = Home != null ? Home.Ate(child.Spec.Id) : meal && child.Body.Hunger > 0.35f && !night;
             bool caregiverRest = false;

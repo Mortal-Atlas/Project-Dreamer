@@ -93,6 +93,7 @@ namespace DreamMachine.Development
         public LibraryAblationMask LibraryMasks;
         public PossibilityNavigationState Navigation;
         public MindCloud MindCloud;
+        public ReciprocalWetwareBridge HybridWetware;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -150,6 +151,14 @@ namespace DreamMachine.Development
         {
             if (MindCloud == null) MindCloud = new MindCloud();
             return MindCloud;
+        }
+
+        public ReciprocalWetwareBridge EnableHybridWetware(
+            WetwareBridgeMode mode,
+            int neuronCount = ReciprocalWetwareBridge.DefaultNeuronCount)
+        {
+            HybridWetware = new ReciprocalWetwareBridge(AgentId ?? "", BirthSeed, mode, neuronCount);
+            return HybridWetware;
         }
 
         public float BeliefAccuracy
@@ -229,6 +238,7 @@ namespace DreamMachine.Development
             if (LibraryMasks != LibraryAblationMask.None) snapshot["libraryMasks"] = (int)LibraryMasks;
             if (Navigation != null) snapshot["navigation"] = Navigation.ToData();
             if (MindCloud != null) snapshot["mindCloud"] = MindCloud.ToData();
+            if (HybridWetware != null) snapshot["hybridWetware"] = HybridWetware.ToData();
             return snapshot;
         }
 
@@ -300,6 +310,8 @@ namespace DreamMachine.Development
                 state.Navigation = PossibilityNavigationState.FromData(MiniJson.AsObject(navigation));
             if (data.TryGetValue("mindCloud", out var mindCloud) && mindCloud != null)
                 state.MindCloud = MindCloud.FromData(MiniJson.AsObject(mindCloud));
+            if (data.TryGetValue("hybridWetware", out var hybridWetware) && hybridWetware != null)
+                state.HybridWetware = ReciprocalWetwareBridge.FromData(MiniJson.AsObject(hybridWetware));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

@@ -355,9 +355,12 @@ namespace DreamMachine.Sim
                     nav.ActiveFollowUpMode = activeCand.FollowUpMode;
 
                     BeliefRecord itemMem = p.Child.State.Library.GetOrNull("home:nav:item:" + chosen);
-                    float pChance = itemMem != null
+                    float baseChance = itemMem != null
                         ? Math.Clamp(itemMem.Confidence, 0.08f, 0.95f)
                         : Math.Clamp((p.SoloSuccesses[chosen] + 1f) / (p.SoloSuccesses[chosen] + p.Failed[chosen] + 2f), 0.10f, 0.90f);
+                    float pChance = context.WetwareSignal.Active
+                        ? Math.Clamp(baseChance + context.WetwareSignal.ConfidenceDelta, 0.05f, 0.96f)
+                        : baseChance;
                     trace.PredictedSuccessChance = pChance;
                     cloud.AttentionTarget = ItemName(chosen);
                     cloud.SetGoal(tick, "goal:" + actionId, chosen, (int)activity, best, activeCand.Statement);
@@ -434,7 +437,8 @@ namespace DreamMachine.Sim
                 VariationNonce = nav.DecisionSequence,
                 MaskLibraryOne = (masks & LibraryAblationMask.MaskLibraryOne) != 0,
                 MaskLibraryTwo = (masks & LibraryAblationMask.MaskLibraryTwo) != 0,
-                MaskLibraryThree = (masks & LibraryAblationMask.MaskLibraryThree) != 0
+                MaskLibraryThree = (masks & LibraryAblationMask.MaskLibraryThree) != 0,
+                WetwareSignal = p.Child.State.HybridWetware != null ? p.Child.State.HybridWetware.ComputeReadout(tick) : default
             };
 
             HumanExpressionLibrary exprLib = !context.MaskLibraryOne ? p.Child.State.EnsureHumanExpression() : null;
@@ -622,6 +626,7 @@ namespace DreamMachine.Sim
                 contradiction);
 
             nav.UpdateAtlasWeight("home:" + activity + ":" + ItemName(item), success ? 0.06f : -0.05f);
+            p.Child.State.HybridWetware?.ApplyExperiencedOutcome(trace.ExecutedActionId, recordId, success, trace.PredictedSuccessChance);
 
             trace.LifecycleStatus = lifecycleStatus;
             trace.LifecycleReason = string.IsNullOrEmpty(lifecycleReason) ? (success ? "completed" : "failed") : lifecycleReason;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using DreamMachine.Util;
+using DreamMachine.Wetware;
 
 namespace DreamMachine.Libraries
 {
@@ -155,6 +156,7 @@ namespace DreamMachine.Libraries
         public bool MaskLibraryOne;
         public bool MaskLibraryTwo;
         public bool MaskLibraryThree;
+        public WetwareReadoutSignal WetwareSignal;
         public readonly List<AffordanceCue> Affordances = new List<AffordanceCue>();
         public readonly List<string> RetrievedLibraryOneSources = new List<string>();
         public readonly List<string> RetrievedLibraryThreeIds = new List<string>();
@@ -191,6 +193,12 @@ namespace DreamMachine.Libraries
                     h = h * 31 + LibraryTwo.StableHash(RetrievedLibraryThreeIds[i]);
                 for (int i = 0; i < WorkingHypotheses.Count; i++)
                     h = h * 31 + LibraryTwo.StableHash(WorkingHypotheses[i]);
+                if (WetwareSignal.Active)
+                {
+                    h = h * 31 + (int)Math.Round(WetwareSignal.ExplorationBias * 100f);
+                    h = h * 31 + (int)Math.Round(WetwareSignal.VerificationDrive * 100f);
+                    h = h * 31 + (int)Math.Round(WetwareSignal.ConfidenceDelta * 100f);
+                }
                 return h;
             }
         }
@@ -664,18 +672,21 @@ namespace DreamMachine.Libraries
                     provenanceCode = 4;
                     priority += 0.90f;
                 }
-                else if (highUncertainty || (!context.MaskLibraryThree && cue.FailureCount > cue.SuccessCount))
+                else if (highUncertainty ||
+                         (context.WetwareSignal.Active && context.WetwareSignal.VerificationDrive >= 0.48f) ||
+                         (!context.MaskLibraryThree && cue.FailureCount > cue.SuccessCount))
                 {
                     followUp = FollowUpVerifyFirst;
                     provenanceCode = 5;
                     float l3Boost = context.MaskLibraryThree ? 0.20f : Math.Min(0.45f, cue.LibraryThreeConfidence * 0.40f);
-                    priority += 0.65f + l3Boost;
+                    priority += 0.65f + l3Boost + (context.WetwareSignal.Active ? context.WetwareSignal.VerificationDrive * 0.20f : 0f);
                 }
-                else if (novelCuriosity && cue.PracticeCount == 0)
+                else if ((novelCuriosity || (context.WetwareSignal.Active && context.WetwareSignal.ExplorationBias > 0.05f)) &&
+                         cue.PracticeCount == 0)
                 {
                     followUp = FollowUpCounterexampleProbe;
                     provenanceCode = 6;
-                    priority += 0.70f * context.Curiosity;
+                    priority += 0.70f * context.Curiosity + (context.WetwareSignal.Active ? context.WetwareSignal.ExplorationBias : 0f);
                 }
 
                 if (cautiousEnergy)
@@ -836,12 +847,17 @@ namespace DreamMachine.Libraries
                   (context.MaskLibraryThree || cue.LibraryThreeSeen <= 0f ? 0f : (cue.LibraryThreeConfidence - 0.5f) * 0.15f)
                 : 0f;
 
+            float wetwareAdj = mode == NavigationMode.SemanticAssociative && context.WetwareSignal.Active
+                ? (cue.PracticeCount == 0 ? context.WetwareSignal.ExplorationBias * 0.45f : -context.WetwareSignal.InhibitionSignal * 0.12f)
+                : 0f;
+
             return preference * 0.07f + curiosity * novelty + retained -
                 Math.Min(2f, cue.Distance * 0.13f) -
                 (cue.IsLastItem ? 1.4f : 0f) -
                 Math.Min(0.55f, cue.PracticeCount * 0.025f) +
                 evidenceInterest +
-                libraryAdjustment;
+                libraryAdjustment +
+                wetwareAdj;
         }
 
         static int ClampMod(int value, int modulus)
