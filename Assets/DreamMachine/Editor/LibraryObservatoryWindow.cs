@@ -17,7 +17,6 @@ namespace DreamMachine.EditorTools
     public sealed class LibraryObservatoryWindow : EditorWindow
     {
         static readonly string[] Shelves = { "I  Knowledge", "II  Possibility Space", "III  Lived Memory", "Archive" };
-        static readonly string[] LiveChildren = { "Arthur (son)", "Alice (daughter)" };
         readonly Stack<int> _previous = new Stack<int>();
         int _shelf, _volumePage, _after;
         int _liveChild;
@@ -60,11 +59,18 @@ namespace DreamMachine.EditorTools
             bool liveAvailable = Application.isPlaying && DreamMachineApp.Active != null && DreamMachineApp.Active.Simulation != null;
             if (liveAvailable)
             {
+                WorldSimulation liveSim = DreamMachineApp.Active.Simulation;
+                var children = liveSim.Children;
+                var labels = new string[children.Count];
+                for (int i = 0; i < children.Count; i++)
+                    labels[i] = $"{children[i].Spec.DisplayName} ({children[i].Spec.Id})";
+                if (_liveChild >= children.Count) _liveChild = 0;
+
                 using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
                 {
-                    _inspectLive = GUILayout.Toggle(_inspectLive, "Live Household (Play Mode)", "Button");
-                    if (_inspectLive)
-                        _liveChild = GUILayout.Toolbar(_liveChild, LiveChildren);
+                    _inspectLive = GUILayout.Toggle(_inspectLive, "Live Society (Play Mode)", "Button");
+                    if (_inspectLive && labels.Length > 0)
+                        _liveChild = GUILayout.Toolbar(_liveChild, labels);
                 }
             }
             if (liveAvailable && _inspectLive)
@@ -94,10 +100,14 @@ namespace DreamMachine.EditorTools
 
         void DrawLiveHousehold(WorldSimulation sim)
         {
-            string id = _liveChild == 0 ? "son" : "daughter";
-            int seat = _liveChild == 0 ? DreamMachine.Social.FamilySeats.Son : DreamMachine.Social.FamilySeats.Daughter;
-            SimChild child = sim.Find(id);
-            if (child == null)
+            if (sim.Children == null || sim.Children.Count == 0 || _liveChild < 0 || _liveChild >= sim.Children.Count)
+            {
+                EditorGUILayout.HelpBox("Selected learner is not active in the current simulation.", MessageType.Info);
+                return;
+            }
+            SimChild child = sim.Children[_liveChild];
+            string id = child.Spec.Id;
+            int seat = _liveChild;
             {
                 EditorGUILayout.HelpBox("Selected learner is not active in the current simulation.", MessageType.Info);
                 return;

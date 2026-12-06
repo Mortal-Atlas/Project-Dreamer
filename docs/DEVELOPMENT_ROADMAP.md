@@ -106,6 +106,7 @@ Keep saved identity and private autobiographical memory with the original learne
 | Authoritative kernel ownership and save migration | Let Unity display shared-kernel state. Plan a compatible migration with baseline evidence before restructuring the current scene or replacing any established system. |
 | Library III privacy and deletion | Keep in-library history append-only as required by `AGENTS.md`. Decide on whole-export disposal or a separate access/retraction layer if privacy requires it. Agree on a policy before introducing record deletion or altering the existing reset behavior. |
 | Full-graph and engine upgrades | Gate GPU runtime, full-connectome deployment, new physics backends and changes to the Unity LTS pin on measured benefit, Android support and an approved rollback plan. |
+| Expandable society & Dream Observatory (S5.1 + early S5.6) | Implemented `PopulationConfig.CreateExpandedSociety` and `ExpandableSocietySession` for 3+ independent Mentor–Squire pairs (`Merlin`/`Marie`/`Arthur`/`Alice` preserved), generalized `LocalDreamSpool` and `LibraryObservatoryWindow`, added append-only `DreamArchive` (`TryAttachLateRenderResult`) and individualized `SleepPressure`, and exposed read-only `[MenuItem("Dream Machine/Dream Observatory")]` (`DreamObservatoryWindow.cs`). |
 | World and ethical scope | Keep the default family. Run teacher–squire cohorts and domain changes as opt-in experiments. Approve sensitive scenarios and changes to oversight independently. |
 
 ## Ethics and evidence

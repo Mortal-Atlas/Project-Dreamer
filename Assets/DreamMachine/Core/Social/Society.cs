@@ -108,6 +108,85 @@ namespace DreamMachine.Social
             return pop;
         }
 
+        /// <summary>
+        /// Builds an expandable society with 3 or more Mentor-Squire pairs while preserving
+        /// the founding cast (Merlin/father, Marie/mother, Arthur/son, Alice/daughter).
+        /// </summary>
+        public static PopulationConfig CreateExpandedSociety(
+            int extraMentorSquirePairs = 1,
+            Dictionary<string, string> householdNames = null)
+        {
+            if (extraMentorSquirePairs < 0)
+                throw new ArgumentOutOfRangeException(nameof(extraMentorSquirePairs));
+
+            var names = householdNames != null
+                ? new Dictionary<string, string>(householdNames)
+                : new Dictionary<string, string>();
+            if (!names.ContainsKey("father")) names["father"] = "Merlin";
+            if (!names.ContainsKey("mother")) names["mother"] = "Marie";
+            if (!names.ContainsKey("son")) names["son"] = "Arthur";
+            if (!names.ContainsKey("daughter")) names["daughter"] = "Alice";
+
+            PopulationConfig pop = CreateHousehold(names);
+            pop.IsHousehold = false;
+
+            string[] femaleMentors = { "Elena", "Nadia", "Hannah", "Vera", "Cora" };
+            string[] maleSquires = { "Leo", "Theo", "Julian", "Milo", "Oscar" };
+            string[] maleMentors = { "Soren", "Calder", "Rafa", "Tomas", "Nolan" };
+            string[] femaleSquires = { "Clara", "Iris", "Esme", "Nora", "Lila" };
+
+            for (int i = 0; i < extraMentorSquirePairs; i++)
+            {
+                bool boysGroup = (i % 2) == 0;
+                int slot = i / 2;
+                GroupId group = boysGroup ? GroupId.Boys : GroupId.Girls;
+
+                string mentorName = boysGroup
+                    ? femaleMentors[slot % femaleMentors.Length]
+                    : maleMentors[slot % maleMentors.Length];
+                string squireName = boysGroup
+                    ? maleSquires[slot % maleSquires.Length]
+                    : femaleSquires[slot % femaleSquires.Length];
+                if (slot >= femaleMentors.Length)
+                {
+                    mentorName += (slot + 1);
+                    squireName += (slot + 1);
+                }
+
+                string mentorId = "mentor_" + (i + 3) + "_" + Slug(mentorName);
+                string squireId = "squire_" + (i + 3) + "_" + Slug(squireName);
+                int seedBase = 505 + i * 202;
+
+                PersonSpec mentor = Member(
+                    mentorId,
+                    mentorName,
+                    boysGroup ? Sex.Female : Sex.Male,
+                    group,
+                    MemberRole.Mentor,
+                    false,
+                    seedBase);
+                mentor.Style = GroupStyle.Household;
+                mentor.PairedWithId = squireId;
+
+                PersonSpec squire = Member(
+                    squireId,
+                    squireName,
+                    boysGroup ? Sex.Male : Sex.Female,
+                    group,
+                    MemberRole.Baby,
+                    false,
+                    seedBase + 101);
+                squire.Style = GroupStyle.Household;
+                squire.PairedWithId = mentorId;
+
+                pop.People.Add(mentor);
+                pop.People.Add(squire);
+            }
+
+            pop.Validate();
+            return pop;
+        }
+
         public static PopulationConfig FromJson(string json)
         {
             var root = MiniJson.AsObject(MiniJson.Parse(json));

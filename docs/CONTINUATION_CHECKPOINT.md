@@ -2,6 +2,23 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S5 Increment 1 (S5.1 + Early S5.6) — Expandable 3+ Pair Society, DreamArchive & Unity Dream Observatory
+
+- **Expandable Population & Multi-Pair Society (`Society.cs`, `ExpandableSociety.cs`, `LocalDreamSpool.cs`, `LibraryObservatoryWindow.cs`):**
+  - Added `PopulationConfig.CreateExpandedSociety(extraMentorSquirePairs, householdNames)` supporting 3+ independent Mentor–Squire pairs (`6`, `8+` individuals) while preserving founding `Merlin`/`father` (`101`), `Marie`/`mother` (`202`), `Arthur`/`son` (`303`), and `Alice`/`daughter` (`404`).
+  - Generalized `LocalDreamSpool.Request` and `LibraryObservatoryWindow` to resolve learners by `MemberRole.Baby` / `Simulation.Children` instead of hardcoded `"son"`/`"daughter"` seats.
+  - Added `ExpandableSocietySession` over `FunctionalUniverseEngine` supporting individual private `AgentPersistentState`, non-prescriptive `MentorOpportunity`, voluntary peer-to-peer communication (`ExperienceOrigin.ExternalCommunicated`), individualized `SleepPressure`, and per-Squire sleep/dreaming while awake peers continue independently.
+- **Persistent Individual Dream Archive & Unity Dream Observatory (`DreamArchive.cs`, `LifeCycle.cs`, `DreamObservatoryWindow.cs`):**
+  - Added append-only `DreamArchive` and `DreamEpisodeRecord` (`AgentPersistentState.Dreams`, serialized cleanly in JSON checkpoints) tracking source Library III IDs, Library II possibilities, `DreamRecombinator` 16x12 procedural reconstruction, acoustic/musical fragments, measured vs baseline wetware summary (`DreamNeuralSummary`), bounded render queue & content-addressed media storage, waking agreement/null verification, and safe append-only late-render attachment (`TryAttachLateRenderResult`) that never overwrites live world state or rolls back simulation history.
+  - Added permanent read-only `[MenuItem("Dream Machine/Dream Observatory")]` (`DreamObservatoryWindow.cs`) supporting both live Play Mode inspection across all active Squires and offline saved individual JSON inspection (`beginNewSession: false`) with timeline browsing, procedural preview playback/seek/speed controls, pipeline checksum inspection, neural measurement origin clarity, and waking verification display.
+- **Fresh Verification Results (`ab0c379` -> S5 Increment 1):**
+  - Focused `.NET` (`--filter SocietyAndDreamObservatoryTests`): **3 passed, 0 failed** (`1.20 s`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **329 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): `8,043.2 ticks/s` (`402.16x`, 4 agents, 2,000 ticks in `0.249 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `0` missing `.meta`, `0` duplicate GUIDs (`326` GUIDs).
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=333, passed=330, failed=0, skipped=3** (`[Explicit]` benchmarks), evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s5-inc1-editmode-results.xml`. Open Unity Editor refreshed & compiled cleanly with `0` C# errors.
+- **Next S5 Increments:** **S5.2** (embodied Pink Trombone vocal learning & internal oral topological skin) and **S5.3** (Personal Linguistic Atlas 3D/multidimensional representation & Unity Linguistic Observatory), followed by **S5.4–S5.12** (Symphonic Neural Architecture, classical music, emergent culture, Legacy Archive, reproduction, canon events/permutations, consolidation/rebirth).
+
 ## Architectural Addition — Biological Connectome Bootstrapping and Functional Adaptation
 
 - **Biological Graph Schema, FlyWire Importer & Controls (`Assets/DreamMachine/Core/Wetware/ConnectomeGraph.cs`):**

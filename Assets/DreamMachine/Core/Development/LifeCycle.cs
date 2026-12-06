@@ -94,6 +94,7 @@ namespace DreamMachine.Development
         public PossibilityNavigationState Navigation;
         public MindCloud MindCloud;
         public ReciprocalWetwareBridge HybridWetware;
+        public DreamArchive Dreams;
         public List<VisualObservation> Observations = new List<VisualObservation>();
         public int BeliefsCorrect;
         public int BeliefsTried;
@@ -151,6 +152,12 @@ namespace DreamMachine.Development
         {
             if (MindCloud == null) MindCloud = new MindCloud();
             return MindCloud;
+        }
+
+        public DreamArchive EnsureDreams()
+        {
+            if (Dreams == null) Dreams = new DreamArchive();
+            return Dreams;
         }
 
         public ReciprocalWetwareBridge EnableHybridWetware(
@@ -256,6 +263,7 @@ namespace DreamMachine.Development
             if (Navigation != null) snapshot["navigation"] = Navigation.ToData();
             if (MindCloud != null) snapshot["mindCloud"] = MindCloud.ToData();
             if (HybridWetware != null) snapshot["hybridWetware"] = HybridWetware.ToData();
+            if (Dreams != null && Dreams.Episodes.Count > 0) snapshot["dreams"] = Dreams.ToData();
             return snapshot;
         }
 
@@ -329,6 +337,8 @@ namespace DreamMachine.Development
                 state.MindCloud = MindCloud.FromData(MiniJson.AsObject(mindCloud));
             if (data.TryGetValue("hybridWetware", out var hybridWetware) && hybridWetware != null)
                 state.HybridWetware = ReciprocalWetwareBridge.FromData(MiniJson.AsObject(hybridWetware));
+            if (data.TryGetValue("dreams", out var dreamsObj) && dreamsObj != null)
+                state.Dreams = DreamArchive.FromData(MiniJson.AsObject(dreamsObj));
             if (data.ContainsKey("observations"))
             {
                 List<object> rows = MiniJson.AsArray(data["observations"]);

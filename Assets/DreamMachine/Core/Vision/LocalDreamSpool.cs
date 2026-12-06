@@ -17,7 +17,7 @@ namespace DreamMachine.Vision
 
         public static string Request(WorldSimulation world, int day, string directory)
         {
-            var children = world.Children.Where(child => child.Spec.Id is "son" or "daughter").ToArray();
+            var children = world.Children.Where(child => child.Spec.Role == DreamMachine.Social.MemberRole.Baby).ToArray();
             var learners = new List<string>(children.Length);
             var binding = new StringBuilder();
             foreach (var child in children)
