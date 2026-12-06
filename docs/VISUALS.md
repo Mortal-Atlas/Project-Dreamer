@@ -49,7 +49,17 @@ Goal: a warm, detailed anime look that holds frame rate on mid-range PC (target 
 - Training videos: convert to pose data offline; never decode video in the sim.
 
 ## 9. Pass checks
-Not run. Unity 6.3 was not opened for this integration, so none of these frame-time checks were measured and none are marked passed.
+Not run here. Unity 6.3 was not opened in the agent environment, so none of these boxes are checked.
+
+How to run the frame check on your PC:
+
+1. Open this project in Unity 6.3.
+2. Choose **Dream Machine → Run Section 9 Frame Check**.
+3. Wait until Play stops by itself. The Game view is the family scene plus three visitor rigs.
+4. Read the console line that starts with `SECTION9`. It lists average frame time, the 95th percentile, draw calls, batches, and memory, then pass or fail. Pass needs the 95th percentile at or under the frame budget and draw calls at or under the cap.
+5. The same row is written to `Logs/section9-frame.csv`. That folder stays off git. The console prints the full path.
+6. In the editor this uses the PC budget (16.6 ms, 500 draw calls). An Android player build uses 33 ms and 200 draw calls. This menu does not make that build.
+7. Leave the boxes below unchecked until you have read a run you trust.
 
 - [ ] Profiler: ≤ 16.6 ms frame on PC test scene with family of 4 + 3 visitors; ≤ 33 ms on Android.
 - [ ] Draw calls ≤ 500 (PC) / 200 (Android) in the town scene.

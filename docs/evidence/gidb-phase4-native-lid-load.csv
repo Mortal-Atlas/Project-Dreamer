@@ -1,0 +1,7 @@
+run,lid,maximum_anchor_drift_m,maximum_rotation_deg
+full,cedar,0.00144718,7.224433
+full,basket,0.001447137,7.224541
+full,trunk,0.0007272841,7.224541
+lid-repeat,cedar,0.001448104,7.224433
+lid-repeat,basket,0.001450315,7.224541
+lid-repeat,trunk,0.000725347,7.224541

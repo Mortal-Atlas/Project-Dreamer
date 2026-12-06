@@ -62,6 +62,7 @@ namespace DreamMachine.UnityBridge
                 if (_practiceHand?.HouseholdSettled == true) FinalizeBallTransfer();
                 return;
             }
+            ObserveHouseholdBodies();
             if (!home.StartBallTransfer(_ballActor, policy, hearing))
             {
                 _practiceStatus = "Requires a settled ball in reach and a learner free to enter the bench. Leave the sphere station first.";
@@ -152,6 +153,8 @@ namespace DreamMachine.UnityBridge
                 }
                 hand.Dispose();
                 _practiceHand = null;
+                SetHouseholdBodiesPaused(true);
+                UpdateBallTransferBody();
                 var last = _practiceFrames[^1];
                 _practiceFrames.Clear();
                 _practiceFrames.Add(last);
@@ -205,18 +208,9 @@ namespace DreamMachine.UnityBridge
             var home = _sim.Home;
             if (_ballShelf == null) return;
             _ballShelf.gameObject.SetActive(home.BallManaged);
-            if (!home.BallManaged)
-            {
-                _livingItems[HouseholdLife.BallItem].rotation = Quaternion.identity;
-                return;
-            }
-            _ballShelf.position = new Vector3(home.BallBenchX + HouseholdLife.BallShelfOffset, HouseholdLife.BallShelfTop * .5f, home.BallBenchZ);
-            var ball = home.ReadBallPose();
-            if (home.BallTransferRunning && _practiceHand != null)
-                _livingItems[HouseholdLife.BallItem].SetPositionAndRotation(_ballOrigin + _practiceHand.ObjectPosition,
-                    _practiceHand.ObjectRotation);
-            else
-                _livingItems[HouseholdLife.BallItem].SetPositionAndRotation(BallPosition(ball), BallRotation(ball));
+            if (home.BallManaged)
+                _ballShelf.position = new Vector3(home.BallBenchX + HouseholdLife.BallShelfOffset, HouseholdLife.BallShelfTop * .5f, home.BallBenchZ);
+            UpdateBallTransferBody();
         }
 
         static Vector3 BallPosition(HouseholdBallPose p) => new Vector3(p.X, p.Y, p.Z);

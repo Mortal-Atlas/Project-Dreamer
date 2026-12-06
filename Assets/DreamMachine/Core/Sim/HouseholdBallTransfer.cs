@@ -115,7 +115,15 @@ namespace DreamMachine.Sim
         public BallTransferIntent? BallIntent => _ballIntent;
         public int BallTransferCount => _ballRecords.Count;
         public BallTransferRecord BallTransfer(int index) => _ballRecords[index];
-        public HouseholdBallPose ReadBallPose() => BallManaged ? _ballSettled :
+        public HouseholdBallPose ReadBallPose()
+        {
+            if (!BallTransferRunning && ReadPhysicalBody(HouseholdBody.Ball, out var state))
+                return new HouseholdBallPose(state.Position.X, state.Position.Y, state.Position.Z,
+                    state.Rotation.X, state.Rotation.Y, state.Rotation.Z, state.Rotation.W);
+            return ReadBallTransferPose();
+        }
+
+        public HouseholdBallPose ReadBallTransferPose() => BallManaged ? _ballSettled :
             new HouseholdBallPose(_items[BallItem].X, BallRadius, _items[BallItem].Z);
         public BallLocationBelief ReadBallBelief(int actor) => _ballBeliefs[actor - 2];
 
@@ -176,6 +184,8 @@ namespace DreamMachine.Sim
                 _people[actor].Activity == HomeActivity.FindToy || !Available(actor, BallItem) ||
                 !Enum.IsDefined(typeof(HouseholdGripPolicy), policy)) return false;
             var ball = ReadBallPose();
+            if (!ball.Valid || (ReadPhysicalBody(HouseholdBody.Ball, out var body) &&
+                (body.Escaped || body.Velocity.LengthSquared() > .0025f || body.AngularVelocity.LengthSquared() > .16f))) return false;
             float benchX = BallManaged ? BallBenchX : QuantizeBallSight(ball.X);
             float benchZ = BallManaged ? BallBenchZ : QuantizeBallSight(ball.Z);
             float shelfX = benchX + BallShelfOffset;
@@ -192,7 +202,7 @@ namespace DreamMachine.Sim
             Face(person, benchX, benchZ);
             person.Child.Yaw = person.Yaw;
             BallBenchX = benchX; BallBenchZ = benchZ; _ballSettled = ball; BallManaged = true;
-            _items[BallItem].V = 0f;
+            _items[BallItem].X = ball.X; _items[BallItem].Z = ball.Z; _items[BallItem].V = 0f;
             RecordBallLook(actor, benchX + BallShelfOffset * .5f, benchZ, .65f);
             var seen = ReadBallBelief(actor);
             if (seen.Uncertain) return false;
@@ -240,6 +250,11 @@ namespace DreamMachine.Sim
             var record = new BallTransferRecord(intent, actual, _world.TickCount, corrections, success, seen, tape, outcome, memory);
             _ballRecords.Add(record);
             _ballIntent = null;
+            if (HasPhysicalBodies)
+                ObservePhysicalBody(HouseholdBody.Ball, new HouseholdBodyState(
+                    new System.Numerics.Vector3(actual.X, actual.Y, actual.Z),
+                    new System.Numerics.Quaternion(actual.Qx, actual.Qy, actual.Qz, actual.Qw),
+                    System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, false, false));
             if (visual)
                 RecordBallSighting(intent.Actor, intent.X + sample.Position.X, intent.Z + sample.Position.Z,
                     seen ? intent.Start + sample.ObservationTick : -1, observed);
@@ -282,7 +297,7 @@ namespace DreamMachine.Sim
             }
         }
 
-        internal void ReadBallTransfer(BinaryReader r)
+        internal void ReadBallTransfer(BinaryReader r, bool hasNativeBodies)
         {
             if (!(BallManaged = r.ReadBoolean())) return;
             if (r.ReadString() != BallId) throw new InvalidDataException("Wrong household ball identity.");
@@ -305,7 +320,7 @@ namespace DreamMachine.Sim
                     corrections < 0 || !Enum.IsDefined(typeof(HouseholdGripPolicy), i.Policy) ||
                     !BallTapeValid(tape, outcome) || !BallOutcomeValid(i, after, success, outcome) ||
                     _people[actor].Child.State.Library.GetOrNull(id)?.Source != "firsthand-ball-transfer" ||
-                    (n > 0 && !i.Before.Equals(_ballRecords[n - 1].After)))
+                    (!hasNativeBodies && n > 0 && !i.Before.Equals(_ballRecords[n - 1].After)))
                     throw new InvalidDataException("Invalid ball transfer record.");
                 previous = end;
                 _ballRecords.Add(new BallTransferRecord(i, after, end, corrections, success, seen, tape, outcome, id));

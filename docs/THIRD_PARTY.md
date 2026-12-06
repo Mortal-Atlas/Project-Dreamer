@@ -16,6 +16,8 @@ The repo has no top-level license of its own. Local VRM character files are not 
 | [OHF-Voice/piper1-gpl `a95d40da`](https://github.com/OHF-Voice/piper1-gpl/blob/a95d40da48580e4052988dd1cdc87e6873ec6c8c/COPYING) | Current Piper engine named by the rhasspy README. Not vendored. | `COPYING` is GNU GPL 3.0. | Confirmed at that commit. |
 | [Piper voices `v1.0.0` list](https://github.com/rhasspy/piper/blob/73c04d81d5590ecc46e522de3601ce7fb29fc2be/VOICES.md) | Planned voice models. Not downloaded. | `VOICES.md` links ONNX files and states no license. | Unverified. Each voice needs its own card before use. |
 | [MediaPipe `v0.10.21`](https://github.com/google-ai-edge/mediapipe/blob/v0.10.21/LICENSE) | Planned pose teacher. Not in the manifest. | `LICENSE` is Apache 2.0. | Confirmed at that tag. No project pin exists. |
+| [Quaternius Universal Animation Library](https://quaternius.com/) | Adult mentor visual presentation candidate only (Merlin/Marie). Never used for learner training or weight copying. | CC0 1.0 Universal (Public Domain). | Verified 2026-12-02; local downloads stay excluded under `/Assets/ThirdParty/`. |
+| [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu/) | Adult mentor visual reference candidate only. Never used for learner training. | Free for academic, research, and commercial use with attribution to Carnegie Mellon University Graphics Lab. | Verified 2026-12-02; local downloads stay excluded under `/TrainingClips/`. |
 
 ## Packages in `Packages/manifest.json`
 
@@ -104,7 +106,7 @@ Columns: License | Proof | AI training OK? | In repo?
 | Quaternius Ultimate House Interior Pack, 123 models | home interiors | CC0 per Quaternius (verify License.txt in download) | https://quaternius.com/packs/ultimatehomeinterior.html | Yes |
 | Quaternius Ultimate Furniture Pack, 20 models | school desks/chairs, home | CC0 | https://poly.pizza/bundle/Furniture-Pack-pgvx8Zkq8v | Yes |
 | tevy Baby Stroller (use LOD2, 4,976 tris, 151 KB; wheels and canopy movable) | stroller walks | CC0 | https://tevy.dev/models/baby-stroller | Yes |
-| Poly Haven / ambientCG textures, HDRIs (1K–2K only) | ground, roads, walls, skies | CC0 | https://polyhaven.com, https://ambientcg.com | Yes |
+| Poly Haven / ambientCG textures, HDRIs (1Kâ€“2K only) | ground, roads, walls, skies | CC0 | https://polyhaven.com, https://ambientcg.com | Yes |
 | STILL TO SOURCE | store shelves, mall, party props, Halloween, birthday | | | |
 
 ## Animations
@@ -120,8 +122,32 @@ Columns: License | Proof | AI training OK? | In repo?
 ## Video for pose learning (converted offline to joint data with MediaPipe; raw video never in repo)
 | Dataset | License | Proof | AI training | In repo |
 |---|---|---|---|---|
-| Walking Tours (10 first-person 4K city walks, 1–3 h each) | CC BY | https://shashankvkt.github.io/dora | Yes, with credit | Pose files only |
+| Walking Tours (10 first-person 4K city walks, 1â€“3 h each) | CC BY | https://shashankvkt.github.io/dora | Yes, with credit | Pose files only |
 | Eidon tracker-pov (1,274 h first-person household work + arm IMU) | CC BY 4.0 | https://huggingface.co/eidon-ai | Yes, with credit | Pose files only |
 | Steamboat Willie (1928 short only) | US public domain since Jan 2024; "Mickey" still a Disney trademark | | Style only, not physics | Never use Mickey's name or likeness |
 | Jacob's own GoPro walk footage | Owned by Jacob | | Yes | Pose files only |
 | NOT ALLOWED: YouTube parkour/fail clips (owner copyright + YouTube terms bar downloading) | | | No | |
+
+## Location sets copied into this branch
+
+These files are the only new art bytes. Each Kenney model is one GLB from that pack's zip, and that zip's `License.txt` was opened (CC0). The playground file is the pack's starter GLB. Its page states CC0 1.0; the geometry is AI-generated. Props are drawn with the shared toon material, so the original textures are not shown. Nothing here is 4K. The Quaternius bus was not copied. Balloons, banners, party hats, alley trash bags, and a mall atrium are empty slots, not models.
+
+| File | Pack | License | Proof |
+|---|---|---|---|
+| `Assets/StreamingAssets/Sets/street/road-straight.glb`, `road-intersection.glb`, `light-curved.glb` | Kenney City Kit Roads 2.2 | CC0 | https://kenney.nl/assets/city-kit-roads and the zip `License.txt` |
+| `Assets/StreamingAssets/Sets/street/building-a.glb`, `building-b.glb` | Kenney City Kit Commercial 2.1 | CC0 | https://kenney.nl/assets/city-kit-commercial and the zip `License.txt` |
+| `Assets/StreamingAssets/Sets/street/sedan.glb` | Kenney Car Kit 3.1 | CC0 | https://kenney.nl/assets/car-kit and the zip `License.txt` |
+| `Assets/StreamingAssets/Sets/store/shelf-boxes.glb`, `cash-register.glb`, `freezer.glb`, `shopping-cart.glb` | Kenney Mini Shop 2.1 | CC0 | https://kenney.nl/assets/mini-shop and the zip `License.txt` |
+| `Assets/StreamingAssets/Sets/playground/playground.glb` | 3DAssets.dev City Park and Playground | CC0 1.0, AI-generated | https://3dassets.dev/packs/city-park-and-playground |
+
+## Voice and ambience
+
+| Source | Role here | License | Status |
+| --- | --- | --- | --- |
+| Pink Trombone, Neil Thapen, 2017. [IMAGINARY mirror README](https://github.com/IMAGINARY/pink-trombone/blob/dd2e9447e1e101139aa37a949dd1e6f2ba0842b6/README.md) | Glottis and 44-section tract ported to `Assets/DreamMachine/Core/Audio/PinkTrombone.cs`. The MIT notice is in that file. UI, simplex noise, and the JavaScript source are not vendored. | README "License" section is the MIT text. Copyright 2017 Neil Thapen. | README text was already confirmed. This commit ports the model. The original JavaScript file was read for the port and is not copied into the repo. |
+| Freesound 641306, House Room Tone, aleclubin | Manifest id `amb.home.room_tone`. Not downloaded. Indoor beds use procedural noise until a clip is cached. | Sound page links `creativecommons.org/publicdomain/zero/1.0/`. | Page license line checked. Bytes and checksum not verified. |
+| Freesound 776132, distant traffic hum, soundandmelodies | Manifest id `amb.town.traffic`. Not downloaded. | Same CC0 page link. | Page license line checked. Bytes and checksum not verified. |
+| Freesound 481964, quiet neighborhood ambience, ahriik | Manifest id `amb.outdoor.wind`. Not downloaded. | Same CC0 page link. | Page license line checked. Bytes and checksum not verified. |
+| [Kenney Impact Sounds](https://kenney.nl/assets/impact-sounds) | Manifest id `amb.kenney.impacts`. Not downloaded. One-shot stand-in only. | Page says CC0. | Page checked. Bytes and checksum not verified. |
+
+Holiday song 31 is the traditional tune Auld Lang Syne, public domain, stored as our own note list. No recording is in the repo. Other holiday song ids are still silent.

@@ -1,5 +1,6 @@
 using System;
 using DreamMachine.Body;
+using DreamMachine.Libraries;
 using DreamMachine.Sim;
 using UnityEngine;
 using NVector = System.Numerics.Vector3;
@@ -13,10 +14,12 @@ namespace DreamMachine.UnityBridge
         public readonly ImpactExposure Exposure;
         public readonly ImpactMemory Memory;
         public readonly bool Active;
+        public readonly ReflectiveAccess InquiryAccess;
 
         public ActivePerceptionSetup(float bearing, float range, float initialYaw, ImpactMaterial material,
             bool active = true, ImpactExposure exposure = ImpactExposure.Natural,
-            ImpactMemory memory = ImpactMemory.Retained, float dropHeight = .24f, float fitDays = 3f)
+            ImpactMemory memory = ImpactMemory.Retained, float dropHeight = .24f, float fitDays = 3f,
+            ReflectiveAccess inquiryAccess = ReflectiveAccess.All)
         {
             if (!(Mathf.Abs(bearing) <= 30f && range >= .68f && range <= 1.22f &&
                 Mathf.Abs(initialYaw) <= 18f && dropHeight >= .12f && dropHeight <= .46f &&
@@ -26,6 +29,7 @@ namespace DreamMachine.UnityBridge
                 throw new ArgumentOutOfRangeException(nameof(bearing));
             Bearing = bearing; Range = range; InitialYaw = initialYaw; Material = material;
             Exposure = exposure; Active = active; Memory = memory; DropHeight = dropHeight; FitDays = fitDays;
+            InquiryAccess = inquiryAccess;
         }
     }
 
@@ -126,7 +130,7 @@ namespace DreamMachine.UnityBridge
                 if (Cue is AuditoryCue heard)
                 {
                     YawAtCue = impactYaw;
-                    Plan = _world.Home.PlanActiveLook(heard, impactYaw, _setup.Active, _setup.Memory);
+                    Plan = _world.Home.PlanActiveLook(heard, impactYaw, _setup.Active, _setup.Memory, _setup.InquiryAccess);
                 }
             }
             else if (Plan != null)
@@ -139,7 +143,9 @@ namespace DreamMachine.UnityBridge
             if (Plan != null && _setup.Active) _lab.AimInvestigation(Plan.RequestedYaw);
             if (Plan?.Confirmed == true) Finish(ImpactConfirmation.Seen);
             else if (Plan?.Exhausted == true || Tick >= 80)
-                Finish(Cue.HasValue ? ImpactConfirmation.Miss : ImpactConfirmation.Unavailable);
+                Finish(Cue.HasValue && (_setup.Memory is not (ImpactMemory.Integrated or ImpactMemory.Reflective) ||
+                    _setup.Exposure != ImpactExposure.OpaqueScreen)
+                    ? ImpactConfirmation.Miss : ImpactConfirmation.Unavailable);
         }
 
         void Finish(ImpactConfirmation outcome)

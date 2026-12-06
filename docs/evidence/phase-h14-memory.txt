@@ -1,0 +1,4 @@
+﻿H14 restored 21690 bytes in 11.96ms at tick 12.
+H14 restored son 303 dull:seen Retained Stimulus-triggered; observed active:h14:heard:2; prior active:h14:result:1; forecast 0.82; yaw -20.97°; alternatives ±5.00°; active True.
+H14 restored son 303 dull:seen Masked Stimulus-triggered; observed active:h14:heard:2; prior ; forecast 0.50; yaw -20.97°; alternatives ±8.00°; active True.
+H14 restored son 303 dull:seen Unified Stimulus-triggered; observed active:h14:heard:2; prior active:h14:result:1; forecast 0.82; yaw -20.97°; alternatives ±5.00°; active True.

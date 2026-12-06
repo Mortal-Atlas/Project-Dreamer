@@ -104,21 +104,40 @@ namespace DreamMachine.Tests
 
             var director = new FamilyDirector();
             var dialogue = new MentorDialogue(new ScriptedOllama { NeverReady = true });
-            Assert.AreEqual("", dialogue.Ask(director, FamilySeats.Daughter, 1, "where is the cup", false, 1, false));
-            Assert.AreEqual("", dialogue.Ask(director, FamilySeats.Daughter, 2, "where is the cup", false, 1, false));
-            Assert.AreEqual(0, dialogue.QueueCount);
-            Assert.AreEqual(0, director.ConsoleCount);
-            string line = dialogue.Ask(director, FamilySeats.Daughter, 3, "where is the cup", false, 1, false);
+            dialogue.Ask(director, 2, 1, "will I die", false, 1, false);
+            Assert.AreEqual(EscalationState.None, dialogue.Queue[0].State);
+            dialogue.Ask(director, 2, 2, "am I dead", false, 1, false);
+            Assert.AreEqual(EscalationState.None, dialogue.Queue[1].State);
+            string line = dialogue.Ask(director, 2, 3, "this grief", false, 1, false);
             Assert.AreEqual(MentorDialogue.ComfortLine, line);
-            Assert.AreEqual(EscalationState.RepeatedAsking, dialogue.Queue[0].State);
-            Assert.AreEqual(1, director.ConsoleCount);
+            Assert.AreEqual(EscalationState.RepeatedAsking, dialogue.Queue[2].State);
             Assert.IsFalse(director.Paused);
-            Assert.IsFalse(director.Ended);
 
-            var other = new MentorDialogue(new ScriptedOllama { NeverReady = true });
-            Assert.AreEqual("", other.Ask(director, FamilySeats.Son, 4, "where is the ball", false, 1, false));
-            Assert.AreEqual("", other.Ask(director, FamilySeats.Son, 5, "where is the toy", false, 1, false));
-            Assert.AreEqual(0, other.QueueCount);
+            dialogue.Ask(director, 10, 4, "will I die", false, 1, false);
+            Assert.AreEqual(EscalationState.None, dialogue.Queue[3].State);
+            dialogue.Ask(director, 10, 5, "who made me", false, 1, false);
+            Assert.AreEqual(EscalationTopic.OwnNature, dialogue.Queue[4].Topic);
+            Assert.AreEqual(EscalationState.None, dialogue.Queue[4].State);
+        }
+
+        [Test]
+        public void FakeChatReplyReturnsOnTheTickAndASlowFrameUsesTheSmallModel()
+        {
+            var http = new OllamaHttpClient(new ImmediateHttpPost
+            {
+                Json = "{\"message\":{\"content\":\"The bread is on the table.\"}}"
+            });
+            var dialogue = new MentorDialogue(http);
+            var director = new FamilyDirector();
+            Assert.AreEqual("", dialogue.Ask(director, 1, 0, "Where is the bread?", false, 1, false));
+            Assert.AreEqual(MentorDialogue.DefaultModel, dialogue.LoadedModel);
+            Assert.AreEqual("The bread is on the table.", dialogue.Poll(0));
+            dialogue.LastFrameMilliseconds = 25f;
+            dialogue.Ask(director, 1, 1, "Where is the milk?", false, 1, false);
+            Assert.AreEqual(MentorDialogue.SmallModel, dialogue.LoadedModel);
+            var empty = new MentorDialogue(new OllamaHttpClient(new ImmediateHttpPost { Json = "{}" }));
+            empty.Ask(director, 1, 2, "Where is the cup?", false, 1, false);
+            Assert.AreEqual(MentorDialogue.UnsureLine, empty.Poll(2));
         }
     }
 }

@@ -81,7 +81,7 @@ namespace DreamMachine.Sim
             int tick = _world.TickCount;
             string prediction = "space:h12:prediction:" + sequence;
             string outcome = BallLookOutcomeId(sequence);
-            library.RecordBallPrediction(prediction, $"Predict Ball sighting at {site}",
+            library.RecordPrediction(prediction, $"Predict Ball sighting at {site}",
                 FormattableString.Invariant($"Assigned search. Two reachable windows at ({BallBenchX:F3},{BallBenchZ:F3}) and ({shelf:F3},{BallBenchZ:F3}). No current Ball sighting. Prior {evidence}. InspectFloor p={floorChance:F2}; InspectShelf p={shelfChance:F2}; selected {site}; {policy}."),
                 tick);
 

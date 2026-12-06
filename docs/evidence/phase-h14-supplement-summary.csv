@@ -1,0 +1,4 @@
+trial,individual,seed,material,exposure,active,memory,bearing_deg,range_m,initial_deg,fit_days,drop_m,world_start,impact_tick,impulse_ns,approach_ms,heard,bearing_observed,uncertainty,duration,first_visible,outcome,ticks,first_target,final_yaw,corrections,candidate,peak_torque_nm,peak_speed_rads,free_object,tick_us
+Retained,son,303,Wood,OpaqueScreen,True,Retained,-26.00,0.970,11.00,3.00,0.24,12,17,0.10300,2.14005,True,-32.00,4.00,0.026,0,Miss,30,-20.97,-17.40,0,2,0.3229,2.2834,True,1849.57
+Masked,son,303,Wood,OpaqueScreen,True,Masked,-26.00,0.970,11.00,3.00,0.24,12,17,0.10300,2.14005,True,-32.00,4.00,0.026,0,Miss,33,-20.97,-14.41,0,2,0.3225,2.2834,True,883.02
+Unified,son,303,Wood,OpaqueScreen,True,Unified,-26.00,0.970,11.00,3.00,0.24,12,17,0.10300,2.14005,True,-32.00,4.00,0.026,0,Miss,30,-20.97,-17.40,0,2,0.3229,2.2834,True,847.37

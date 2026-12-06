@@ -34,7 +34,26 @@ namespace DreamMachine.Cli
             {
                 for (int i = 0; i < args.Length; i++)
                 {
+                    if (args[i] == "--render-dream")
+                        return i + 4 < args.Length && int.TryParse(args[i + 3], out int day)
+                            ? LocalMediaCommand.RenderDream(args[i + 1], args[i + 2], day, args[i + 4]) : 2;
+                    if (args[i] == "--ingest-dream-video")
+                        return i + 6 < args.Length && int.TryParse(args[i + 3], out int ingestDay)
+                            ? LocalMediaCommand.IngestDreamVideo(args[i + 1], args[i + 2], ingestDay, args[i + 4],
+                                args[i + 5], args[i + 6], i + 7 < args.Length ? args[i + 7] : "ffmpeg") : 2;
+                    if (args[i] == "--analyze-media")
+                        return i + 1 < args.Length ? LocalMediaCommand.Run(args[i + 1],
+                            i + 2 < args.Length ? args[i + 2] : "ffmpeg") : 2;
+                    if (args[i] == "--analyze-generated-video")
+                        return i + 2 < args.Length ? LocalMediaCommand.AnalyzeGenerated(args[i + 1], args[i + 2],
+                            i + 3 < args.Length ? args[i + 3] : "ffmpeg") : 2;
+                    if (args[i] == "--preview-foundations") return PreviewFoundations(args, i + 1);
                     if (args[i] == "--room") return RoomExperimentCommand.Run(args);
+                    if (args[i] == "--gidb") return GidbCommand.Run(args);
+                    if (args[i] == "--gidb-phase2") return GidbPhaseTwoCommand.Run(args);
+                    if (args[i] == "--gidb-phase3") return GidbPhaseThreeCommand.Run(args);
+                    if (args[i] == "--gidb-phase4") return GidbPhaseFourCommand.Run(args);
+                    if (args[i] == "--gidb-information") return GidbPhaseFourCommand.Run(args, information: true);
                     if (args[i] == "--discover") return DiscoveryCommand.Run(args);
                     if (args[i] == "--lower-body") return RunLowerBodyReference();
                     if (args[i] == "--retention" && i + 1 < args.Length) return RunHouseholdRetention(args[i + 1]);
@@ -204,6 +223,40 @@ namespace DreamMachine.Cli
                     var sample = LowerBodyReference.Evaluate(d, trial.Distance, trial.Stepping, trial.X, 0f, 10f);
                     Console.WriteLine(FormattableString.Invariant($"{age},{trial.Name},{GroundedGait.PelvisHeight(d, trial.Stepping):F5},{sample.Left.Knee:F5},{sample.Right.Knee:F5},{sample.Left.Supports},{sample.Right.Supports},{sample.LoadInsideSupport},{sample.LeftVerticalNewtons:F4},{sample.RightVerticalNewtons:F4}"));
                 }
+            }
+            return 0;
+        }
+
+        static int PreviewFoundations(string[] args, int firstPath)
+        {
+            if (firstPath == args.Length)
+            {
+                Console.Error.WriteLine("Usage: --preview-foundations <manifest.json> [manifest.json ...]");
+                return 2;
+            }
+
+            var cast = new System.Collections.Generic.List<DevelopmentalFoundation>();
+            var ids = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            for (int i = firstPath; i < args.Length; i++)
+            {
+                try
+                {
+                    var foundation = DevelopmentalFoundationManifest.Read(System.IO.File.ReadAllText(args[i]));
+                    if (!ids.Add(foundation.CharacterId))
+                        throw new FormatException("Duplicate character ID in the cast.");
+                    cast.Add(foundation);
+                }
+                catch (Exception error) when (error is System.IO.IOException || error is UnauthorizedAccessException ||
+                    error is FormatException || error is ArgumentException)
+                {
+                    Console.Error.WriteLine(args[i] + ": " + error.Message);
+                    return 2;
+                }
+            }
+            foreach (var foundation in cast)
+            {
+                Console.WriteLine(FormattableString.Invariant(
+                    $"{foundation.CharacterId} | age {foundation.AgeYears} | {foundation.Stage} | {foundation.Episodes.Count} episodes | {foundation.Competencies.Count} competency references"));
             }
             return 0;
         }

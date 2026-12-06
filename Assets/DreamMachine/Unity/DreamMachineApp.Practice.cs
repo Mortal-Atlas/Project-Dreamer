@@ -50,7 +50,7 @@ namespace DreamMachine.UnityBridge
         {
             _practiceText = NewLabel(area, "Physical evidence", 18);
             var rect = _practiceText.rectTransform;
-            rect.anchorMin = new Vector2(.055f, .57f);
+            rect.anchorMin = new Vector2(.055f, .68f);
             rect.anchorMax = new Vector2(.945f, .96f);
             rect.offsetMin = rect.offsetMax = Vector2.zero;
             AddPracticeRow(area, .30f, .39f, ("Sphere practice", () => SetBallTab(false)), ("Ball / switch learner", OpenBallTab),
@@ -76,6 +76,12 @@ namespace DreamMachine.UnityBridge
                 ("H10 reactive", () => BeginBallTransfer(HouseholdGripPolicy.H10Reactive)),
                 ("H10 anticipatory", () => BeginBallTransfer(HouseholdGripPolicy.H10Anticipatory)),
                 ("H9 options", () => ShowPelvisOptions(false)));
+            AddPracticeRow(area, .57f, .66f,
+                ("Lift", () => RequestPracticeManipulation(ManipulationIntent.Explore)),
+                ("Carry", () => RequestPracticeManipulation(ManipulationIntent.Carry)),
+                ("Drop", () => RequestPracticeManipulation(ManipulationIntent.Drop)),
+                ("Throw", () => RequestPracticeManipulation(ManipulationIntent.Throw)),
+                ("Stack", () => RequestPracticeManipulation(ManipulationIntent.Stack)));
             AddPracticeRow(area, .49f, .56f, ("Hear Ball impact", () => BeginActiveLook(ImpactMaterial.Reference)),
                 ("Hear wood impact", () => BeginActiveLook(ImpactMaterial.Wood)), ("Clear preview", ClearActiveLookPreview));
             AddPracticeRow(area, .09f, .19f, ("Earlier attempt", () => SelectPracticeRecord(-1)),

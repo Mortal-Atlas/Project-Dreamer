@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using DreamMachine.Affect;
@@ -783,6 +784,37 @@ namespace DreamMachine.Tests
     public class LatchRoomTests
     {
         [Test]
+        public void GidbFrozenForecastRecordsExperienceWithoutUsingIt()
+        {
+            const InquiryAccess full = InquiryAccess.Learning | InquiryAccess.Mentorship |
+                InquiryAccess.Reflection | InquiryAccess.Retrieval;
+            var learned = new LatchRoomSimulation(12, full);
+            var frozen = new LatchRoomSimulation(12, full & ~InquiryAccess.Learning);
+            learned.RunTicks(LatchRoomSimulation.EndTick);
+            frozen.RunTicks(LatchRoomSimulation.EndTick);
+
+            var learnedActions = learned.Trace.Where(evt => evt.Kind == RoomEventKind.Action).ToArray();
+            var frozenActions = frozen.Trace.Where(evt => evt.Kind == RoomEventKind.Action).ToArray();
+            Assert.AreEqual(learnedActions.Length, frozenActions.Length);
+            Assert.AreEqual(learnedActions[0].Action, frozenActions[0].Action);
+            Assert.IsTrue(frozenActions.All(evt => evt.Prediction == .5f));
+            Assert.IsTrue(learnedActions.Any(evt => evt.Prediction != .5f));
+            Assert.IsTrue(frozen.InquiryHistory.Beliefs.Values.Any(record =>
+                record.Source == "inquiry-firsthand-outcome"));
+            Assert.IsTrue(learned.InquiryHistory.Beliefs.Values.Any(record =>
+                record.Source == "inquiry-observed-demonstration"));
+            Assert.IsTrue(learned.InquiryHistory.Beliefs.Values.Any(record =>
+                record.Source == "library-II-room-reflection"));
+            Assert.IsFalse(frozen.InquiryHistory.Beliefs.Values.Any(record =>
+                record.Source == "library-II-room-reflection"));
+
+            var transfer = learnedActions.Single(evt => evt.Transfer);
+            Assert.AreEqual(3, transfer.Position);
+            var record = learned.InquiryHistory.GetOrNull($"room:prediction:{transfer.Id}");
+            StringAssert.Contains("inquiry:Latch:", record.Appendices[0].Evidence);
+        }
+
+        [Test]
         public void SameSeedAndSettingsProduceIdenticalTraceInDifferentBatches()
         {
             var whole = new LatchRoomSimulation(12, true, true);
@@ -1222,6 +1254,344 @@ namespace DreamMachine.Tests
 
     public class VisionAndGrowthTests
     {
+        [Test]
+        public void NativeMotionAuditFlagsPoseVelocityAndAttachmentChanges()
+        {
+            var origin = System.Numerics.Vector3.Zero;
+            var linear = new System.Numerics.Vector3(.4f, 0f, 0f);
+            var identity = System.Numerics.Quaternion.Identity;
+            var initial = new HouseholdBodyState(origin, identity, linear, origin, false, false);
+            var small = new HouseholdBodyState(linear * .02f, new System.Numerics.Quaternion(0, 0, 0, -1f),
+                linear, origin, false, false);
+            Assert.AreEqual(NativeMotionChange.None, NativeMotionCheck.Compare(initial, small, .02f, 4, 4));
+            var jump = new HouseholdBodyState(linear * 10f,
+                System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, 2f),
+                linear * 12f, System.Numerics.Vector3.UnitY * 16f, false, false);
+            Assert.AreEqual(NativeMotionChange.Position | NativeMotionChange.Rotation |
+                NativeMotionChange.LinearVelocity | NativeMotionChange.AngularVelocity | NativeMotionChange.Attachment,
+                NativeMotionCheck.Compare(initial, jump, .02f, 4, 7));
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(5)]
+        [TestCase(10)]
+        [TestCase(25)]
+        [TestCase(50)]
+        [TestCase(1000)]
+        public void NativeClockWaitsForFixedPhysicsAndBoundsUnservedWork(int requested)
+        {
+            var clock = new TimeGovernor { TargetScale = requested };
+            int consumed = 0;
+            for (int i = 0; i < 100; i++)
+            {
+                consumed += clock.PlanNative(.02f, WorldSimulation.Dt, .02f);
+                Assert.AreEqual(0, clock.PlanNative(0f, WorldSimulation.Dt, 0f));
+            }
+            Assert.AreEqual(40, consumed);
+            Assert.AreEqual(0, clock.PlanNative(100f, WorldSimulation.Dt, 0f));
+            Assert.LessOrEqual(clock.Accumulator, .1f);
+        }
+
+        [Test]
+        public void StereoMeasuresDepthAndWithholdsItForOccludedOrMisalignedViews()
+        {
+            var frame = new BinocularVision();
+            var near = StereoTexture(6);
+            frame.Observe(near.Left, near.Right, .06f, 25f, true);
+            int center = BinocularVision.Height / 2 * BinocularVision.Width + BinocularVision.Width / 2;
+            Assert.AreEqual(6f, frame.Disparity[center]);
+            Assert.AreEqual(.25f, frame.Depth[center], 1e-4);
+            Assert.Greater(frame.Confidence[center], 0);
+            var far = StereoTexture(2);
+            frame.Observe(far.Left, far.Right, .06f, 25f, true);
+            Assert.AreEqual(.75f, frame.Depth[center], 1e-4);
+            frame.Observe(near.Left, new byte[near.Right.Length], .06f, 25f, true);
+            Assert.AreEqual(0f, frame.Depth[center]);
+            Assert.AreEqual(near.Left[center * 4], frame.Fused[center * 4]);
+            frame.Observe(near.Left, near.Right, .06f, 25f, false);
+            Assert.AreEqual(0f, frame.FusionConfidence);
+            Assert.IsTrue(frame.HasUnfusedViews);
+        }
+
+        [Test]
+        public void LearnedAccommodationRetainsMoreNearImageContrastThanFixedGaze()
+        {
+            var frame = new BinocularVision();
+            var sample = StereoTexture(6);
+            frame.Observe(sample.Left, sample.Right, .06f, 25f, true);
+            var fixedGaze = new OcularState { Mode = OcularMode.Fixed };
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 5);
+            var adaptive = world.Find("son").State.Ocular = new OcularState();
+            for (int tick = 1; tick <= 40; tick++)
+            {
+                adaptive.Observe(frame, Array.Empty<CameraWorldModel.ImageTrack>());
+                adaptive.Step(tick, 7, false, 0f, 0f, 36f, 4f / 3f, .06f);
+                fixedGaze.Step(tick, 7, false, 0f, 0f, 36f, 4f / 3f, .06f);
+            }
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint()).Find("son").State.Ocular;
+            Assert.AreEqual(adaptive.FocusDiopters, restored.FocusDiopters);
+            Assert.AreEqual(adaptive.LeftYaw, restored.LeftYaw);
+            Assert.Greater(restored.LeftYaw - restored.RightYaw, 3f);
+            var blurred = new byte[frame.Fused.Length];
+            var adapted = new byte[frame.Fused.Length];
+            frame.ApplyOptics(frame.Fused, blurred, fixedGaze, .7265f);
+            frame.ApplyOptics(frame.Fused, adapted, restored, .7265f);
+            int sharpnessFixed = 0, sharpnessAdapted = 0;
+            for (int y = 13; y < 23; y++)
+            for (int x = 18; x < 30; x++)
+            {
+                int i = (y * BinocularVision.Width + x) * 4;
+                sharpnessFixed += Math.Abs(blurred[i] - blurred[i + 4]);
+                sharpnessAdapted += Math.Abs(adapted[i] - adapted[i + 4]);
+            }
+            Assert.Greater(sharpnessAdapted, sharpnessFixed);
+            float priorFocus = restored.FocusDiopters;
+            restored.Step(41, 7, true, 0f, 0f, 36f, 4f / 3f, .06f);
+            Assert.IsFalse(restored.LeftOpen);
+            Assert.IsFalse(restored.RightOpen);
+            Assert.AreEqual(priorFocus, restored.FocusDiopters);
+        }
+
+        static (byte[] Left, byte[] Right) StereoTexture(int disparity)
+        {
+            const int width = BinocularVision.Width, height = BinocularVision.Height;
+            var left = new byte[width * height * 4];
+            var right = new byte[left.Length];
+            var random = new Random(199);
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int i = (y * width + x) * 4;
+                for (int c = 0; c < 3; c++) left[i + c] = (byte)random.Next(256);
+                left[i + 3] = 255;
+                if (x >= disparity) Array.Copy(left, i, right, i - disparity * 4, 4);
+            }
+            return (left, right);
+        }
+
+        [Test]
+        public void LearnerSelectsAMonocularProbeAndComparesObservedDetailAfterReload()
+        {
+            const int width = BinocularVision.Width, height = BinocularVision.Height;
+            byte[] Scene(byte red, byte green)
+            {
+                var pixels = new byte[width * height * 4];
+                for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+                for (int y = 15; y < 21; y++)
+                for (int x = 21; x < 27; x++)
+                {
+                    int i = (y * width + x) * 4;
+                    pixels[i] = red;
+                    pixels[i + 1] = pixels[i + 2] = green;
+                }
+                return pixels;
+            }
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 5);
+            var learner = sim.Find("son").State;
+            learner.CameraModel = new CameraWorldModel();
+            learner.Ocular = new OcularState();
+            var retina = new BinocularVision();
+            var binocular = Scene(180, 0);
+            retina.Observe(binocular, binocular, .06f, 25f, false);
+            int tick = 240;
+            for (; tick <= 440 && learner.Ocular.MonocularProbeEye == 0; tick += 40)
+            {
+                learner.CameraModel.Observe(binocular, width, height, tick, retina);
+                learner.Ocular.Observe(retina, learner.CameraModel.Tracks, binocular, tick, 7);
+            }
+            int eye = learner.Ocular.MonocularProbeEye;
+            Assert.AreNotEqual(0, eye);
+            var restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint()).Find("son").State;
+            Assert.AreEqual(eye, restored.Ocular.MonocularProbeEye);
+            Assert.AreEqual(eye > 0, restored.Ocular.RightOpen);
+            Assert.AreEqual(eye < 0, restored.Ocular.LeftOpen);
+            var monocular = Scene(205, 20);
+            var shut = new byte[monocular.Length];
+            retina.Observe(eye < 0 ? monocular : shut, eye > 0 ? monocular : shut, .06f, 25f, true);
+            restored.CameraModel.Observe(monocular, width, height, tick, retina);
+            restored.Ocular.Observe(retina, restored.CameraModel.Tracks, monocular, tick, 7);
+            Assert.AreEqual(tick, restored.Ocular.LastMonocularComparisonTick);
+            Assert.Greater(restored.Ocular.LastMonocularDetailChange.Value, 0f);
+            Assert.Greater(eye * restored.Ocular.EyePreference, 0f);
+            Assert.AreEqual(0, restored.Ocular.MonocularProbeEye);
+        }
+
+        [Test]
+        public void SelfSelectedReachRevisesExpectationsAndRetainsSourceAfterRestore()
+        {
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 5);
+            var learner = sim.Find("son").State;
+            learner.ReachModel = new DreamMachine.Mind.ReachSelfModel();
+            learner.CameraModel = new CameraWorldModel();
+            const int width = 32, height = 24;
+            var frame = new byte[width * height * 4];
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int pixel = (y * width + x) * 4;
+                frame[pixel] = x >= 12 && x < 20 && y >= 8 && y < 16 ? (byte)220 : (byte)30;
+                frame[pixel + 3] = 255;
+            }
+            learner.CameraModel.Observe(frame, width, height, 10);
+            Assert.IsNotEmpty(learner.CameraModel.Tracks);
+            var image = learner.CameraModel.Tracks[0];
+            var initial = learner.ReachModel.Predict(image);
+            Assert.AreEqual(.5f, initial.Probability);
+
+            var controlled = Miss(DreamMachine.Body.ManipulationInitiation.ControlledMotor);
+            Assert.IsFalse(learner.ReachModel.Observe(learner.Library, initial, controlled, 0, 55));
+            var miss = Miss(DreamMachine.Body.ManipulationInitiation.SelfInitiated);
+            Assert.IsTrue(learner.ReachModel.Observe(learner.Library, initial, miss, 0, 55));
+            Assert.IsFalse(learner.ReachModel.Observe(learner.Library, initial, miss, 0, 55));
+            var revised = learner.ReachModel.Predict(image);
+            Assert.Less(revised.Probability, initial.Probability);
+            var touched = Miss(DreamMachine.Body.ManipulationInitiation.SelfInitiated);
+            Assert.IsTrue(learner.ReachModel.Observe(learner.Library, revised, touched, 1, 110));
+            Assert.AreEqual(.5f, learner.ReachModel.Predict(image).Probability);
+            learner.ReachModel.Consolidate(learner.Library, 0, 120);
+
+            var restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
+            var state = restored.Find("son").State;
+            Assert.AreEqual(.5f, state.ReachModel.Predict(state.CameraModel.Tracks[0]).Probability);
+            Assert.Less(state.ReachModel.Predict(state.CameraModel.Tracks[0]).Uncertainty, initial.Uncertainty);
+            Assert.AreEqual("self-observed-native-reach", state.Library.GetOrNull($"reach-self:55:{image.Id}").Source);
+            Assert.AreEqual("overnight-native-reach-review", state.Library.GetOrNull("reach-self:review:0").Source);
+            Assert.IsNull(restored.Find("daughter").State.ReachModel);
+
+            static DreamMachine.Body.HouseholdManipulation Miss(DreamMachine.Body.ManipulationInitiation source)
+            {
+                var action = new DreamMachine.Body.HouseholdManipulation(DreamMachine.Body.ManipulationIntent.Explore, source);
+                action.Advance(2.2f, false, 0f, 0f, 0f, false, false, false, false, false);
+                return action;
+            }
+        }
+
+        [Test]
+        public void PursuitRetainsMoreDetailOnAMovingPatternThanFixedGaze()
+        {
+            const int width = BinocularVision.Width, height = BinocularVision.Height;
+            var adaptive = new OcularState();
+            var stationary = new OcularState { Mode = OcularMode.Fixed };
+            var motion = new CameraWorldModel();
+            var retina = new BinocularVision();
+            var pixels = new byte[width * height * 4];
+            var absent = new byte[pixels.Length];
+            int tick = 0;
+            for (int center = 22; center <= 40; center += 3)
+            {
+                Array.Clear(pixels, 0, pixels.Length);
+                for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+                for (int y = 15; y < 21; y++)
+                for (int x = center - 2; x < center + 2; x++)
+                    pixels[(y * width + x) * 4] = 230;
+                tick += 20;
+                retina.Observe(pixels, absent, .06f, 25f, true);
+                motion.Observe(retina.Fused, width, height, tick, retina);
+                adaptive.Observe(retina, motion.Tracks);
+                for (int n = 1; n <= 12; n++)
+                    adaptive.Step(tick + n, 7, false, 0f, 0f, 36f, 4f / 3f, .06f);
+            }
+            Assert.Greater(adaptive.LeftYaw, 22f);
+            var nominal = new byte[pixels.Length];
+            var tracking = new byte[pixels.Length];
+            retina.ApplyOptics(retina.Fused, nominal, stationary, .7265f);
+            retina.ApplyOptics(retina.Fused, tracking, adaptive, .7265f);
+            Assert.IsTrue(BinocularVision.TryMeasureDetail(nominal, 40f / width, .5f, out float fixedDetail));
+            Assert.IsTrue(BinocularVision.TryMeasureDetail(tracking, 40f / width, .5f, out float adaptiveDetail));
+            Assert.Greater(adaptiveDetail, fixedDetail);
+        }
+
+        [Test]
+        public void RgbTracksKeepUncertainIdentityAfterBriefOcclusionAndReload()
+        {
+            const int width = 32, height = 24;
+            byte[] Frame(int redX)
+            {
+                var pixels = new byte[width * height * 4];
+                for (int y = 7; y < 12; y++)
+                {
+                    for (int x = redX; redX > 0 && x < redX + 5; x++) pixels[(y * width + x) * 4] = 200;
+                    for (int x = 22; x < 27; x++) pixels[(y * width + x) * 4 + 1] = 200;
+                }
+                return pixels;
+            }
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 5);
+            Assert.IsTrue(world.EnableHouseholdLife());
+            var model = new CameraWorldModel();
+            world.Find("son").State.CameraModel = model;
+            model.Observe(Frame(5), width, height, 20);
+            int id = model.Tracks.Single(x => x.Rgb == 0xC80000).Id;
+            model.Observe(Frame(7), width, height, 40);
+            Assert.Greater(model.Tracks.Single(x => x.Id == id).DxPerTick, 0f);
+            model.Observe(Frame(-1), width, height, 60);
+            Assert.AreEqual(1, model.Tracks.Single(x => x.Id == id).MissedViews);
+
+            var loaded = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var restored = loaded.Find("son").State.CameraModel;
+            Assert.IsNull(loaded.Find("daughter").State.CameraModel);
+            var retained = restored.Tracks.Single(x => x.Id == id);
+            Assert.AreEqual(20, retained.PredictionSourceTick);
+            Assert.AreEqual(2f / width, retained.ImagePredictionError.Value, 1e-5f);
+            restored.Observe(Frame(12), width, height, 80);
+            var reacquired = restored.Tracks.Single(x => x.Rgb == 0xC80000);
+            Assert.AreEqual(id, reacquired.Id);
+            Assert.AreEqual(1, reacquired.Reappearances);
+            Assert.AreEqual(40, reacquired.PredictionSourceTick);
+            Assert.AreEqual(1f / width, reacquired.ImagePredictionError.Value, 1e-5f);
+            Assert.Less(reacquired.Confidence, 1f);
+            Assert.IsTrue(restored.TryImageOffset(id, restored.Tracks.Single(x => x.Rgb == 0x00C800).Id,
+                out float dx, out float dy));
+            Assert.Greater(dx, 0f);
+            Assert.AreEqual(0f, dy, 1e-5f);
+            Assert.IsFalse(loaded.GetInfantState("son").Milestones.Walking);
+        }
+
+        [Test]
+        public void RgbReconstructionKeepsDreamEvidenceSeparateAcrossSaveAndReload()
+        {
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 21);
+            Assert.IsTrue(world.EnableHouseholdLife());
+            var son = world.Find("son");
+            var first = new byte[16 * 12 * 4];
+            var second = new byte[first.Length];
+            for (int i = 0; i < first.Length; i += 4)
+            {
+                first[i] = 160;
+                second[i + 2] = 200;
+            }
+            DreamRecombinator.ObserveCamera(first, 16, 12, 20, 0, son.State.Observations, 12f);
+            DreamRecombinator.ObserveCamera(second, 16, 12, 40, 0, son.State.Observations, 42f);
+            Assert.AreEqual(24, son.State.Observations.Count);
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var learner = restored.Find("son");
+            Assert.AreEqual(DreamRecombinator.CameraSource, learner.State.Observations[0].Source);
+            restored.ConsolidateNightLearning();
+            var dream = learner.State.Library.GetOrNull("dream:camera:day1");
+            Assert.AreEqual("dream-rgb-reconstruction", dream.Source);
+            StringAssert.Contains("#A00000@20", dream.Appendices[0].Evidence);
+            StringAssert.Contains("#0000C8@40", dream.Appendices[0].Evidence);
+            Assert.AreEqual("dream-hypothesis-unverified", learner.State.Library.GetOrNull("hyp:dream:camera:day1").Source);
+            Assert.IsNull(restored.Find("daughter").State.Library.GetOrNull("dream:camera:day1"));
+            Assert.AreEqual(24, learner.State.Observations.Count);
+            byte[] reconstructed = DreamRecombinator.RenderCameraDream(dream);
+            Assert.IsNotNull(reconstructed);
+            Assert.AreEqual(200, reconstructed[2]);
+            Assert.AreEqual(160, reconstructed[4 * 4]);
+            Assert.IsFalse(restored.GetInfantState("son").Milestones.Walking);
+            restored.ConsolidateNightLearning();
+            Assert.AreEqual(1, dream.Appendices.Count);
+            DreamRecombinator.ObserveCamera(first, 16, 12, 1060, 1, learner.State.Observations, 15f);
+            DreamRecombinator.ObserveCamera(first, 16, 12, 1080, 1, learner.State.Observations, 36f);
+            DreamRecombinator.CompareWakingCameraViews(learner.State.Observations, learner.State.Library, 1);
+            var evidence = learner.State.Library.GetOrNull("wake:camera:day1");
+            Assert.AreEqual("The waking views had similar colors", evidence.Statement);
+            Assert.AreEqual("waking-rgb-viewpoint-observation", evidence.Source);
+            StringAssert.Contains("headingDeltaDeg=21.0", evidence.Appendices[0].Evidence);
+            Assert.AreEqual("dream-hypothesis-unverified", learner.State.Library.GetOrNull("hyp:dream:camera:day1").Source);
+            Assert.IsFalse(restored.GetInfantState("son").Milestones.Walking);
+        }
+
         [Test]
         public void MaskDecoder_FindsOneObject_AndDreamsOnlyReplayIt()
         {
