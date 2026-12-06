@@ -86,6 +86,9 @@ namespace DreamMachine.Sim
         public readonly DreamMachine.Development.LegacyArchive LegacyArchive = new DreamMachine.Development.LegacyArchive();
         public readonly DreamMachine.Development.CanonEventManager CanonEvents = new DreamMachine.Development.CanonEventManager();
         public readonly DreamMachine.Audio.MusicalEnvironment MusicEnvironment = new DreamMachine.Audio.MusicalEnvironment();
+        public readonly Dictionary<string, DreamMachine.Audio.MusicalPerceptionState> MusicPerception =
+            new Dictionary<string, DreamMachine.Audio.MusicalPerceptionState>(StringComparer.Ordinal);
+        float[] _acousticScratch;
         public readonly MentorTeachingMemory[] TeachingMemory =
         {
             new MentorTeachingMemory(), new MentorTeachingMemory(),
@@ -941,6 +944,118 @@ namespace DreamMachine.Sim
             Skeleton?.Step(this, night);
             Conversation.StepAutoConversation(this, night);
             StepDevelopmentAndPlay(night);
+            StepLiveLanguageMusicAndCulture(night);
+        }
+
+        void StepLiveLanguageMusicAndCulture(bool night)
+        {
+            if (night || Children.Count == 0) return;
+
+            bool hasNewUtterance = (Home != null || MusicEnvironment.Sources.Count > 0) &&
+                Conversation.TotalUtterances > 0 && Conversation.LastUtterance.Tick == TickCount;
+            bool stepMusic = MusicEnvironment.Sources.Count > 0 && (TickCount & 15) == 0;
+            if (!hasNewUtterance && !stepMusic) return;
+
+            if (hasNewUtterance)
+            {
+                SpeechUtterance utt = Conversation.LastUtterance;
+                var earSynth = new DreamMachine.Audio.VoiceSynth(22050);
+                if (_acousticScratch == null) _acousticScratch = new float[640];
+
+                // Render acoustic properties strictly from pitch/prosody/loudness (no hidden transcript or teacher motor leak).
+                var heardProxy = new DreamMachine.Audio.VoiceParams
+                {
+                    TonguePosition = 0.35f + ((utt.PhonemeSignature & 15u) / 30f),
+                    TongueDiameter = 0.35f + (((utt.PhonemeSignature >> 4) & 15u) / 30f),
+                    LipOpening = 0.40f + utt.Loudness * 0.35f,
+                    Jaw = 0.45f,
+                    Velum = utt.Prosody == SpeechProsody.Warm ? 0.12f : 0.04f,
+                    PitchHz = utt.SpeakerSeat == 0 ? 135f : 225f,
+                    Tenseness = 0.60f,
+                    Glottal = 1f,
+                    Loudness = Math.Clamp(utt.Loudness, 0.25f, 1f),
+                    TractLength = 0.17f,
+                    BodySize = 1f
+                };
+                DreamMachine.Audio.AcousticSignature sig = DreamMachine.Audio.AcousticSignature.ExtractFromPinkTrombone(
+                    earSynth, heardProxy, _acousticScratch, 640);
+
+                string acousticKey = "utt:sig_" + utt.PhonemeSignature;
+                for (int i = 0; i < Children.Count; i++)
+                {
+                    SimChild child = Children[i];
+                    float scale = child.Body != null ? Math.Clamp(0.25f + 0.75f * child.Body.Maturity, 0.25f, 1.0f) : 0.45f;
+                    var learned = child.State.EnsureVocalDevelopment().PracticeTargetAcoustic(
+                        acousticKey, sig, scale, iterations: 2, sampleCount: 640);
+                    var node = child.State.EnsureLinguisticAtlas().ObserveWordOrUnit(
+                        unitId: acousticKey,
+                        label: acousticKey,
+                        kind: LinguisticUnitKind.AcousticSignature,
+                        contextTag: "live-conversation",
+                        meaningKey: "acoustic-utterance",
+                        multimodalCueSummary: $"f0={sig.PitchHz:F0}Hz; rms={sig.RmsLoudness:F2}",
+                        verifiedGroundedOutcome: false,
+                        emotionalValence: child.State.Emotions != null ? child.State.Emotions.Valence : 0f,
+                        provenance: ExperienceOrigin.ExternalCommunicated,
+                        timestampMs: CoordinateMilliseconds,
+                        articulationKey: acousticKey);
+                    child.State.EnsureLinguisticAtlas().RecordPronunciationAttempt(
+                        node.Id, learned.BestAcousticSimilarity, "live-imitation", CoordinateMilliseconds);
+                }
+            }
+
+            if (stepMusic)
+            {
+                DreamMachine.Body.ISoundOcclusion occlusion = Skeleton != null ? Skeleton.Occlusion : null;
+                var heardNotes = MusicEnvironment.StepAndPerceiveAtEar(System.Numerics.Vector3.Zero, occlusion);
+                if (heardNotes.Count == 0) return;
+
+                var season = (DevelopmentalSeason)((DayIndex) % 4);
+                for (int i = 0; i < Children.Count; i++)
+                {
+                    SimChild child = Children[i];
+                    if (!MusicPerception.TryGetValue(child.Spec.Id, out DreamMachine.Audio.MusicalPerceptionState mp))
+                    {
+                        mp = new DreamMachine.Audio.MusicalPerceptionState(child.Spec.BirthSeed);
+                        MusicPerception[child.Spec.Id] = mp;
+                    }
+
+                    PersonalLinguisticAtlas atlas = child.State.EnsureLinguisticAtlas();
+                    float loudest = 0f;
+                    for (int n = 0; n < heardNotes.Count; n++)
+                    {
+                        var evt = heardNotes[n];
+                        if (evt.AttenuatedLoudness > loudest) loudest = evt.AttenuatedLoudness;
+                        bool activePart = (TickCount % 32 == 0) && (n == i % heardNotes.Count);
+                        mp.ObserveMusicalEvent(evt, atlas, child.State.Library, CoordinateMilliseconds, activePart);
+
+                        if (activePart)
+                        {
+                            string artId = "culture:music:" + evt.WorkId;
+                            if (!CultureArchive.Artifacts.ContainsKey(artId))
+                            {
+                                CultureArchive.PublishExecutedArtifact(
+                                    artId, DreamMachine.Universe.CulturalDomain.Music, evt.WorkId,
+                                    "Live spatial musical participation", new[] { child.Spec.Id },
+                                    executedActionId: Math.Max(1, TickCount), generation: child.State.Generation,
+                                    year: DayIndex + 1, timestampMs: CoordinateMilliseconds);
+                            }
+                            CultureArchive.RecordVoluntaryEngagement(artId, child.Spec.Id, listened: true, participated: true, shared: false, rejected: false);
+                        }
+                    }
+
+                    if (child.State.HybridWetware != null)
+                    {
+                        float hr = child.Body != null ? child.Body.HeartRate : 90f;
+                        float en = child.Body != null ? child.Body.Energy : 0.75f;
+                        float cul = Math.Clamp(mp.AnticipationAccuracy * 0.5f + 0.3f, 0f, 1f);
+                        float soc = hasNewUtterance ? 0.85f : 0.45f;
+                        var symFrame = SymphonicStreamScheduler.FromLiveExperience(
+                            hr, en, loudest, loudest, cul, soc, 1f - mp.AnticipationAccuracy, season);
+                        SymphonicStreamScheduler.ApplyToBridge(child.State.HybridWetware, symFrame, Dt);
+                    }
+                }
+            }
         }
 
         public int RunTicks(int count)

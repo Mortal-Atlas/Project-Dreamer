@@ -2,6 +2,24 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S6 Increment 2 (S6.3–S6.6) — Live Vocal/Music/Culture Convergence, Polyphonic Repertoire & Unity Functional Scene Builder
+
+- **Embodied Vocal & Conversation Convergence (`HouseholdConversation.cs`, `OralVocalLearning.cs`, `WorldSimulation.cs`, `WorldCheckpoint.cs`):**
+  - Removed the `1.85f`s truncation cap in `HouseholdConversation.Emit` (scaling smoothly up to `8.0 s` across phonemes), added `"CONV"` backward-compatible checkpoint serialization in `WorldCheckpoint.cs`, and replaced non-serialized RNG in `VocalDevelopmentState` with deterministic FNV-1a + attempt-indexed seeding so all save/restore round-trip determinism gates remain byte-for-byte identical.
+  - Wired live awake heard acoustic synthesis (pitch/prosody/loudness only — no hidden transcripts or teacher motor targets) into `VocalDevelopmentState` and `PersonalLinguisticAtlas` inside `WorldSimulation.StepLiveLanguageMusicAndCulture`.
+- **Polyphonic Classical Repertoire, Real Symphonic Streams & Live Culture (`MusicalEnvironment.cs`, `SymphonicStreams.cs`, `WorldSimulation.cs`):**
+  - Added multi-voice `BuildExtendedPolyphonicCatalog()` covering all 7 public-domain works while preserving `BuildInitialClassicalCatalog()` as an experimental control.
+  - Added `SymphonicStreamScheduler.FromLiveExperience(...)` driving `ReciprocalWetwareBridge` from actual bodily heart rate/energy, sensory salience, musical/cultural state, and social activity, plus automatic `CultureArchive` participation during live music exposure (completely independent of `ObserverMuted`).
+  - Honest 3-seed 64-step polyphonic experiment (`RuntimeLanguageMusicAndUniverseBridgeTests.cs`): `PolyphonicClassical meanAnticipation=0.000 (meanSpikes=24,322)` vs `ShuffledPolyphonic 0.413 (27,024)` vs `RepetitiveControl 1.000 (34,201)` — preserving honestly that classical variation does not claim superior anticipation accuracy or general intelligence.
+- **Concrete Local HTTP Transports & Dynamic Unity Universe (`LocalModelTransports.cs`, `FunctionalUniverseSceneBuilder.cs`):**
+  - Implemented `LocalHttpExpressionTransport : ILocalExpressionTransport` and `LocalHttpTextToSpecTransport : ITextToSpecTransport` with strict localhost timeouts and graceful offline fallbacks, plus `FunctionalUniverseSceneBuilder` + `FunctionalObjectView` to instantiate Unity locations and operational objects dynamically from any `UniverseWorldState` / `SceneDirectorSpec`.
+- **Fresh Verification Results (`4d44d3b` -> S6 Increment 2):**
+  - Focused `.NET` (`--filter RuntimeLanguageMusicAndUniverseBridgeTests`): **3 passed, 0 failed** (`1.76 s`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **347 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): `7,950.9 ticks/s` (`397.55x`, 4 agents, 2,000 ticks in `0.252 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `0` missing `.meta`, `0` duplicate GUIDs (`341` GUIDs).
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`): **total=351, passed=348, failed=0, skipped=3** (`[Explicit]` benchmarks), evidence at `D:\Games\Project Dreamer\dreamer-p1c-audit\Logs\s6-inc2-editmode-results.xml`.
+
 ## V9 Slice S6 Increment 1 (S6.1 + S6.2) — Authoritative Runtime Convergence & Full Video/Audio/Spool Dream Observatory
 
 - **Unified Simulation Runtime (`WorldSimulation.cs`, `DreamArchive.cs`):**

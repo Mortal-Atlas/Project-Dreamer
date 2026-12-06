@@ -122,6 +122,34 @@ namespace DreamMachine.Wetware
             return frames;
         }
 
+        public static SymphonicExperienceFrame FromLiveExperience(
+            float heartRate,
+            float energy,
+            float sensorySalience,
+            float musicalActivity,
+            float culturalPrior,
+            float socialActivity,
+            float predictionError,
+            DevelopmentalSeason season)
+        {
+            float body = Clamp01(energy * 0.65f + Clamp01((heartRate - 50f) / 110f) * 0.35f);
+            float env = Clamp01(sensorySalience);
+            float cul = Clamp01(musicalActivity * 0.55f + culturalPrior * 0.45f);
+            float soc = Clamp01(socialActivity);
+            float coh = Clamp01(1f - Math.Abs(env - soc) * 0.45f - Math.Abs(body - cul) * 0.25f);
+            return new SymphonicExperienceFrame
+            {
+                PercussionBody = body,
+                PianoWoodwindsEnvironment = env,
+                HornsCulture = cul,
+                StringsSocial = soc,
+                Season = season,
+                PhaseCoherence = coh,
+                Novelty = Clamp01(Math.Abs(env - culturalPrior) * 0.6f + musicalActivity * 0.4f),
+                PredictionError = Clamp01(predictionError)
+            };
+        }
+
         public static void ApplyToBridge(
             ReciprocalWetwareBridge bridge,
             in SymphonicExperienceFrame frame,

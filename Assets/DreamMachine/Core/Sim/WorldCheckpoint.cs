@@ -39,6 +39,7 @@ namespace DreamMachine.Sim
         const int PhysicalCheckpointVersion = 12;
         const int TownCheckpointVersion = 13;
         const int MaxCheckpointBytes = 64 * 1024 * 1024;
+        const uint ConversationTrailerMagic = 0x434F4E56u; // "CONV"
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
 
@@ -135,6 +136,11 @@ namespace DreamMachine.Sim
                 if (hasPhysical) Home.WritePhysicalBodies(writer);
                 if (hasTown) Skeleton.WriteTownCheckpoint(writer);
             }
+            if (Conversation.HasConversationState)
+            {
+                writer.Write(ConversationTrailerMagic);
+                Conversation.WriteCheckpoint(writer);
+            }
             byte[] bytes = payload.ToArray();
             using var envelope = new MemoryStream();
             using var manifest = new BinaryWriter(envelope);
@@ -189,6 +195,13 @@ namespace DreamMachine.Sim
                         if (version >= 10) world.ReadMentorSnapshots(payload);
                         if (version >= 11) world.Home.ReadPhysicalBodies(payload);
                     }
+                }
+                if (payload.BaseStream.Position + 4 <= payload.BaseStream.Length)
+                {
+                    uint maybeMagic = payload.ReadUInt32();
+                    if (maybeMagic != ConversationTrailerMagic)
+                        throw new InvalidDataException("Unexpected trailing checkpoint data.");
+                    world.Conversation.ReadCheckpoint(payload);
                 }
                 if (payload.BaseStream.Position != payload.BaseStream.Length)
                     throw new InvalidDataException("Unexpected trailing checkpoint data.");

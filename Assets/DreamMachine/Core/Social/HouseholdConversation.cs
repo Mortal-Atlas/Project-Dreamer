@@ -65,6 +65,7 @@ namespace DreamMachine.Social
         float _lastDialogueEndSimSec = -10f;
 
         public int TotalUtterances { get; private set; }
+        public bool HasConversationState => TotalUtterances > 0 || _pendingReplyTick >= 0 || _topicIndex > 0;
         public int MentorToMentorCount { get; private set; }
         public int MentorToLearnerCount { get; private set; }
         public int LearnerVocalizationCount { get; private set; }
@@ -93,7 +94,7 @@ namespace DreamMachine.Social
         {
             byte[] phonemes = PhonemeWordCodec.EncodePhrase(text);
             if (phonemes.Length == 0) phonemes = new byte[] { 1 };
-            float duration = Math.Max(0.50f, Math.Min(1.85f, 0.35f + phonemes.Length * 0.055f));
+            float duration = Math.Max(0.50f, Math.Min(8.0f, 0.35f + phonemes.Length * 0.055f));
             float startSec = Math.Max(simSeconds, _lastDialogueEndSimSec + 0.20f);
             if (startSec - simSeconds > 1.2f) startSec = simSeconds;
 
@@ -198,6 +199,62 @@ namespace DreamMachine.Social
                 DeliverToLearnerEars(utt, sim.Skeleton.Ears[seat], sim.Skeleton.Occlusion,
                     speaker.Value.X, speaker.Value.Y, listener.Value.X, listener.Value.Y);
             }
+        }
+
+        public void WriteCheckpoint(System.IO.BinaryWriter w)
+        {
+            w.Write(_sequence);
+            w.Write(_topicIndex);
+            w.Write(_pendingReplyTick);
+            w.Write(_pendingReplySpeaker);
+            w.Write(_pendingReplyListener);
+            w.Write(_pendingReplyText ?? "");
+            w.Write(_lastDialogueEndSimSec);
+            w.Write(TotalUtterances);
+            w.Write(MentorToMentorCount);
+            w.Write(MentorToLearnerCount);
+            w.Write(LearnerVocalizationCount);
+            w.Write(LastUtterance.SequenceId);
+            w.Write(LastUtterance.Tick);
+            w.Write(LastUtterance.SpeakerSeat);
+            w.Write(LastUtterance.ListenerSeat);
+            w.Write((byte)LastUtterance.Kind);
+            w.Write((byte)LastUtterance.Prosody);
+            w.Write(LastUtterance.Text ?? "");
+            w.Write(LastUtterance.PhonemeSignature);
+            w.Write(LastUtterance.StartSimSeconds);
+            w.Write(LastUtterance.DurationSec);
+            w.Write(LastUtterance.Loudness);
+        }
+
+        public void ReadCheckpoint(System.IO.BinaryReader r)
+        {
+            _sequence = r.ReadInt32();
+            _topicIndex = r.ReadInt32();
+            _pendingReplyTick = r.ReadInt32();
+            _pendingReplySpeaker = r.ReadInt32();
+            _pendingReplyListener = r.ReadInt32();
+            _pendingReplyText = r.ReadString();
+            if (_pendingReplyText.Length == 0 && _pendingReplyTick < 0) _pendingReplyText = null;
+            _lastDialogueEndSimSec = r.ReadSingle();
+            TotalUtterances = r.ReadInt32();
+            MentorToMentorCount = r.ReadInt32();
+            MentorToLearnerCount = r.ReadInt32();
+            LearnerVocalizationCount = r.ReadInt32();
+            LastUtterance = new SpeechUtterance
+            {
+                SequenceId = r.ReadInt32(),
+                Tick = r.ReadInt32(),
+                SpeakerSeat = r.ReadInt32(),
+                ListenerSeat = r.ReadInt32(),
+                Kind = (UtteranceKind)r.ReadByte(),
+                Prosody = (SpeechProsody)r.ReadByte(),
+                Text = r.ReadString(),
+                PhonemeSignature = r.ReadUInt32(),
+                StartSimSeconds = r.ReadSingle(),
+                DurationSec = r.ReadSingle(),
+                Loudness = r.ReadSingle()
+            };
         }
     }
 }

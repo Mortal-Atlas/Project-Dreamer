@@ -396,12 +396,9 @@ namespace DreamMachine.Audio
         public Dictionary<string, LearnedArticulation> Repertoire { get; } =
             new Dictionary<string, LearnedArticulation>(StringComparer.OrdinalIgnoreCase);
 
-        SeededRandom _rng;
-
         public VocalDevelopmentState(int birthSeed)
         {
             BirthSeed = birthSeed;
-            _rng = new SeededRandom(birthSeed ^ 0x564F4341);
         }
 
         public LearnedArticulation PracticeTargetAcoustic(
@@ -409,21 +406,24 @@ namespace DreamMachine.Audio
             in AcousticSignature heardTarget,
             float bodySize = 0.5f,
             int iterations = 10,
-            bool matureSpeechAssisted = false)
+            bool matureSpeechAssisted = false,
+            int sampleCount = 1024)
         {
             if (string.IsNullOrWhiteSpace(acousticKey))
                 throw new ArgumentException("Acoustic target key is required.", nameof(acousticKey));
 
             var synth = new VoiceSynth(22050);
-            var buf = new float[2048];
+            int clampedSamples = Math.Clamp(sampleCount, 512, 2048);
+            var buf = new float[clampedSamples];
             TractScale scale = TractScale.FromBodySize(bodySize);
 
             if (!Repertoire.TryGetValue(acousticKey, out LearnedArticulation learned))
             {
+                var initRng = new SeededRandom(BirthSeed ^ StableHash(acousticKey) ^ 0x564F4341);
                 learned = new LearnedArticulation
                 {
                     TargetAcousticKey = acousticKey,
-                    LearnedMotorParams = InitialSeededMotorGuess(scale, heardTarget),
+                    LearnedMotorParams = InitialSeededMotorGuess(scale, heardTarget, initRng),
                     MatureSpeechAssisted = matureSpeechAssisted,
                     Stage = CurrentStage
                 };
@@ -438,18 +438,19 @@ namespace DreamMachine.Audio
             bestVp.TractLength = scale.LengthMetres;
             bestVp.BodySize = scale.BodySize;
 
-            AcousticSignature bestAcoustic = AcousticSignature.ExtractFromPinkTrombone(synth, bestVp, buf);
+            AcousticSignature bestAcoustic = AcousticSignature.ExtractFromPinkTrombone(synth, bestVp, buf, clampedSamples);
             float bestSim = bestAcoustic.SimilarityTo(heardTarget);
             OralSensoryFrame bestOral = OralSensoryFrame.FromArticulation(
                 bestVp, bestAcoustic.RmsLoudness, bestAcoustic.NasalBalance, 0.7f, bodySize);
 
+            var rng = new SeededRandom(BirthSeed ^ StableHash(acousticKey) ^ (learned.Attempts * 7919) ^ 0x13572468);
             for (int it = 0; it < iterations; it++)
             {
                 TotalPracticeAttempts++;
                 if (CurrentStage == VocalStage.Babbling) TotalBabbleAttempts++;
 
-                VoiceParams candidate = MutateArticulation(bestVp, scale, it);
-                AcousticSignature selfHeard = AcousticSignature.ExtractFromPinkTrombone(synth, candidate, buf);
+                VoiceParams candidate = MutateArticulation(bestVp, scale, it, rng);
+                AcousticSignature selfHeard = AcousticSignature.ExtractFromPinkTrombone(synth, candidate, buf, clampedSamples);
                 OralSensoryFrame oral = OralSensoryFrame.FromArticulation(
                     candidate, selfHeard.RmsLoudness, selfHeard.NasalBalance, 0.7f, bodySize);
                 float sim = selfHeard.SimilarityTo(heardTarget);
@@ -474,17 +475,17 @@ namespace DreamMachine.Audio
             return learned;
         }
 
-        VoiceParams InitialSeededMotorGuess(TractScale scale, in AcousticSignature heardTarget)
+        static VoiceParams InitialSeededMotorGuess(TractScale scale, in AcousticSignature heardTarget, SeededRandom rng)
         {
             return new VoiceParams
             {
-                TonguePosition = _rng.Range(0.15f, 0.85f),
-                TongueDiameter = _rng.Range(0.15f, 0.85f),
-                LipOpening = _rng.Range(0.20f, 0.85f),
-                Jaw = _rng.Range(0.25f, 0.90f),
-                Velum = Math.Clamp(0.05f + _rng.Range(0f, 0.25f), 0.01f, 0.85f),
-                PitchHz = Math.Clamp(heardTarget.PitchHz * _rng.Range(0.85f, 1.15f), 90f, 520f),
-                Tenseness = _rng.Range(0.45f, 0.75f),
+                TonguePosition = rng.Range(0.15f, 0.85f),
+                TongueDiameter = rng.Range(0.15f, 0.85f),
+                LipOpening = rng.Range(0.20f, 0.85f),
+                Jaw = rng.Range(0.25f, 0.90f),
+                Velum = Math.Clamp(0.05f + rng.Range(0f, 0.25f), 0.01f, 0.85f),
+                PitchHz = Math.Clamp(heardTarget.PitchHz * rng.Range(0.85f, 1.15f), 90f, 520f),
+                Tenseness = rng.Range(0.45f, 0.75f),
                 Loudness = 0.85f,
                 Glottal = 1f,
                 TractLength = scale.LengthMetres,
@@ -492,22 +493,33 @@ namespace DreamMachine.Audio
             };
         }
 
-        VoiceParams MutateArticulation(in VoiceParams baseline, TractScale scale, int iteration)
+        static VoiceParams MutateArticulation(in VoiceParams baseline, TractScale scale, int iteration, SeededRandom rng)
         {
             VoiceParams p = baseline;
             float step = iteration < 5 ? 0.18f : 0.08f;
-            p.TonguePosition = Math.Clamp(p.TonguePosition + _rng.Range(-step, step), 0.04f, 0.96f);
-            p.TongueDiameter = Math.Clamp(p.TongueDiameter + _rng.Range(-step, step), 0.04f, 0.96f);
-            p.LipOpening = Math.Clamp(p.LipOpening + _rng.Range(-step, step), 0.04f, 0.96f);
-            p.Jaw = Math.Clamp(p.Jaw + _rng.Range(-step, step), 0.10f, 0.98f);
-            p.Velum = Math.Clamp(p.Velum + _rng.Range(-step * 0.5f, step * 0.5f), 0.01f, 0.90f);
-            p.PitchHz = Math.Clamp(p.PitchHz + _rng.Range(-25f, 25f), 85f, 540f);
-            p.Tenseness = Math.Clamp(p.Tenseness + _rng.Range(-0.10f, 0.10f), 0.25f, 0.92f);
+            p.TonguePosition = Math.Clamp(p.TonguePosition + rng.Range(-step, step), 0.04f, 0.96f);
+            p.TongueDiameter = Math.Clamp(p.TongueDiameter + rng.Range(-step, step), 0.04f, 0.96f);
+            p.LipOpening = Math.Clamp(p.LipOpening + rng.Range(-step, step), 0.04f, 0.96f);
+            p.Jaw = Math.Clamp(p.Jaw + rng.Range(-step, step), 0.10f, 0.98f);
+            p.Velum = Math.Clamp(p.Velum + rng.Range(-step * 0.5f, step * 0.5f), 0.01f, 0.90f);
+            p.PitchHz = Math.Clamp(p.PitchHz + rng.Range(-25f, 25f), 85f, 540f);
+            p.Tenseness = Math.Clamp(p.Tenseness + rng.Range(-0.10f, 0.10f), 0.25f, 0.92f);
             p.TractLength = scale.LengthMetres;
             p.BodySize = scale.BodySize;
             p.Glottal = 1f;
             p.Loudness = 0.85f;
             return p;
+        }
+
+        static int StableHash(string text)
+        {
+            unchecked
+            {
+                uint h = 2166136261u;
+                for (int i = 0; i < text.Length; i++)
+                    h = (h ^ text[i]) * 16777619u;
+                return (int)h;
+            }
         }
 
         static VocalStage ComputeStageForAccuracy(float sim, int vocabCount, int attempts)
