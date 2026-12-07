@@ -3823,5 +3823,48 @@ namespace DreamMachine.PlayModeTests
             double var = System.Math.Max(0.0, sumSq / System.Math.Max(1, pixels.Length) - mean * mean);
             return (float)System.Math.Sqrt(var);
         }
+
+        [UnityTest]
+        public IEnumerator OrdinaryHouseholdLeavesTownAndReturnsWithAMemory()
+        {
+            string checkpoint = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            using var saveFiles = new SaveFileBackup(checkpoint, checkpoint + ".previous",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+            _appGo = new GameObject("DreamMachineOrdinaryOuting");
+            var app = _appGo.AddComponent<DreamMachineApp>();
+            yield return null;
+            ClickRuntimeButton("New Life");
+            yield return null;
+            app.SetSimulationSpeed(5f);
+            app.ResumeSimulation();
+
+            bool left = false, town = false, returned = false;
+            float minLearnerZ = 99f;
+            var sim = app.Simulation;
+            for (int i = 0; i < 2500 && !returned; i++)
+            {
+                yield return null;
+                sim = app.Simulation;
+                if (sim == null) break;
+                string place = sim.Skeleton.Travel.Place;
+                if (place != "home") left = true;
+                if (place == "store" || place == "playground") town = true;
+                if (left && town && place == "home" && sim.Skeleton.Outing.CompletedOutings > 0)
+                    returned = true;
+                foreach (var rig in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+                {
+                    string id = rig.GetComponent<SegmentedBody>()?.PersonId;
+                    if (id == "son" || id == "daughter")
+                        minLearnerZ = Mathf.Min(minLearnerZ, rig.WorldPosition.z);
+                }
+            }
+
+            Assert.IsTrue(left, "The family never left home.");
+            Assert.IsTrue(town, "The family never reached the store or playground.");
+            Assert.IsTrue(returned, "The family did not return home with a completed outing.");
+            Assert.IsNotNull(sim.Find("son").State.Library.GetOrNull("outing:return:day0"),
+                "The return was not written into Library III.");
+            Assert.Less(minLearnerZ, -3f, "Learners were not carried out the south door. minZ=" + minLearnerZ);
+        }
     }
 }

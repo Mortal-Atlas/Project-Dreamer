@@ -39,6 +39,11 @@ namespace DreamMachine.Social
         public bool SawStroller;
         public int Moves;
         public int UnattendedTicks;
+        public bool HoldDepartureFromHome;
+        public bool ForceDepart;
+        public bool ReturnHomeNow;
+        public bool EarlyDepart;
+        public float HeldSeconds;
 
         public void Advance(float simSeconds, int youngerStage, LocationLoader loader)
         {
@@ -48,7 +53,25 @@ namespace DreamMachine.Social
             int pick = 0;
             for (int i = 0; i < Legs.Length; i++)
                 if (day >= Legs[i].At) pick = i;
+            if (ReturnHomeNow)
+            {
+                EarlyDepart = false;
+                if (Place != "home") pick = 0;
+            }
+            else if (ForceDepart && Place == "home")
+            {
+                EarlyDepart = true;
+                ForceDepart = false;
+            }
+            if (EarlyDepart && pick == 0) pick = 1;
+            if (day >= 6f) EarlyDepart = false;
             Leg leg = Legs[pick];
+            if (Place == "home" && leg.Place != "home" && HoldDepartureFromHome)
+            {
+                HeldSeconds += WorldSimulation.Dt;
+                return;
+            }
+            HeldSeconds = 0f;
             bool baby = youngerStage < TownContract.WalkStage;
             Stroller = leg.StrollerSlot && baby;
             ParentPresent = true;

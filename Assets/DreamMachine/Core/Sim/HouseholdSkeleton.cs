@@ -37,6 +37,7 @@ namespace DreamMachine.Sim
         public int HolidaySongId;
         public LocationId Place = LocationId.Home;
         public readonly FamilyTravel Travel = new FamilyTravel();
+        public readonly HouseholdOutingDirector Outing = new HouseholdOutingDirector();
         public readonly LocationLoader Places = new LocationLoader();
 
         readonly CpuIdColorTable _colors;
@@ -163,8 +164,10 @@ namespace DreamMachine.Sim
             int younger = (int)Motors[FamilySeats.Son].Stage;
             int daughterStage = (int)Motors[FamilySeats.Daughter].Stage;
             if (daughterStage < younger) younger = daughterStage;
+            Outing.BeforeTravel(world);
             Travel.Advance(world.SimSeconds, younger, Places);
             Place = Travel.AsLocation();
+            Outing.AfterTravel(world);
             VoiceRenderGate.MarkNearest(ListenerDistance, Seats, RenderMark, VoiceRenderGate.DefaultNearest);
             if (!_asked)
             {
