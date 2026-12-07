@@ -17,15 +17,15 @@ No button is required. **Outing** on the Life panel forces a trip if they are ho
 | --- | --- |
 | 0–4s | Phase `Home` or `Deciding`. Destination `home`. |
 | ~4–6s | Phase `Preparing`. Activity mentions dress, a care check, and a stroller (newborns cannot walk). |
-| ~6s | Departure. Phase `Leaving` / `Traveling` / `AtLocation`. Destination `street`. Parents carry both children out the **south door** (bodies move to about z = −5). Mentor line appears (Ollama `qwen2.5` if localhost:11434 answers within a few ticks; otherwise the scripted line "I'm right here with you."). |
+| ~6s | Departure. Phase `Leaving` / `Traveling` / `AtLocation`. Destination `street`. Parents carry both children out the **south door** (bodies move to about z = −5). The Life panel lists perceive, canvas, callosum (packet counts and decoder delta), Library I attribution, Library II scores, Library III origins, and a control line with no weight training. Mentor line appears (Ollama `qwen2.5` if localhost:11434 answers within a few ticks; otherwise a scripted line). Assist later shortens to "Your turn." |
 | ~14s | Destination `store`. Bodies shift toward the store marker (east of the door). |
 | ~22s | Destination `playground`. |
 | ~30s | Destination `home`. Phase `Returning`, then `Home`. Log line records the return and a learned outing value. |
-| 36s (night) | Sleep consolidation writes `dream:outing:day1`. The Life panel shows `Dream replay · ...` for the focused child. |
+| 36s (night) | Sleep writes `dream:outing:day1` mentioning the canvas id. The next home tick runs an unfamiliar dusk-stall probe and prints experimental vs control scores, including a null transfer if they match. |
 
 That first departure is about **6 seconds** of simulated time after morning starts (well under one sim-hour; the whole day is 52 sim-seconds). At 1x, expect the door crossing a few seconds after New Life. At 5x–10x, a couple of wall-clock seconds if the frame budget keeps up.
 
-Caregiving (discomfort, crying, hunger ≥ 0.82, energy ≤ 0.20) shows phase `Delayed`, a reason, and `cancelled departures i/2`. Each hold is at most **4s**. After **2** cancels the family leaves anyway. A low learned value (under 0.30) uses the same cap. The next morning's decision text includes that learned value.
+Genuine care (distress, hunger ≥ 0.82, energy ≤ 0.20, or a child being tended) stays on the status line and does not expire. There is no hygiene channel. A stale low learned-value hold expires after 4s. The walk is still in the house yard; street/store/playground scenes are not loaded.
 
 Confirm in the panel:
 
