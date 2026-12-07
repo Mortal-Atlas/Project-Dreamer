@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using DreamMachine.Development;
 using DreamMachine.Elements;
 using DreamMachine.Libraries;
+using DreamMachine.Mind;
 using DreamMachine.Sim;
+using DreamMachine.Wetware;
 
 namespace DreamMachine.Social
 {
@@ -41,8 +43,29 @@ namespace DreamMachine.Social
         public int CompletedOutings;
         public float SuppressUntilSimSeconds = -1f;
         public readonly List<string> Log = new List<string>(LogCapacity);
+        public string TracePerceive = "";
+        public string TraceCanvas = "";
+        public string TraceCallosum = "";
+        public string TraceLibraryI = "";
+        public string TraceLibraryII = "";
+        public string TraceLibraryIII = "";
+        public string TraceDream = "";
+        public string TraceWake = "";
+        public string TraceControl = "";
+        public float ExperimentalDecoderDelta;
+        public float ControlDecoderDelta;
+        public float ExperimentalProbeScore = float.NaN;
+        public float ControlProbeScore = float.NaN;
+        public int ExperimentalPlasticity;
+        public int ControlPlasticity;
+        public float MentorAssist = 1f;
+        public bool ReciprocalVisitEnabled;
 
         bool _force;
+        bool _staleHoldExpired;
+        bool _mindLoopDone;
+        bool _probeAfterWake;
+        AgentPersistentState _controlMind;
         string _loggedPlace = "home";
 
         public void RequestForce()
@@ -87,27 +110,34 @@ namespace DreamMachine.Social
                 return;
             }
 
-            bool wantDelay = WantDelay(world, travel, out string why);
-            bool block = wantDelay && ConsecutiveCancels < MaxConsecutiveCancels && travel.Place == "home";
-            travel.HoldDepartureFromHome = block;
             travel.ReturnHomeNow = false;
-            if (!block)
+            if (travel.Place == "home" && GenuineCare(world, out string careWhy))
             {
-                if (Phase == HouseholdOutingPhase.Delayed) DelaySeconds = 0f;
+                travel.HoldDepartureFromHome = true;
+                Phase = HouseholdOutingPhase.Delayed;
+                DelaySeconds = travel.HeldSeconds;
+                Reason = careWhy;
                 return;
             }
 
-            Phase = HouseholdOutingPhase.Delayed;
-            DelaySeconds = travel.HeldSeconds;
-            Reason = why;
-            if (travel.HeldSeconds < MaxDelaySeconds) return;
-            ConsecutiveCancels++;
-            travel.HeldSeconds = 0f;
-            Push("Cancelled departure " + ConsecutiveCancels + "/" + MaxConsecutiveCancels + ": " + why);
-            if (ConsecutiveCancels < MaxConsecutiveCancels) return;
+            bool stale = travel.Place == "home" && !_staleHoldExpired && LearnedOutingValue < LearnedStayThreshold;
+            if (stale)
+            {
+                travel.HoldDepartureFromHome = true;
+                Phase = HouseholdOutingPhase.Delayed;
+                DelaySeconds = travel.HeldSeconds;
+                Reason = "Stale preference hold, not a caregiving need.";
+                if (travel.HeldSeconds < MaxDelaySeconds) return;
+                _staleHoldExpired = true;
+                travel.HoldDepartureFromHome = false;
+                travel.HeldSeconds = 0f;
+                Reason = "Stale hold expired. Departure is no longer blocked.";
+                Push(Reason);
+                return;
+            }
+
             travel.HoldDepartureFromHome = false;
-            Reason = "Delay cap reached after caregiving or a poor last trip. The family leaves anyway.";
-            Push(Reason);
+            if (Phase == HouseholdOutingPhase.Delayed) DelaySeconds = 0f;
         }
 
         public void AfterTravel(WorldSimulation world)
@@ -127,6 +157,7 @@ namespace DreamMachine.Social
                     RememberReturn(world);
                     CompletedOutings++;
                     ConsecutiveCancels = 0;
+                    _staleHoldExpired = false;
                     Reason = "Returned home. Learned outing value " + LearnedOutingValue.ToString("0.00") + ".";
                     Push(Reason);
                 }
@@ -162,6 +193,11 @@ namespace DreamMachine.Social
                     }
                 }
                 _loggedPlace = "home";
+                if (_probeAfterWake)
+                {
+                    _probeAfterWake = false;
+                    RunUnfamiliarProbe(world);
+                }
                 return;
             }
 
@@ -192,25 +228,7 @@ namespace DreamMachine.Social
                 || library.GetOrNull(MemoryId("return", day)) != null;
         }
 
-        bool WantDelay(WorldSimulation world, FamilyTravel travel, out string why)
-        {
-            why = "";
-            if (SuppressUntilSimSeconds >= 0f && world.SimSeconds < SuppressUntilSimSeconds)
-            {
-                why = "Cancelled until the next scheduled return-home time.";
-                return true;
-            }
-            if (travel.Place != "home") return false;
-            if (CareBlocks(world, out why)) return true;
-            if (LearnedOutingValue < LearnedStayThreshold)
-            {
-                why = "The last outing felt costly, so departure waits.";
-                return true;
-            }
-            return false;
-        }
-
-        static bool CareBlocks(WorldSimulation world, out string why)
+        static bool GenuineCare(WorldSimulation world, out string why)
         {
             why = "";
             float hunger = 0f;
@@ -226,9 +244,15 @@ namespace DreamMachine.Social
                     n++;
                 }
                 InfantState infant = child?.State?.Infant;
-                if (infant != null && infant.NeedsCaregiverAttention)
+                if (infant == null) continue;
+                if (infant.BeingHeld || infant.CarePhase != CaregivingPhase.Idle)
                 {
-                    why = "Caregiving delay: discomfort, crying, or an open need.";
+                    why = "Caregiving delay: a child is being tended.";
+                    return true;
+                }
+                if (infant.NeedsCaregiverAttention)
+                {
+                    why = "Caregiving delay: distress or an open need. No hygiene channel exists; discomfort stands in for it.";
                     return true;
                 }
             }
@@ -244,7 +268,7 @@ namespace DreamMachine.Social
             }
             if (energy <= 0.20f)
             {
-                why = "Caregiving delay: low energy, nap first.";
+                why = "Caregiving delay: low energy.";
                 return true;
             }
             return false;
@@ -279,9 +303,15 @@ namespace DreamMachine.Social
                 if (child.State.Library.GetOrNull(id) != null) continue;
                 child.State.Library.AppendExperience(id,
                     "Family outing reached " + place + ". " + Reason,
-                    evidence, 0.55f, world.TickCount, "household-outing");
+                    evidence + "; canvas=outing:" + place, 0.55f, world.TickCount, "household-outing");
                 if (child.State.Infant != null)
                     child.State.Infant.AttentionTargetLabel = place;
+            }
+            if (place == "street" && ReciprocalVisitEnabled && !_mindLoopDone)
+            {
+                _mindLoopDone = true;
+                SimChild live = world.Find("son") ?? (world.Children.Count > 0 ? world.Children[0] : null);
+                if (live != null) RunVisitLoop(world, live, place);
             }
         }
 
@@ -309,10 +339,196 @@ namespace DreamMachine.Social
         void AskAboutPlace(WorldSimulation world, string place)
         {
             if (world.Skeleton.Dialogue == null) return;
+            if (ReciprocalVisitEnabled && MentorAssist < 0.45f)
+            {
+                world.Skeleton.LastLine = "Your turn.";
+                return;
+            }
             string prompt = "What should we look at at the " + place + "?";
             string spoken = world.Skeleton.Dialogue.Ask(
                 world.Skeleton.Director, FamilySeats.Mother, world.TickCount, prompt, false, 1, false);
             if (!string.IsNullOrEmpty(spoken)) world.Skeleton.LastLine = spoken;
+            if (ReciprocalVisitEnabled) MentorAssist = Math.Max(0.2f, MentorAssist - 0.4f);
+        }
+
+        void RunVisitLoop(WorldSimulation world, SimChild live, string place)
+        {
+            _controlMind = AgentPersistentState.CreateNew(live.Spec);
+            VisitPass(world, _controlMind, live.Spec.BirthSeed, place, adapt: false, recordTrace: false);
+            VisitPass(world, live.State, live.Spec.BirthSeed, place, adapt: true, recordTrace: true);
+            _probeAfterWake = false;
+        }
+
+        void VisitPass(WorldSimulation world, AgentPersistentState state, int birthSeed, string place, bool adapt, bool recordTrace)
+        {
+            if (state == null) return;
+            float hunger = 0.2f;
+            SimChild body = null;
+            for (int i = 0; i < world.Children.Count; i++)
+                if (world.Children[i].State == state) body = world.Children[i];
+            if (body?.Body != null) hunger = body.Body.Hunger;
+            var payload = new SensoryCanvasPayload();
+            payload.VisualPatch[0] = 0.62f;
+            payload.VisualPatch[1] = hunger;
+            payload.SemanticSignature[0] = 0.4f;
+            SharedMentalCanvas canvas = state.EnsureMentalCanvas();
+            string canvasId = "outing:" + place;
+            canvas.ObserveMultimodalReality(canvasId, place, "outing", body?.X ?? 0f, 0f, body?.Z ?? 0f,
+                0.7f, 0.35f, 0f, world.CoordinateMilliseconds, payload, canvasId);
+
+            HumanExpressionLibrary libraryOne = state.EnsureHumanExpression();
+            var retrieved = libraryOne.Retrieve(world.TickCount, place, "household", false, 2);
+            string externalId = "outing:" + place + ":external:day" + world.DayIndex;
+            if (state.Library.GetOrNull(externalId) == null && retrieved.Count > 0)
+            {
+                state.Library.AppendExperience(externalId,
+                    "External material, not an autobiographical event: " + retrieved[0].Statement,
+                    "attribution=" + retrieved[0].Attribution + "; id=" + retrieved[0].Id,
+                    retrieved[0].PriorProbability, world.TickCount, "library-I-external",
+                    ExperienceOrigin.ExternalCommunicated, "external-narrative", "");
+            }
+
+            if (state.HybridWetware == null)
+                state.EnableHybridWetware(WetwareBridgeMode.ReciprocalPlastic, 128);
+            state.EnableCallosum();
+            ArtificialCorpusCallosum callosum = state.Callosum;
+            float before = callosum.DecoderAbsSum();
+            int plasticBefore = state.HybridWetware.TotalPlasticityUpdates;
+            float[] silicon = canvas.EncodeToCallosumVector(callosum.Dim);
+            string rep = canvasId;
+            for (int s = 0; s < 12; s++)
+            {
+                long ms = world.CoordinateMilliseconds + s * 50L;
+                callosum.StepBidirectional(state.HybridWetware, ms, silicon, WorldSimulation.Dt, rep);
+                float[] back = callosum.ReadActiveWetwareToSiliconCopy();
+                for (int i = 0; i < silicon.Length && i < back.Length; i++)
+                    silicon[i] = (float)Math.Tanh(silicon[i] * 0.5f + back[i] * 0.5f);
+                canvas.ApplyWetwareCallosumFeedback(back, rep, callosum.LastWetwareCompleteness, ms);
+                if (adapt && callosum.LastWetwareCompleteness > 0f)
+                    callosum.TrainStep(silicon, 0.08f, callosum.ActiveW2SRepresentationId);
+            }
+            float decoderDelta = callosum.DecoderAbsSum() - before;
+
+            var context = new PreDecisionContext
+            {
+                Tick = world.TickCount,
+                LocalTimeSeconds = world.SimSeconds,
+                Goal = "notice " + place,
+                Question = "what happened at " + place,
+                Domain = "outing",
+                Hunger = hunger,
+                Curiosity = 0.55f,
+                Uncertainty = 0.4f,
+                WetwareSignal = state.HybridWetware.LastReadout
+            };
+            if (retrieved.Count > 0) context.RetrievedLibraryOneSources.Add(retrieved[0].Id);
+            context.RetrievedLibraryThreeIds.Add(MemoryId(place, world.DayIndex));
+            context.Affordances.Add(new AffordanceCue(1, 2, place, 1.1f, 1, 0, 0, false, false, 0.4f, 0.3f, 1f));
+            context.Affordances.Add(new AffordanceCue(2, 3, "look-farther", 3.4f, 0, 0, 0, false, false, 0.4f, 0f, 0f));
+            NavigationDecisionTrace trace = state.EnsureNavigation(0).RecordDecision(context, 4);
+            float predicted = trace.PredictedSuccessChance;
+            bool parentThere = world.Skeleton.Travel.ParentPresent;
+            bool matched = parentThere == (predicted >= 0.5f);
+            string consequenceId = "outing:" + place + ":consequence:day" + world.DayIndex;
+            if (state.Library.GetOrNull(consequenceId) == null)
+            {
+                state.Library.AppendExperience(consequenceId,
+                    "Consequence at " + place + ": parentPresent=" + parentThere + " prediction=" + predicted.ToString("0.00") + " matched=" + matched,
+                    "canvas=" + canvasId + "; lived-consequence",
+                    Math.Abs(predicted - (parentThere ? 1f : 0f)), world.TickCount, "household-outing-consequence");
+            }
+            if (adapt)
+                state.HybridWetware.ApplyExperiencedOutcome(trace.ExecutedActionId, consequenceId, matched, predicted);
+            int plasticDelta = state.HybridWetware.TotalPlasticityUpdates - plasticBefore;
+
+            string alt = trace.AlternativeCandidate != null
+                ? trace.AlternativeCandidate.Statement + " score=" + trace.AlternativeCandidate.RelevanceScore.ToString("0.00")
+                : "no alternative";
+            string selected = trace.SelectedCandidate != null
+                ? trace.SelectedCandidate.Statement + " score=" + trace.SelectedCandidate.RelevanceScore.ToString("0.00")
+                : "none";
+
+            if (!recordTrace)
+            {
+                ControlDecoderDelta = decoderDelta;
+                ControlPlasticity = plasticDelta;
+                TraceControl = "control perceive canvas=" + canvasId
+                    + " | callosum packets=" + callosum.TotalPacketsSent
+                    + " w2s=" + callosum.LastWetwareCompleteness.ToString("0.00")
+                    + " decoderDelta=" + decoderDelta.ToString("0.000")
+                    + " plasticity=" + plasticDelta
+                    + " | L2 " + selected + " alt " + alt
+                    + " | no dream, no weight training";
+                return;
+            }
+
+            ExperimentalDecoderDelta = decoderDelta;
+            ExperimentalPlasticity = plasticDelta;
+            TracePerceive = "perceive " + place + " hunger=" + hunger.ToString("0.00") + " parent=" + parentThere;
+            TraceCanvas = "canvas " + canvasId + " entities=" + canvas.CaptureReadOnlySnapshot().EntityCount;
+            TraceCallosum = "callosum packets=" + callosum.TotalPacketsSent
+                + " s2wComp=" + callosum.LastSiliconCompleteness.ToString("0.00")
+                + " w2sComp=" + callosum.LastWetwareCompleteness.ToString("0.00")
+                + " decoderDelta=" + decoderDelta.ToString("0.000")
+                + (Math.Abs(decoderDelta) < 1e-5f ? " (null weight change)" : "")
+                + " plasticity=" + plasticDelta;
+            TraceLibraryI = retrieved.Count == 0
+                ? "library-I retrieved nothing"
+                : "library-I " + retrieved[0].Id + " attribution=" + retrieved[0].Attribution;
+            TraceLibraryII = "library-II selected " + selected + " | alt " + alt;
+            var lived = state.Library.GetOrNull(MemoryId(place, world.DayIndex));
+            var ext = state.Library.GetOrNull(externalId);
+            TraceLibraryIII = "library-III lived origin=" + (lived != null ? lived.Origin.ToString() : "missing")
+                + " | external origin=" + (ext != null ? ext.Origin.ToString() : "missing")
+                + " | consequence " + consequenceId;
+            TraceDream = "dream pending until night; canvas " + canvasId;
+            state.Library.NoteIdea("hyp:outing:" + place + ":day" + world.DayIndex,
+                "Possibility still open: " + alt, 0.3f, world.TickCount, "library-II-evaluated");
+        }
+
+        public void RunUnfamiliarProbe(WorldSimulation world)
+        {
+            SimChild live = world.Find("son") ?? (world.Children.Count > 0 ? world.Children[0] : null);
+            if (live == null) return;
+            ExperimentalProbeScore = ProbeScore(live.State, world, "unfamiliar-dusk-stall");
+            ControlProbeScore = _controlMind == null ? float.NaN : ProbeScore(_controlMind, world, "unfamiliar-dusk-stall");
+            string note = float.IsNaN(ExperimentalProbeScore) || float.IsNaN(ControlProbeScore)
+                ? "probe incomplete"
+                : "exp " + ExperimentalProbeScore.ToString("0.00") + " control " + ControlProbeScore.ToString("0.00")
+                    + " delta " + (ExperimentalProbeScore - ControlProbeScore).ToString("0.00");
+            if (!float.IsNaN(ExperimentalProbeScore) && !float.IsNaN(ControlProbeScore)
+                && Math.Abs(ExperimentalProbeScore - ControlProbeScore) < 0.02f)
+                note += " (null transfer)";
+            TraceWake = "unfamiliar dusk-stall | " + note
+                + " | mentorAssist=" + MentorAssist.ToString("0.00");
+        }
+
+        static float ProbeScore(AgentPersistentState state, WorldSimulation world, string situation)
+        {
+            if (state == null) return float.NaN;
+            var context = new PreDecisionContext
+            {
+                Tick = world.TickCount + 1,
+                LocalTimeSeconds = world.SimSeconds,
+                Goal = "face " + situation,
+                Question = situation,
+                Domain = "unfamiliar",
+                Curiosity = 0.5f,
+                Uncertainty = 0.7f,
+                VariationNonce = 9,
+                WetwareSignal = state.HybridWetware != null ? state.HybridWetware.LastReadout : default
+            };
+            context.RetrievedLibraryThreeIds.Add("outing:street:day" + world.DayIndex);
+            context.Affordances.Add(new AffordanceCue(7, 4, situation, 2.8f, 0, 0, 0, false, false, 0.2f, 0f, 0f));
+            context.Affordances.Add(new AffordanceCue(1, 2, "street", 1.1f, 1, 0, 0, false, true, 0.4f, 0.3f, 1f));
+            NavigationDecisionTrace trace = state.EnsureNavigation(0).RecordDecision(context, 4);
+            return trace.SelectedCandidate != null ? trace.SelectedCandidate.RelevanceScore : float.NaN;
+        }
+
+        public void NoteDreamReplay(string canvasId, string alternative)
+        {
+            TraceDream = "dream reconstructed canvas " + canvasId + " reconsidered " + alternative;
+            _probeAfterWake = true;
         }
 
         static string ActivityFor(string place, FamilyTravel travel)

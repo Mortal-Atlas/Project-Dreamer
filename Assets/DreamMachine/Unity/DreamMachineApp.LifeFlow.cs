@@ -28,6 +28,7 @@ namespace DreamMachine.UnityBridge
                 : PopulationConfig.CreateDefault();
             WorldSimulation sim = WorldSimulation.Create(freshPop, _preset, 7, restore: null);
             if (!LegacyHouseholdPresentation) sim.EnableHouseholdLife();
+            if (sim.Skeleton != null) sim.Skeleton.Outing.ReciprocalVisitEnabled = true;
             return sim;
         }
 
@@ -93,6 +94,7 @@ namespace DreamMachine.UnityBridge
 
                 ClearPracticeNative();
                 _sim = loaded;
+                if (_sim.Skeleton != null) _sim.Skeleton.Outing.ReciprocalVisitEnabled = true;
                 EnableLivingPresentation();
                 _pop = _sim.Population;
                 _preset = _sim.Preset;

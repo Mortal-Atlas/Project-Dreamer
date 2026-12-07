@@ -237,6 +237,13 @@ namespace DreamMachine.Wetware
         public CallosumControlMode Mode { get; set; } = CallosumControlMode.BandwidthConstrained;
         public CallosumRepresentationProfile Profile { get; }
         public int Dim { get; }
+
+        public float DecoderAbsSum()
+        {
+            float sum = 0f;
+            for (int i = 0; i < _decoderMatrix.Length; i++) sum += Math.Abs(_decoderMatrix[i]);
+            return sum;
+        }
         public int LatencyMs { get; set; } = 40;
         public int BandwidthFloatsPerStep { get; set; } = 4;
         public int MaxQueueDepth { get; set; } = 16;

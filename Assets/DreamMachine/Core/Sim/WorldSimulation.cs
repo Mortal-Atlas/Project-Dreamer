@@ -809,9 +809,14 @@ namespace DreamMachine.Sim
                         ?? child.State.Library.GetOrNull(HouseholdOutingDirector.MemoryId("street", DayIndex));
                     if (trip != null)
                     {
+                        bool loop = Skeleton?.Outing != null && Skeleton.Outing.TraceCanvas.Length > 0;
+                        string alt = loop ? Skeleton.Outing.TraceLibraryII : "";
                         child.State.Library.NoteIdea("dream:outing:day" + (DayIndex + 1),
-                            "Dream replay of the outing. " + trip.Statement,
+                            loop
+                                ? "Dream replay of canvas " + trip.Id + ". Reconsidered " + alt + " " + trip.Statement
+                                : "Dream replay of the outing. " + trip.Statement,
                             0.45f, TickCount, "library-II-outing-replay");
+                        if (loop) Skeleton.Outing.NoteDreamReplay(trip.Id, alt);
                     }
                 }
 

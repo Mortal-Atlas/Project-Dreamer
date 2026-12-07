@@ -1262,10 +1262,21 @@ namespace DreamMachine.UnityBridge
                 text.AppendLine($"Motion audit  {motion.Subject} ? {motion.Change} ? {motion.Context} ? tick {motion.Tick}");
             }
             var outing = _sim.Skeleton.Outing;
-            text.AppendLine($"Outing {outing.Phase} → {outing.Destination} · {outing.Activity}");
-            text.AppendLine(outing.Reason);
+            string outingLine = $"Outing {outing.Phase} → {outing.Destination} · {outing.Activity}";
             if (outing.Phase == HouseholdOutingPhase.Delayed)
-                text.AppendLine($"Delayed {outing.DelaySeconds:0.0}s · cancelled departures {outing.ConsecutiveCancels}/{HouseholdOutingDirector.MaxConsecutiveCancels}");
+                outingLine += " · " + outing.Reason + " (" + outing.DelaySeconds.ToString("0.0") + "s)";
+            text.AppendLine(outingLine);
+            if (outing.Phase != HouseholdOutingPhase.Delayed && outing.Reason.Length > 0)
+                text.AppendLine(outing.Reason);
+            if (outing.TracePerceive.Length > 0) text.AppendLine(outing.TracePerceive);
+            if (outing.TraceCanvas.Length > 0) text.AppendLine(outing.TraceCanvas);
+            if (outing.TraceCallosum.Length > 0) text.AppendLine(outing.TraceCallosum);
+            if (outing.TraceLibraryI.Length > 0) text.AppendLine(outing.TraceLibraryI);
+            if (outing.TraceLibraryII.Length > 0) text.AppendLine(outing.TraceLibraryII);
+            if (outing.TraceLibraryIII.Length > 0) text.AppendLine(outing.TraceLibraryIII);
+            if (outing.TraceDream.Length > 0) text.AppendLine(outing.TraceDream);
+            if (outing.TraceWake.Length > 0) text.AppendLine(outing.TraceWake);
+            if (outing.TraceControl.Length > 0) text.AppendLine(outing.TraceControl);
             if (FamilyOutingActive)
                 text.AppendLine(_kernelEmbodied ? "Bodies are on the town walk." : "Researcher carry-outing in progress.");
             if (!string.IsNullOrEmpty(_sim.Skeleton.LastLine))
