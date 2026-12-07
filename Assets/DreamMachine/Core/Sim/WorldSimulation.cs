@@ -801,6 +801,20 @@ namespace DreamMachine.Sim
                         Math.Min(1f, 0.35f + bestTrust * 0.65f), TickCount, "overnight-consolidation");
                 }
 
+                if (HouseholdOutingDirector.HasDayMemory(child.State.Library, DayIndex))
+                {
+                    var trip = child.State.Library.GetOrNull(HouseholdOutingDirector.MemoryId("return", DayIndex))
+                        ?? child.State.Library.GetOrNull(HouseholdOutingDirector.MemoryId("playground", DayIndex))
+                        ?? child.State.Library.GetOrNull(HouseholdOutingDirector.MemoryId("store", DayIndex))
+                        ?? child.State.Library.GetOrNull(HouseholdOutingDirector.MemoryId("street", DayIndex));
+                    if (trip != null)
+                    {
+                        child.State.Library.NoteIdea("dream:outing:day" + (DayIndex + 1),
+                            "Dream replay of the outing. " + trip.Statement,
+                            0.45f, TickCount, "library-II-outing-replay");
+                    }
+                }
+
                 // Consolidate acquired grounded words into Library II / III without granting unverified post-sleep retention.
                 var words = child.State.Lexicon.ConsolidateOvernight(TickCount);
                 var acousticHints = new List<string>(words.Count);
