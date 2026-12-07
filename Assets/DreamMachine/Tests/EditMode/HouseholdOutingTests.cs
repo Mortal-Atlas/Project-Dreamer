@@ -54,16 +54,43 @@ namespace DreamMachine.Tests
             Assert.IsTrue(world.EnableHouseholdLife());
             world.Find("son").State.Infant.Discomfort = 0.5f;
             world.Find("daughter").State.Infant.Discomfort = 0.5f;
-            world.RunTicks(400);
+            world.RunTicks(160);
             Assert.AreEqual("home", world.Skeleton.Travel.Place);
             Assert.AreEqual(HouseholdOutingPhase.Delayed, world.Skeleton.Outing.Phase);
             StringAssert.Contains("Caregiving", world.Skeleton.Outing.Reason);
             Assert.AreEqual(0, world.Skeleton.Outing.ConsecutiveCancels);
             world.Find("son").State.Infant.Discomfort = 0.05f;
             world.Find("daughter").State.Infant.Discomfort = 0.05f;
+            world.Find("son").State.Infant.CryIntensity = 0f;
+            world.Find("daughter").State.Infant.CryIntensity = 0f;
+            world.Find("son").State.Infant.PrimaryNeed = InfantNeedKind.None;
+            world.Find("daughter").State.Infant.PrimaryNeed = InfantNeedKind.None;
+            world.Find("son").Body.Hunger = 0.2f;
+            world.Find("daughter").Body.Hunger = 0.2f;
+            world.Find("son").Body.Energy = 0.8f;
+            world.Find("daughter").Body.Energy = 0.8f;
+            for (int j = 0; j < world.Find("son").Body.Fatigue.Length; j++)
+            {
+                world.Find("son").Body.Fatigue[j] = 0f;
+                world.Find("daughter").Body.Fatigue[j] = 0f;
+            }
+            world.Find("son").Body.MeanFatigue = 0f;
+            world.Find("daughter").Body.MeanFatigue = 0f;
+            world.Find("son").Body.Melatonin = 0.1f;
+            world.Find("daughter").Body.Melatonin = 0.1f;
             int guard = 0;
-            while (world.Skeleton.Travel.Place == "home" && guard++ < 400) world.Tick();
-            Assert.AreNotEqual("home", world.Skeleton.Travel.Place);
+            while (world.Skeleton.Travel.Place == "home" && guard++ < 40)
+            {
+                for (int j = 0; j < world.Find("son").Body.Fatigue.Length; j++)
+                {
+                    world.Find("son").Body.Fatigue[j] = 0f;
+                    world.Find("daughter").Body.Fatigue[j] = 0f;
+                }
+                world.Find("son").Body.Hunger = 0.2f;
+                world.Find("daughter").Body.Hunger = 0.2f;
+                world.Tick();
+            }
+            Assert.AreNotEqual("home", world.Skeleton.Travel.Place, world.Skeleton.Outing.Reason);
         }
 
         [Test]
@@ -131,6 +158,110 @@ namespace DreamMachine.Tests
             Assert.AreEqual("home", cancelled.Skeleton.Travel.Place);
             cancelled.RunTicks(40);
             Assert.AreEqual("home", cancelled.Skeleton.Travel.Place);
+        }
+
+        [Test]
+        public void OneChildsHungerBlocksDepartureAndForce()
+        {
+            WorldSimulation world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 19);
+            Assert.IsTrue(world.EnableHouseholdLife());
+            world.Find("daughter").Body.Hunger = 0.9f;
+            world.Find("son").Body.Hunger = 0.1f;
+            world.Skeleton.Outing.RequestForce();
+            for (int i = 0; i < 40; i++)
+            {
+                world.Find("daughter").Body.Hunger = 0.9f;
+                world.Tick();
+            }
+            Assert.AreEqual("home", world.Skeleton.Travel.Place);
+            StringAssert.Contains("Daughter", world.Skeleton.Outing.Reason);
+        }
+
+        [Test]
+        public void MentorHelpFollowsTheWeakerDemonstratedAccuracy()
+        {
+            WorldSimulation world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 23);
+            Assert.IsTrue(world.EnableHouseholdLife());
+            world.Skeleton.Outing.ReciprocalVisitEnabled = true;
+            world.Find("son").State.BeliefsTried = 10;
+            world.Find("son").State.BeliefsCorrect = 9;
+            world.Find("daughter").State.BeliefsTried = 10;
+            world.Find("daughter").State.BeliefsCorrect = 2;
+            int guard = 0;
+            while (world.Skeleton.Travel.Place != "street" && guard++ < 200) world.Tick();
+            Assert.AreEqual(1f, world.Skeleton.Outing.MentorAssist, 0.01f);
+            Assert.AreNotEqual("Your turn.", world.Skeleton.LastLine);
+            var skilled = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 24);
+            Assert.IsTrue(skilled.EnableHouseholdLife());
+            skilled.Skeleton.Outing.ReciprocalVisitEnabled = true;
+            skilled.Find("son").State.BeliefsTried = 10;
+            skilled.Find("son").State.BeliefsCorrect = 9;
+            skilled.Find("daughter").State.BeliefsTried = 10;
+            skilled.Find("daughter").State.BeliefsCorrect = 9;
+            guard = 0;
+            while (skilled.Skeleton.Travel.Place != "street" && guard++ < 200) skilled.Tick();
+            Assert.Less(skilled.Skeleton.Outing.MentorAssist, 0.45f);
+            Assert.AreEqual("Your turn.", skilled.Skeleton.LastLine);
+        }
+
+        [Test]
+        public void FourConditionsForkFromOneCheckpoint()
+        {
+            var origin = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 27);
+            Assert.IsTrue(origin.EnableHouseholdLife());
+            var seedSon = origin.Find("son");
+            seedSon.State.EnableHybridWetware(Wetware.WetwareBridgeMode.ReciprocalPlastic, 128);
+            seedSon.State.EnableCallosum();
+            origin.Skeleton.Outing.ReciprocalVisitEnabled = true;
+            while (origin.SimSeconds < 5.2f) origin.Tick();
+            Assert.AreEqual("home", origin.Skeleton.Travel.Place);
+            byte[] fork = origin.CaptureCheckpoint();
+            string[] names = { "plastic+dream", "plastic+no-dream", "frozen+dream", "frozen+no-dream" };
+            for (int i = 0; i < 4; i++)
+            {
+                bool plastic = i < 2;
+                bool dream = (i % 2) == 0;
+                var world = WorldSimulation.RestoreCheckpoint(fork);
+                var outing = world.Skeleton.Outing;
+                outing.ReciprocalVisitEnabled = true;
+                outing.PlasticityEnabled = plastic;
+                outing.DreamConsolidationEnabled = dream;
+                var son = world.Find("son");
+                if (!plastic) son.State.Callosum.Mode = Wetware.CallosumControlMode.Frozen;
+                float decoderBefore = son.State.Callosum.DecoderAbsSum();
+                int plasticBefore = son.State.HybridWetware.TotalPlasticityUpdates;
+                int guard = 0;
+                while (world.Skeleton.Travel.Place != "street" && guard++ < 80) world.Tick();
+                Assert.AreEqual("street", world.Skeleton.Travel.Place, names[i]);
+                Assert.LessOrEqual(world.CoordinateMilliseconds, (long)world.TickCount * 50L);
+                var consequence = son.State.Library.GetOrNull("outing:street:consequence:day0");
+                Assert.IsNotNull(consequence, names[i]);
+                StringAssert.Contains("parentPresent=", consequence.Statement);
+                long elapsedAtStreet = son.State.HybridWetware.ElapsedMilliseconds;
+                world.RunTicks(4);
+                Assert.Greater(son.State.HybridWetware.ElapsedMilliseconds, elapsedAtStreet, names[i]);
+                Assert.LessOrEqual(world.CoordinateMilliseconds, (long)world.TickCount * 50L);
+                world.ConsolidateNightLearning();
+                outing.RunUnfamiliarProbe(world);
+                float decoderDelta = son.State.Callosum.DecoderAbsSum() - decoderBefore;
+                int plasticDelta = son.State.HybridWetware.TotalPlasticityUpdates - plasticBefore;
+                bool dreamed = son.State.Library.GetOrNull("dream:outing:day1") != null;
+                TestContext.WriteLine(names[i]
+                    + " decoderDelta=" + decoderDelta.ToString("0.000")
+                    + " plasticity=" + plasticDelta
+                    + " dreamed=" + dreamed
+                    + " probe=" + outing.ExperimentalProbeScore.ToString("0.00")
+                    + " controlProbe=" + outing.ControlProbeScore.ToString("0.00")
+                    + " consequence=" + consequence.Statement);
+                if (!plastic)
+                {
+                    Assert.AreEqual(0f, decoderDelta, 1e-5f, names[i]);
+                    Assert.AreEqual(0, plasticDelta, names[i]);
+                }
+                else Assert.Greater(plasticDelta, 0, names[i]);
+                Assert.AreEqual(dream, dreamed, names[i]);
+                Assert.IsFalse(float.IsNaN(outing.ExperimentalProbeScore), names[i]);
+            }
         }
     }
 }

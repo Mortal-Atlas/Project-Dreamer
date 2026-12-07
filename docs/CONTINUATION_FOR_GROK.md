@@ -37,6 +37,10 @@ PlayMode, on a machine with Unity 6000.3.19f1: `OrdinaryHouseholdLeavesTownAndRe
 - Native PhysX unsupported walking thresholds were not relaxed.
 - If Unity batchmode is unavailable in the agent VM, say so. Do not claim PlayMode passed.
 
+## Checkpoint and four conditions
+
+Byte-27 failures started at `8796746`: restored outings rewrote the learned-value text because `_loggedPlace` and `LearnedOutingValue` were not saved. They are in the town checkpoint now. Release suite after the fix: 377 passed, 0 failed, 1 skipped. Four-condition fork from one pre-street checkpoint: plastic decoderDelta=-0.011 plasticity=1; frozen decoderDelta=0 plasticity=0; dream on/off matched the flag; unfamiliar probe was 0.10 in every arm and in the no-train control (null transfer). Callosum steps on the sim tick. One child's hunger, fatigue, pain, thirst, sleep pressure, or distress blocks departure, including a forced outing. Mentor help uses the weaker child's belief accuracy, not visit count. No separate hygiene signal. Unity Play was not run. Agent B had not merged.
+
 ## This increment
 
 Unity sets `ReciprocalVisitEnabled`. At the street leg the son runs a 12-tick callosum exchange, Library I retrieval, scored Library II alternatives, Library III lived plus consequence, and an externally sourced record. A matched control skips `TrainStep`, `ApplyExperiencedOutcome`, and dream. After night, the next home tick probes an unfamiliar dusk-stall and prints both scores, including a null transfer. .NET suite: 369 passed, 4 failed, 1 skipped; those 4 checkpoint mismatches already fail on `b79e3f0`. See `docs/TAKEOVER_AUDIT.md`. Next is priority 2–8. Dreaming is still priority 4 and is not a video. Unity Play was not run here.

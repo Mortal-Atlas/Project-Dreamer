@@ -102,6 +102,11 @@ namespace DreamMachine.Social
             writer.Write(SawPlayground);
             writer.Write(SawStroller);
             writer.Write(Moves);
+            writer.Write(HoldDepartureFromHome);
+            writer.Write(ForceDepart);
+            writer.Write(ReturnHomeNow);
+            writer.Write(EarlyDepart);
+            writer.Write(HeldSeconds);
         }
 
         internal void ReadCheckpoint(BinaryReader reader, LocationLoader loader)
@@ -115,7 +120,12 @@ namespace DreamMachine.Social
             SawPlayground = reader.ReadBoolean();
             SawStroller = reader.ReadBoolean();
             Moves = reader.ReadInt32();
-            if (Moves < 0 || (Stroller && !leg.StrollerSlot))
+            HoldDepartureFromHome = reader.ReadBoolean();
+            ForceDepart = reader.ReadBoolean();
+            ReturnHomeNow = reader.ReadBoolean();
+            EarlyDepart = reader.ReadBoolean();
+            HeldSeconds = reader.ReadSingle();
+            if (Moves < 0 || HeldSeconds < 0f || (Stroller && !leg.StrollerSlot))
                 throw new InvalidDataException("Invalid household travel progress.");
             ParentPresent = ChildAttended = true;
             MentorPresent = !Stroller;

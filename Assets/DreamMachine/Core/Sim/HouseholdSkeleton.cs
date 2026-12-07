@@ -227,6 +227,8 @@ namespace DreamMachine.Sim
             writer.Write(Visit.Present);
             writer.Write(Visit.ParentGreeted);
             writer.Write(Visit.SaidGoodbye);
+            writer.Write(_asked);
+            Outing.WriteCheckpoint(writer);
         }
 
         internal void ReadTownCheckpoint(BinaryReader reader, int tick, int day)
@@ -247,6 +249,8 @@ namespace DreamMachine.Sim
                 Visit.ArriveTick < 0 || Visit.ArriveTick > tick || Visit.LeaveTick < 0 || Visit.LeaveTick > tick ||
                 (Visit.Present && Visit.VisitorNameId <= 0))
                 throw new InvalidDataException("Invalid household visit progress.");
+            _asked = reader.ReadBoolean();
+            Outing.ReadCheckpoint(reader);
         }
 
         public bool ConsiderVisitor(int ageDays, int tick)
