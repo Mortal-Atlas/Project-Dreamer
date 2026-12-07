@@ -37,6 +37,13 @@ namespace DreamMachine.Development
         MemoryOnly = 3
     }
 
+    public enum CompetenceOrigin
+    {
+        IndependentlyLearned = 0,
+        Assisted = 1,
+        Engineered = 2
+    }
+
     /// <summary>
     /// Versioned, reusable developmental artifact carrying actual operational policies, calibrations,
     /// articulators, linguistic competence, or compatible neural bridge weights extracted from validated runs.
@@ -49,6 +56,7 @@ namespace DreamMachine.Development
         public string Version = "1.0.0";
         public ArtifactDomain Domain = ArtifactDomain.BipedalWalkingPolicy;
         public ArtifactValidationStatus Status = ArtifactValidationStatus.ValidatedFunctional;
+        public CompetenceOrigin Origin = CompetenceOrigin.IndependentlyLearned;
         public string SourceAgentId = "";
         public string EvidenceSummary = "";
         public int CreatedDay;
@@ -161,6 +169,7 @@ namespace DreamMachine.Development
                 { "version", Version ?? "1.0.0" },
                 { "domain", (int)Domain },
                 { "status", (int)Status },
+                { "origin", (int)Origin },
                 { "sourceAgentId", SourceAgentId ?? "" },
                 { "evidence", EvidenceSummary ?? "" },
                 { "createdDay", CreatedDay },
@@ -186,6 +195,7 @@ namespace DreamMachine.Development
                 Version = d.TryGetValue("version", out var v) ? MiniJson.AsString(v) : "1.0.0",
                 Domain = d.TryGetValue("domain", out var dm) ? (ArtifactDomain)MiniJson.AsInt(dm) : ArtifactDomain.BipedalWalkingPolicy,
                 Status = d.TryGetValue("status", out var st) ? (ArtifactValidationStatus)MiniJson.AsInt(st) : ArtifactValidationStatus.ValidatedFunctional,
+                Origin = d.TryGetValue("origin", out var org) ? (CompetenceOrigin)MiniJson.AsInt(org) : CompetenceOrigin.IndependentlyLearned,
                 SourceAgentId = d.TryGetValue("sourceAgentId", out var src) ? MiniJson.AsString(src) : "",
                 EvidenceSummary = d.TryGetValue("evidence", out var ev) ? MiniJson.AsString(ev) : "",
                 CreatedDay = d.TryGetValue("createdDay", out var cd) ? MiniJson.AsInt(cd) : 0,
@@ -214,6 +224,16 @@ namespace DreamMachine.Development
         }
     }
 
+    public sealed class NativePhysicsLocomotionMetrics
+    {
+        public bool MeasuredInNativePhysX;
+        public int UnsupportedStepsMeasured;
+        public float UnsupportedDisplacementM;
+        public float MeanGroundReactionForceN;
+        public float MaxJointAnchorSeparationM;
+        public bool MeetsUnsupportedWalkThreshold;
+    }
+
     public sealed class OperationalVerificationResult
     {
         public bool Passed;
@@ -224,7 +244,28 @@ namespace DreamMachine.Development
         public float MeasuredVocalRms;
         public bool LanguageVerified;
         public bool NeuralVerified;
+        public CompetenceOrigin PrimaryOrigin = CompetenceOrigin.IndependentlyLearned;
+        public NativePhysicsLocomotionMetrics NativePhysics = new NativePhysicsLocomotionMetrics();
         public string DiagnosticSummary = "";
+
+        public void RecordNativePhysicsLocomotion(
+            float unsupportedDisplacementM,
+            int steps,
+            float meanNormalForceN,
+            float maxJointSepM,
+            float requiredDisplacementM = 0.35f)
+        {
+            NativePhysics.MeasuredInNativePhysX = true;
+            NativePhysics.UnsupportedStepsMeasured = steps;
+            NativePhysics.UnsupportedDisplacementM = unsupportedDisplacementM;
+            NativePhysics.MeanGroundReactionForceN = meanNormalForceN;
+            NativePhysics.MaxJointAnchorSeparationM = maxJointSepM;
+            // Strictly preserve existing physical acceptance thresholds; never replace with kinematic WalkLearner scores.
+            NativePhysics.MeetsUnsupportedWalkThreshold =
+                unsupportedDisplacementM >= requiredDisplacementM &&
+                meanNormalForceN > 1.0f &&
+                maxJointSepM < 0.08f;
+        }
     }
 
     public sealed class DevelopmentalArtifactRegistry
@@ -423,6 +464,14 @@ namespace DreamMachine.Development
             string dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
             File.WriteAllText(path, MiniJson.Stringify(ToData()));
+        }
+
+        public static string ResolveDurableStorePath(string durableRootDirectory, string fileName = "developmental_artifacts_v1.json")
+        {
+            if (string.IsNullOrWhiteSpace(durableRootDirectory))
+                throw new ArgumentException("Durable root directory must not be empty.", nameof(durableRootDirectory));
+            string dir = Path.Combine(durableRootDirectory, "DevelopmentalArtifacts");
+            return Path.Combine(dir, string.IsNullOrWhiteSpace(fileName) ? "developmental_artifacts_v1.json" : fileName);
         }
 
         public static DevelopmentalArtifactRegistry LoadFromFile(string path)

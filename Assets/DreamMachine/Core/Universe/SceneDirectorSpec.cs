@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using DreamMachine.Development;
 using DreamMachine.Libraries;
+using DreamMachine.Physiology;
 using DreamMachine.Social;
 using DreamMachine.Util;
+using DreamMachine.Vision;
 
 namespace DreamMachine.Universe
 {
@@ -608,6 +611,125 @@ namespace DreamMachine.Universe
             }
             result.Passed = result.UnmetReasons.Count == 0;
             return result;
+        }
+
+        /// <summary>
+        /// Advances biological physiology regulation for one commissioned individual, transitioning
+        /// between wakefulness and sleep strictly from sleep pressure/energy thresholds and stepping
+        /// causal ProgressiveDreamSession construction while sleeping.
+        /// </summary>
+        private static readonly float[] s_calmSleepDrive = new float[PhysiologyState.Joints];
+
+        public static void BiologicalStepAndRegulateSleep(
+            AgentPersistentState individual,
+            FunctionalUniverseEngine engine,
+            float dtSeconds,
+            bool currentlySleeping,
+            bool exertionActive,
+            out bool nextSleeping)
+        {
+            nextSleeping = currentlySleeping;
+            if (individual == null || individual.Physiology == null) return;
+
+            var input = new PhysInput
+            {
+                Pain = 0f,
+                Warmth = 0.35f,
+                Smoke = 0f,
+                BondSameParent = 0.5f,
+                BondOtherParent = 0.5f,
+                BondSibling = 0.4f,
+                CoupleWarmth = 0.4f,
+                Arousal = currentlySleeping ? 0.08f : (individual.Emotions != null ? individual.Emotions.Arousal : 0.3f),
+                Exertion = currentlySleeping ? 0f : (exertionActive ? 0.65f : 0.05f),
+                Night = currentlySleeping,
+                Eating = false,
+                Descending = currentlySleeping ? s_calmSleepDrive : null
+            };
+            individual.Physiology.Step(input, dtSeconds, individual.Emotions);
+            if (individual.Emotions != null) individual.Emotions.Tick(dtSeconds);
+
+            float sleepPressure = Math.Clamp(
+                individual.Physiology.Melatonin * 0.60f + (1f - individual.Physiology.Energy) * 0.40f,
+                0f, 1f);
+            long coordMs = engine != null ? engine.State.Clock.CoordinateMilliseconds : 0L;
+            int dayNum = Math.Max(1, (int)(individual.Physiology.AgeDays % 365f) + 1);
+
+            if (!currentlySleeping && (sleepPressure >= 0.68f || individual.Physiology.Energy <= 0.25f))
+            {
+                nextSleeping = true;
+                MultimodalDreamBuilder.BeginProgressiveDreamSession(
+                    individual, dayNum, coordMs, allowFragmentation: false, renderConfig: null, frameIntervalMs: 250L);
+            }
+            else if (currentlySleeping)
+            {
+                if (individual.ActiveDreamSession != null && !individual.ActiveDreamSession.IsComplete)
+                    MultimodalDreamBuilder.AdvanceProgressiveDreamSession(individual, individual.ActiveDreamSession, coordMs);
+
+                if (individual.Physiology.Energy >= 0.80f &&
+                    (individual.ActiveDreamSession == null || individual.ActiveDreamSession.IsComplete))
+                {
+                    nextSleeping = false;
+                }
+            }
+        }
+
+        public static void SaveCommissionedSession(
+            string path,
+            FunctionalUniverseEngine engine,
+            IReadOnlyDictionary<string, AgentPersistentState> cast,
+            IReadOnlyDictionary<string, bool> sleepingFlags)
+        {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Checkpoint path required.", nameof(path));
+            if (engine == null) throw new ArgumentNullException(nameof(engine));
+
+            var castJson = new Dictionary<string, object>();
+            if (cast != null)
+            {
+                foreach (var kv in cast)
+                    castJson[kv.Key] = kv.Value.ToJson();
+            }
+            var sleepJson = new Dictionary<string, object>();
+            if (sleepingFlags != null)
+            {
+                foreach (var kv in sleepingFlags)
+                    sleepJson[kv.Key] = kv.Value;
+            }
+            var root = new Dictionary<string, object>
+            {
+                { "worldState", engine.State.ToData() },
+                { "castJson", castJson },
+                { "sleeping", sleepJson }
+            };
+            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(path, MiniJson.Stringify(root));
+        }
+
+        public static FunctionalUniverseEngine LoadCommissionedSession(
+            string path,
+            out Dictionary<string, AgentPersistentState> cast,
+            out Dictionary<string, bool> sleepingFlags)
+        {
+            string json = File.ReadAllText(path);
+            var root = MiniJson.AsObject(MiniJson.Parse(json));
+            UniverseWorldState worldState = UniverseWorldState.FromData(MiniJson.AsObject(root["worldState"]));
+            var engine = new FunctionalUniverseEngine(worldState);
+
+            cast = new Dictionary<string, AgentPersistentState>(StringComparer.Ordinal);
+            if (root.TryGetValue("castJson", out var cj) && cj != null)
+            {
+                foreach (var kv in MiniJson.AsObject(cj))
+                    cast[kv.Key] = AgentPersistentState.FromJson(MiniJson.AsString(kv.Value), beginNewSession: false);
+            }
+
+            sleepingFlags = new Dictionary<string, bool>(StringComparer.Ordinal);
+            if (root.TryGetValue("sleeping", out var sl) && sl != null)
+            {
+                foreach (var kv in MiniJson.AsObject(sl))
+                    sleepingFlags[kv.Key] = Convert.ToBoolean(kv.Value, CultureInfo.InvariantCulture);
+            }
+            return engine;
         }
 
         static ExperienceOrigin MapHistoryOriginToExperience(HistoryOrigin origin)

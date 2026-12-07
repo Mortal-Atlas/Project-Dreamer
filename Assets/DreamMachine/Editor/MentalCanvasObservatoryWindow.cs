@@ -61,17 +61,21 @@ namespace DreamMachine.EditorTools
                 FestivalPlayModeCommissioning fest = FestivalPlayModeCommissioning.Active;
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
-                    EditorGUILayout.LabelField($"S6.14 University Festival PlayMode Commissioning [{fest.PhaseLabel}]", EditorStyles.boldLabel);
-                    EditorGUILayout.LabelField($"DecisionsExecuted={fest.DecisionsExecuted} | AmplifierRepaired={fest.AmplifierRepaired} (Unscripted)");
+                    EditorGUILayout.LabelField($"S6.15 Continuous Embodied Festival [{fest.PhaseLabel}]", EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField($"Ticks={fest.SimulationTicks} | Decisions={fest.DecisionsExecuted} | AmplifierRepaired={fest.AmplifierRepaired} (Unscripted)");
+                    EditorGUILayout.LabelField($"Embodied PhysX (Arthur): GRF={fest.ArthurGroundReactionN:F1}N | Steps={fest.ArthurPhysicalSteps} | NativeDisp={fest.ArthurNativeDisplacementM:F3}m | ThresholdMet={fest.ArthurVerification?.NativePhysics?.MeetsUnsupportedWalkThreshold ?? false}");
+                    EditorGUILayout.LabelField($"Scheduler: Speed={fest.Scheduler.EffectiveSpeedMultiplier:F2}/{fest.Scheduler.TargetSpeedMultiplier:F2}x | Thermal={fest.ThermalThrottleFactor:F2} | Backpressure={fest.Scheduler.BackpressureActive} | AllowGPU={fest.Scheduler.AllowAsyncGpuRenderNow}");
                     if (fest.ArthurVerification != null)
-                        EditorGUILayout.LabelField($"Pre-Arrival Verification (Passed={fest.ArthurVerification.Passed}): {fest.ArthurVerification.DiagnosticSummary}", EditorStyles.miniLabel);
+                        EditorGUILayout.LabelField($"Verification ({fest.ArthurVerification.PrimaryOrigin}, Passed={fest.ArthurVerification.Passed}): {fest.ArthurVerification.DiagnosticSummary}", EditorStyles.miniLabel);
                     if (fest.ArthurHistoryReport != null)
                         EditorGUILayout.LabelField($"History Composer: Age={fest.ArthurHistoryReport.ComposedAgeYears:F1}y | Prov={fest.ArthurHistoryReport.Provenances.Count} | LivedPreserved={fest.ArthurHistoryReport.PostComposeLivedRecords} | ArtifactsTransferred={fest.ArthurHistoryReport.TransferredArtifactIds.Count}", EditorStyles.miniLabel);
-                    if (fest.ArthurDreamSequence != null)
-                        EditorGUILayout.LabelField($"Festival Multimodal Dream: Seq={fest.ArthurDreamSequence.SequenceId} | Frames={fest.ArthurDreamSequence.Frames.Count} | CogFidelity={fest.ArthurDreamSequence.CognitiveFidelityScore:F2}", EditorStyles.miniLabel);
+                    if (fest.Arthur?.ActiveDreamSession != null)
+                        EditorGUILayout.LabelField($"Progressive Dream: {fest.Arthur.ActiveDreamSession.ConstructedFrames.Count}/{fest.Arthur.ActiveDreamSession.TargetFrameCount} frames (complete={fest.Arthur.ActiveDreamSession.IsComplete}, nextAvail={fest.Arthur.ActiveDreamSession.NextFrameAvailableAtMs}ms)", EditorStyles.miniLabel);
                 }
 
                 DrawAgentInspection(fest.Arthur, "Arthur (Mature 18y Festival)");
+                if (fest.Alice != null)
+                    DrawAgentInspection(fest.Alice, "Alice (Mature 18y Festival)");
                 if (fest.NewbornControl != null)
                     DrawAgentInspection(fest.NewbornControl, "Matched Newborn Control (0 Lived)");
             }
@@ -120,12 +124,13 @@ namespace DreamMachine.EditorTools
 
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                EditorGUILayout.LabelField($"Individual: {titleLabel} | AgeDays={st.Physiology?.AgeDays ?? 0f:F1} | WalkBest={st.Walker?.BestDistance ?? 0f:F3}", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField($"Individual: {titleLabel} | AgeDays={st.Physiology?.AgeDays ?? 0f:F1} | Energy={st.Physiology?.Energy ?? 0f:F2} | Melatonin={st.Physiology?.Melatonin ?? 0f:F2} | WalkBest={st.Walker?.BestDistance ?? 0f:F3}", EditorStyles.boldLabel);
 
                 int lived = st.Library.All().Count(r => r.Origin == ExperienceOrigin.Lived);
                 int recon = st.Library.All().Count(r => r.Origin == ExperienceOrigin.Reconstructed);
                 int inh = st.Library.All().Count(r => r.Origin == ExperienceOrigin.Inherited);
-                EditorGUILayout.LabelField($"Library III Provenance: Lived={lived} | Composed/Reconstructed={recon} | Inherited={inh}");
+                int atlasNodes = st.LinguisticAtlas?.Nodes.Count ?? 0;
+                EditorGUILayout.LabelField($"Library III Provenance: Lived={lived} | Composed={recon} | Inherited={inh} | LinguisticAtlas={atlasNodes} nodes");
             }
 
             if (st.MentalCanvas != null)

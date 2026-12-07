@@ -1,6 +1,25 @@
 # Continuation checkpoint
 
-Updated December 6, 2026.
+Updated December 7, 2026.
+
+## V9 Slice S6.15 — Continuous Embodied Existence (Causal Progressive Dreaming, Native PhysX Telemetry, Durable Artifacts & Live PlayMode Festival Runtime)
+
+- **S6.15-A Progressive Causally-Bound Dreaming (`Assets/DreamMachine/Core/Vision/MultimodalDreamBuilder.cs`, `Core/Development/LifeCycle.cs`):**
+  - Replaced instantaneous dream materialization on waking sleep boundaries with `ProgressiveDreamSession` (`BeginProgressiveDreamSession` / `AdvanceProgressiveDreamSession`), generating at most one due frame per `currentSimMs >= NextFrameAvailableAtMs` (`AvailableAtMs` stamped per frame) while preserving unfinished `ActiveDreamSession` JSON state across save/restore (`AgentPersistentState.ToJson` / `FromJson`) and archiving episodes into `DreamArchive` upon completion.
+- **S6.15-B Durable Artifact Paths, Competence Provenance & Native PhysX Telemetry (`Assets/DreamMachine/Core/Development/DevelopmentalArtifact.cs`):**
+  - Added `CompetenceOrigin` (`IndependentlyLearned`, `Assisted`, `Engineered`) on `DevelopmentalCompetenceArtifact` + JSON serialization, `DevelopmentalArtifactRegistry.ResolveDurableStorePath(durableRootDirectory, fileName)` pointing festival artifacts under `Application.persistentDataPath`, and `NativePhysicsLocomotionMetrics` / `OperationalVerificationResult.RecordNativePhysicsLocomotion(...)` keeping native PhysX displacement/GRF/step/joint-separation telemetry (`MeetsUnsupportedWalkThreshold`) strictly separate from kinematic `WalkLearner.Evaluate` scores.
+- **S6.15-C Biological Sleep Regulation, Venue Contact Detection & Embodied PlayMode Runtime (`EmbodimentDriver.cs`, `SceneDirectorSpec.cs`, `FestivalPlayModeCommissioning.cs`, `MentalCanvasObservatoryWindow.cs`):**
+  - Extended `GroundContactSensor.OnCollisionStay` (`EmbodimentDriver.cs`) to recognize dynamic venue floors matching `Floor*` colliders.
+  - Added `SceneWorldBuilder.BiologicalStepAndRegulateSleep(...)` driving exertion/night `PhysiologyState.Step` with calm sleep motor atonia (`Descending = 0f`), natural sleep onset via melatonin/energy fatigue pressure (`>= 0.68` or `Energy <= 0.25`), progressive dream construction during sleep, and biological wake at `Energy >= 0.80` once `ActiveDreamSession.IsComplete`, alongside full world/cast/sleep session checkpoints (`SaveCommissionedSession` / `LoadCommissionedSession`).
+  - Evolved `FestivalPlayModeCommissioning` into a continuous embodied PlayMode runtime instantiating articulated `CharacterFactory.Build` + `EmbodimentDriver` + `SkinPainMap` mature humanoid bodies for 18y Arthur & Alice on Unity PhysX, sampling real joint poses, left/right GRFs, paresthesia, and 3D object distances into `SharedMentalCanvas` (`SensoryCanvasPayload`), stepping via `AdaptiveSimulationScheduler` + `ParallelCognitiveExecutor` with `Application.runInBackground = true`, and exposing measured physical/sleep/dream/linguistic telemetry in read-only `MentalCanvasObservatoryWindow`.
+- **Fresh Verification Results (`c8ad8cd` -> S6.15):**
+  - Focused `.NET` (`--filter "S615ContinuousEmbodiedExistenceTests|S614FunctionalMindCommissioningTests|S613CompositionalAndCanvasAcceptanceTests|S613CoreCanvasAndSchedulerTests|DeepCognitiveCallosumAndParallelTests"`): **19 passed, 0 failed** (`1.7321 s`).
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **368 passed, 0 failed, 0 skipped** (`59 s`; 3 `[Explicit]` `LoadedNetworkThroughput` benchmark cases skipped cleanly).
+  - Headless CLI Release benchmark (`--benchmark`): **`4,768.2 ticks/s`** (`238.41` sim sec / wall sec; 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.419 s`).
+  - Asset metadata check (`Assets`): `MISSING_META=0`, `DUP_GUIDS=0`.
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`, `s615_editmode.xml`): **`TOTAL=372, PASSED=369, FAILED=0, SKIPPED=3, RESULT=Passed`**, including all 3 tests in `S615ContinuousEmbodiedExistenceTests`.
+  - Live Unity Editor PlayMode commissioning (`dreamer-integration@4962fe65a49df859`, `Dream Machine/Commission 18y Arthur Festival (PlayMode)`): startup verified (`Bodies=2 | Objects=2 | WalkEval=1.91m`), unpaused continuous snapshot at `frame=1310` measured `ticks=43`, `decisions=86`, `grfN=93.9`, `dispM=1.004`, `steps=0`, `drivers=2`, `spikes=25122`, `obs=2`, `nbLived=0` (fresh newborn control kept clean), `0` runtime exceptions, and `0` C# compile errors after adding `Application.runInBackground = true;` in `FestivalPlayModeCommissioning.OnEnable()`.
+  - Honest caveats preserved: optional external GPU ComfyUI/LTX video worker not started locally (`queueExternalRender: false`); optional external licensed FlyWire v783 CSV dataset remains external (`S6.7`); native PhysX locomotion metrics remain un-inflated and cleanly separated from kinematic `WalkLearner.Evaluate`.
 
 ## V9 Slice S6.14 — Functional Mind Commissioning (Grounded Canvas, Buffer Backpressure, Artifact Verification & 18y Festival PlayMode Host)
 

@@ -36,7 +36,7 @@ namespace DreamMachine.UnityBridge
         {
             if (collision == null || collision.collider == null) return;
             string colName = collision.collider.name;
-            if (colName != "Ground" && colName != "Floor" && colName != "Play mat"
+            if (colName != "Ground" && !colName.StartsWith("Floor", System.StringComparison.Ordinal) && colName != "Play mat"
                 && colName != "Linen" && colName != "Bed frame" && colName != "Pillow"
                 && colName != "Learner seat" && colName != "Chair seat"
                 && colName != "Sofa seat" && colName != "Sofa base")

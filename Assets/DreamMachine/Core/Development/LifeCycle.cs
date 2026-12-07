@@ -99,6 +99,7 @@ namespace DreamMachine.Development
         public ArtificialCorpusCallosum Callosum;
         public SharedMentalCanvas MentalCanvas;
         public ExperienceBuffer ExperienceQueue;
+        public ProgressiveDreamSession ActiveDreamSession;
         public DreamArchive Dreams;
         public VocalDevelopmentState VocalDevelopment;
         public PersonalLinguisticAtlas LinguisticAtlas;
@@ -314,6 +315,7 @@ namespace DreamMachine.Development
             if (Callosum != null) snapshot["callosum"] = Callosum.ToData();
             if (MentalCanvas != null) snapshot["mentalCanvas"] = MentalCanvas.ToData();
             if (ExperienceQueue != null) snapshot["experienceQueue"] = ExperienceQueue.ToData();
+            if (ActiveDreamSession != null) snapshot["activeDreamSession"] = ActiveDreamSession.ToData();
             if (Dreams != null && Dreams.Episodes.Count > 0) snapshot["dreams"] = Dreams.ToData();
             if (VocalDevelopment != null) snapshot["vocalDevelopment"] = VocalDevelopment.ToData();
             if (LinguisticAtlas != null) snapshot["linguisticAtlas"] = LinguisticAtlas.ToData();
@@ -396,6 +398,8 @@ namespace DreamMachine.Development
                 state.MentalCanvas = SharedMentalCanvas.FromData(MiniJson.AsObject(canvasObj));
             if (data.TryGetValue("experienceQueue", out var expObj) && expObj != null)
                 state.ExperienceQueue = ExperienceBuffer.FromData(MiniJson.AsObject(expObj));
+            if (data.TryGetValue("activeDreamSession", out var activeDreamObj) && activeDreamObj != null)
+                state.ActiveDreamSession = ProgressiveDreamSession.FromData(MiniJson.AsObject(activeDreamObj));
             if (data.TryGetValue("dreams", out var dreamsObj) && dreamsObj != null)
                 state.Dreams = DreamArchive.FromData(MiniJson.AsObject(dreamsObj));
             if (data.TryGetValue("vocalDevelopment", out var vocalObj) && vocalObj != null)
