@@ -86,6 +86,8 @@ namespace DreamMachine.Sim
             new ParallelCognitiveExecutor();
         public readonly AdaptiveSimulationScheduler Scheduler =
             new AdaptiveSimulationScheduler();
+        public readonly Dictionary<string, DreamMachine.Vision.MultimodalDreamSequence> LastDreamSequences =
+            new Dictionary<string, DreamMachine.Vision.MultimodalDreamSequence>(StringComparer.Ordinal);
         public readonly DreamMachine.Universe.CulturalArchive CultureArchive = new DreamMachine.Universe.CulturalArchive();
         public readonly DreamMachine.Development.LegacyArchive LegacyArchive = new DreamMachine.Development.LegacyArchive();
         public readonly DreamMachine.Development.CanonEventManager CanonEvents = new DreamMachine.Development.CanonEventManager();
@@ -843,15 +845,38 @@ namespace DreamMachine.Sim
                 float sleepPressure = child.Body != null
                     ? Math.Clamp(child.Body.Melatonin * 0.6f + (1f - child.Body.Energy) * 0.4f, 0f, 1f)
                     : 0.7f;
-                child.State.EnsureDreams().RecordSleepDreamEpisode(
-                    child.State,
-                    day: DayIndex + 1,
-                    startMs: Math.Max(0L, CoordinateMilliseconds - 50L),
-                    endMs: CoordinateMilliseconds,
-                    sleepPressureAtOnset: sleepPressure,
-                    possibilities: dreamPossibilities,
-                    acousticFragments: acousticHints,
-                    queueExternalRender: false);
+                if (child.State.MentalCanvas != null || child.State.ExperienceQueue != null || child.State.Callosum != null)
+                {
+                    if (child.State.ExperienceQueue != null)
+                    {
+                        child.State.ExperienceQueue.Enqueue(
+                            CoordinateMilliseconds,
+                            ExperienceItemKind.DreamTask,
+                            CanvasSourceKind.Dream,
+                            dreamId + ": " + string.Join("; ", dreamPossibilities),
+                            dreamId,
+                            0.85f, 0.45f, 0.75f, 0.40f, sleepPressure, 0f, "dream", "consolidation");
+                    }
+                    LastDreamSequences[child.Spec.Id] = DreamMachine.Vision.MultimodalDreamBuilder.ConstructDreamSequence(
+                        child.State,
+                        day: DayIndex + 1,
+                        simMs: CoordinateMilliseconds,
+                        allowFragmentation: false,
+                        renderConfig: null,
+                        recordIntoArchive: true);
+                }
+                else
+                {
+                    child.State.EnsureDreams().RecordSleepDreamEpisode(
+                        child.State,
+                        day: DayIndex + 1,
+                        startMs: Math.Max(0L, CoordinateMilliseconds - 50L),
+                        endMs: CoordinateMilliseconds,
+                        sleepPressureAtOnset: sleepPressure,
+                        possibilities: dreamPossibilities,
+                        acousticFragments: acousticHints,
+                        queueExternalRender: false);
+                }
             }
         }
 
@@ -1316,9 +1341,20 @@ namespace DreamMachine.Sim
             {
                 if (!IsChildSleeping(child, IsNight))
                 {
-                    child.State.MentalCanvas.ObserveReality(
+                    var sensoryPayload = new SensoryCanvasPayload();
+                    sensoryPayload.VisualPatch[0] = salience;
+                    sensoryPayload.VisualPatch[1] = smoke;
+                    sensoryPayload.VisualPatch[2] = warmth;
+                    sensoryPayload.SpatialOccupancy[0] = Math.Clamp(child.X * 0.1f, -1f, 1f);
+                    sensoryPayload.SpatialOccupancy[2] = Math.Clamp(child.Z * 0.1f, -1f, 1f);
+                    sensoryPayload.TactileForces[0] = pain;
+                    sensoryPayload.TactileForces[1] = warmth;
+                    SensoryCanvasPayload.CopyBounded(child.Pose, sensoryPayload.ProprioceptivePose);
+                    sensoryPayload.SemanticSignature[0] = livedConf;
+                    sensoryPayload.SemanticSignature[1] = uncertainty;
+                    child.State.MentalCanvas.ObserveMultimodalReality(
                         "env:cell", "Immediate Surroundings", "environment",
-                        child.X, 0f, child.Z, salience, uncertainty, child.State.Emotions.Valence, CoordinateMilliseconds);
+                        child.X, 0f, child.Z, salience, uncertainty, child.State.Emotions.Valence, CoordinateMilliseconds, sensoryPayload);
                 }
                 silVec = child.State.MentalCanvas.EncodeToCallosumVector(callosumDim);
                 silVec[0] = salience;
@@ -1391,7 +1427,7 @@ namespace DreamMachine.Sim
                         child.State.Callosum.ActiveW2SRepresentationId,
                         0.45f, 0.35f, 0.40f, uncertainty, child.Body.Hunger, 0f, "callosum");
                 }
-                child.State.ExperienceQueue.ProcessNext(0.25f, CoordinateMilliseconds, out _);
+                child.State.ExperienceQueue.ProcessNextFunctional(child.State, CoordinateMilliseconds, 0.25f, TickCount);
             }
 
             return new WetwareStepPacket

@@ -580,6 +580,27 @@ namespace DreamMachine.Universe
                 string obsState = obj != null && obj.ObservableAttributes.TryGetValue("status", out string st) ? st : "present";
                 cloud.AddObservation(tick, "environment", aff.TargetObjectId, obsState, aff.EstimatedCost * 2f, 0.7f);
 
+                if (squire.MentalCanvas != null)
+                {
+                    var sensory = new SensoryCanvasPayload();
+                    sensory.VisualPatch[0] = obsState == "healthy" ? 0.25f : 0.85f;
+                    sensory.VisualPatch[1] = Math.Clamp(aff.EstimatedCost * 0.5f, 0f, 1f);
+                    sensory.AuditorySpectrum[0] = (obj != null && obj.ObservableAttributes.TryGetValue("faultSymptom", out string fs) && fs.Contains("hum")) ? 0.78f : 0.15f;
+                    sensory.SpatialOccupancy[0] = Math.Clamp((i % 3) * 0.35f, -1f, 1f);
+                    sensory.SpatialOccupancy[3] = Math.Clamp(aff.EstimatedCost * 0.4f, 0f, 1f);
+                    sensory.SemanticSignature[0] = l1Prior;
+                    sensory.SemanticSignature[1] = mem != null ? mem.Confidence : 0.35f;
+                    squire.MentalCanvas.ObserveMultimodalReality(
+                        aff.TargetObjectId,
+                        obj != null ? obj.Name : aff.TargetObjectId,
+                        obj != null ? obj.Category : "object",
+                        (i % 3) * 1.2f, 0.6f, (i / 3) * 1.1f,
+                        0.75f, uncertainty, squire.Emotions.Valence,
+                        (long)Math.Round(environment.State.Clock.CoordinateSeconds * 1000.0),
+                        sensory,
+                        memKey);
+                }
+
                 int prevFail = mem != null && mem.Statement.IndexOf("failed", StringComparison.OrdinalIgnoreCase) >= 0 ? (int)mem.SeenCount : 0;
                 int prevWin = mem != null && mem.Statement.IndexOf("succeeded", StringComparison.OrdinalIgnoreCase) >= 0 ? (int)mem.SeenCount : 0;
                 ctx.Affordances.Add(new AffordanceCue(
@@ -595,6 +616,13 @@ namespace DreamMachine.Universe
                     l1Prior,
                     mem != null ? mem.Confidence : 0.5f,
                     mem != null ? mem.SeenCount : 0f));
+            }
+
+            if (squire.ExperienceQueue != null)
+            {
+                long simMsPre = (long)Math.Round(environment.State.Clock.CoordinateSeconds * 1000.0);
+                squire.ExperienceQueue.ReactivateRelevantMemories(topic, simMsPre, maxItems: 2);
+                squire.ExperienceQueue.ProcessNextFunctional(squire, simMsPre, 0.50f, tick);
             }
 
             NavigationDecisionTrace trace = nav.RecordDecision(ctx, Math.Min(searchBudget, ctx.Affordances.Count));
@@ -655,16 +683,63 @@ namespace DreamMachine.Universe
 
             nav.UpdateAtlasWeight(topic + ":" + chosenAff.AffordanceId, ok ? 0.06f : -0.05f);
             squire.HybridWetware?.ApplyExperiencedOutcome(actionId, recordId, ok, trace.PredictedSuccessChance);
-            squire.HybridWetware?.Advance(
-                (float)environment.State.Clock.FixedStepSeconds,
-                squire.Physiology.Energy,
-                squire.Physiology.Hunger,
-                0.15f,
-                result.Consequences.Count > 0 ? result.Consequences[0].Salience : 0.5f,
-                0.5f,
-                nextConf,
-                uncertainty,
-                squire.Emotions.Frustration);
+
+            long simMsPost = (long)Math.Round(environment.State.Clock.CoordinateSeconds * 1000.0);
+            float postSal = result.Consequences.Count > 0 ? result.Consequences[0].Salience : 0.5f;
+            if (squire.ExperienceQueue != null)
+            {
+                squire.ExperienceQueue.Enqueue(
+                    simMsPost,
+                    trace.PredictionBrierError > 0.25f ? ExperienceItemKind.PredictionError : ExperienceItemKind.UnprocessedExperience,
+                    CanvasSourceKind.ObservedReality,
+                    chosenAff.Verb + " " + chosenAff.TargetObjectId + " -> " + (ok ? "succeeded" : "failed"),
+                    recordId,
+                    Math.Clamp(postSal + 0.2f, 0.3f, 1f),
+                    ok ? 0.35f : 0.75f,
+                    0.75f,
+                    uncertainty,
+                    squire.Physiology.Hunger,
+                    trace.PredictionBrierError,
+                    topic,
+                    chosenAff.TargetObjectId,
+                    chosenAff.Verb);
+                squire.ExperienceQueue.ProcessNextFunctional(squire, simMsPost, 0.50f, tick);
+            }
+
+            if (squire.Callosum != null && squire.HybridWetware != null)
+            {
+                float[] canvasVec = squire.MentalCanvas != null
+                    ? squire.MentalCanvas.EncodeToCallosumVector(squire.Callosum.Dim)
+                    : new float[squire.Callosum.Dim];
+                squire.Callosum.StepBidirectional(
+                    squire.HybridWetware,
+                    simMsPost,
+                    canvasVec,
+                    environment.State.Clock.FixedStepSeconds,
+                    "univ:" + tick + ":" + actionId);
+                squire.Callosum.TrainStep(canvasVec, 0.06f);
+                if (squire.MentalCanvas != null && squire.Callosum.LastWetwareCompleteness > 0f)
+                {
+                    squire.MentalCanvas.ApplyWetwareCallosumFeedback(
+                        squire.Callosum.ReadActiveWetwareToSiliconCopy(),
+                        squire.Callosum.ActiveW2SRepresentationId,
+                        squire.Callosum.LastWetwareCompleteness,
+                        simMsPost);
+                }
+            }
+            else
+            {
+                squire.HybridWetware?.Advance(
+                    (float)environment.State.Clock.FixedStepSeconds,
+                    squire.Physiology.Energy,
+                    squire.Physiology.Hunger,
+                    0.15f,
+                    postSal,
+                    0.5f,
+                    nextConf,
+                    uncertainty,
+                    squire.Emotions.Frustration);
+            }
 
             return result;
         }

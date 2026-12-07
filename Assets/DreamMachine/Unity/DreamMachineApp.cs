@@ -111,6 +111,7 @@ namespace DreamMachine.UnityBridge
         bool _ready;
         int _replayRows;
         WorldSimulation _sim;
+        double _lastTickWallMs = 0.2;
         const string SimulationTrayId = "simulation";
         TrayWorkspace _workspace;
         float _nextTrayRefresh;
@@ -293,7 +294,21 @@ namespace DreamMachine.UnityBridge
             }
             else
             {
+                int queueDepth = 0;
+                for (int i = 0; i < _sim.Children.Count; i++)
+                {
+                    var childState = _sim.Children[i].State;
+                    if (childState?.ExperienceQueue != null) queueDepth += childState.ExperienceQueue.PendingQueue.Count;
+                    if (childState?.Callosum != null) queueDepth += childState.Callosum.InFlightCount;
+                }
+                _sim.Scheduler.TargetSpeedMultiplier = _governor.TargetScale;
+                _sim.Scheduler.FrameBudgetMs = budgetMs;
+                SchedulerDecision sched = _sim.Scheduler.ComputeTickBudget(
+                    real, _lastTickWallMs, queueDepth, 96, _sim.CoordinateMilliseconds);
+
                 int want = nativeHousehold ? nativePlan : _governor.Plan(real, WorldSimulation.Dt, budget);
+                if (!nativeHousehold && sched.BackpressureActive && sched.AllowedTicks > 0)
+                    want = System.Math.Min(want, System.Math.Max(1, sched.AllowedTicks));
                 while (!_governor.Paused && ran < want && watch.Elapsed.TotalMilliseconds < budgetMs)
                 {
                     AdvanceHouseholdTick();
@@ -302,6 +317,8 @@ namespace DreamMachine.UnityBridge
                 if (!nativeHousehold) _governor.Accumulator += (want - ran) * WorldSimulation.Dt;
             }
             watch.Stop();
+            if (ran > 0)
+                _lastTickWallMs = watch.Elapsed.TotalMilliseconds / ran;
             float wall = scriptClock ? Time.unscaledDeltaTime : real;
             float sampleScale = wall > .000001f ? (ran * WorldSimulation.Dt) / wall : 0f;
             _achieved = _governor.Paused ? 0f : Mathf.Lerp(_achieved, sampleScale, 1f - Mathf.Exp(-6f * real));

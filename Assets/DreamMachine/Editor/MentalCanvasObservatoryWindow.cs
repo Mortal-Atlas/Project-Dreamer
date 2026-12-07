@@ -46,14 +46,43 @@ namespace DreamMachine.EditorTools
                     EditorStyles.miniLabel);
             }
 
-            if (!Application.isPlaying || DreamMachineApp.Active == null || DreamMachineApp.Active.Simulation == null)
+            bool hasSim = Application.isPlaying && DreamMachineApp.Active != null && DreamMachineApp.Active.Simulation != null;
+            bool hasFest = Application.isPlaying && FestivalPlayModeCommissioning.Active != null && FestivalPlayModeCommissioning.Active.Arthur != null;
+            if (!hasSim && !hasFest)
             {
-                EditorGUILayout.HelpBox("Enter Play Mode to observe live SharedMentalCanvas, ExperienceBuffer, Scheduler, and Provenance telemetry.", MessageType.Info);
+                EditorGUILayout.HelpBox("Enter Play Mode (main scene or 'Dream Machine/Commission 18y Arthur Festival (PlayMode)') to observe live telemetry.", MessageType.Info);
+                return;
+            }
+
+            _scroll = EditorGUILayout.BeginScrollView(_scroll);
+
+            if (hasFest)
+            {
+                FestivalPlayModeCommissioning fest = FestivalPlayModeCommissioning.Active;
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    EditorGUILayout.LabelField($"S6.14 University Festival PlayMode Commissioning [{fest.PhaseLabel}]", EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField($"DecisionsExecuted={fest.DecisionsExecuted} | AmplifierRepaired={fest.AmplifierRepaired} (Unscripted)");
+                    if (fest.ArthurVerification != null)
+                        EditorGUILayout.LabelField($"Pre-Arrival Verification (Passed={fest.ArthurVerification.Passed}): {fest.ArthurVerification.DiagnosticSummary}", EditorStyles.miniLabel);
+                    if (fest.ArthurHistoryReport != null)
+                        EditorGUILayout.LabelField($"History Composer: Age={fest.ArthurHistoryReport.ComposedAgeYears:F1}y | Prov={fest.ArthurHistoryReport.Provenances.Count} | LivedPreserved={fest.ArthurHistoryReport.PostComposeLivedRecords} | ArtifactsTransferred={fest.ArthurHistoryReport.TransferredArtifactIds.Count}", EditorStyles.miniLabel);
+                    if (fest.ArthurDreamSequence != null)
+                        EditorGUILayout.LabelField($"Festival Multimodal Dream: Seq={fest.ArthurDreamSequence.SequenceId} | Frames={fest.ArthurDreamSequence.Frames.Count} | CogFidelity={fest.ArthurDreamSequence.CognitiveFidelityScore:F2}", EditorStyles.miniLabel);
+                }
+
+                DrawAgentInspection(fest.Arthur, "Arthur (Mature 18y Festival)");
+                if (fest.NewbornControl != null)
+                    DrawAgentInspection(fest.NewbornControl, "Matched Newborn Control (0 Lived)");
+            }
+
+            if (!hasSim)
+            {
+                EditorGUILayout.EndScrollView();
                 return;
             }
 
             WorldSimulation sim = DreamMachineApp.Active.Simulation;
-            _scroll = EditorGUILayout.BeginScrollView(_scroll);
 
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
@@ -80,11 +109,18 @@ namespace DreamMachine.EditorTools
             _selectedChildIdx = GUILayout.Toolbar(_selectedChildIdx, labels);
 
             SimChild child = sim.Children[_selectedChildIdx];
-            AgentPersistentState st = child.State;
+            DrawAgentInspection(child.State, child.Spec.DisplayName);
+
+            EditorGUILayout.EndScrollView();
+        }
+
+        static void DrawAgentInspection(AgentPersistentState st, string titleLabel)
+        {
+            if (st == null) return;
 
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                EditorGUILayout.LabelField($"Individual: {child.Spec.DisplayName} | AgeDays={st.Physiology?.AgeDays ?? 0f:F1} | WalkBest={st.Walker?.BestDistance ?? 0f:F3}", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField($"Individual: {titleLabel} | AgeDays={st.Physiology?.AgeDays ?? 0f:F1} | WalkBest={st.Walker?.BestDistance ?? 0f:F3}", EditorStyles.boldLabel);
 
                 int lived = st.Library.All().Count(r => r.Origin == ExperienceOrigin.Lived);
                 int recon = st.Library.All().Count(r => r.Origin == ExperienceOrigin.Reconstructed);
@@ -103,7 +139,8 @@ namespace DreamMachine.EditorTools
                     for (int i = Math.Max(0, snap.Entities.Count - 6); i < snap.Entities.Count; i++)
                     {
                         var e = snap.Entities[i];
-                        EditorGUILayout.LabelField($"[{e.SourceKind}] {e.Label} @({e.X:F1},{e.Y:F1},{e.Z:F1}) sal={e.Salience:F2} unc={e.Uncertainty:F2} prov={e.ProvenanceNote}", EditorStyles.miniLabel);
+                        bool structured = e.Sensory != null && e.Sensory.HasStructuredContent;
+                        EditorGUILayout.LabelField($"[{e.SourceKind}] {e.Label} @({e.X:F1},{e.Y:F1},{e.Z:F1}) sal={e.Salience:F2} unc={e.Uncertainty:F2} sensory={structured} prov={e.ProvenanceNote}", EditorStyles.miniLabel);
                     }
                 }
             }
@@ -114,7 +151,7 @@ namespace DreamMachine.EditorTools
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
                     EditorGUILayout.LabelField("Experience Buffer (Chronological Timeline & Priority Queue)", EditorStyles.boldLabel);
-                    EditorGUILayout.LabelField($"TimelineTotal={qSnap.TimelineCount} | Pending={qSnap.PendingCount} | Completed={qSnap.TotalCompleted} | Reactivated={qSnap.TotalReactivated}");
+                    EditorGUILayout.LabelField($"TimelineTotal={qSnap.TimelineCount} | Pending={qSnap.PendingCount} | DeferredOverflow={qSnap.DeferredOverflowCount} | Completed={qSnap.TotalCompleted} | Reactivated={qSnap.TotalReactivated}");
                     for (int i = 0; i < Math.Min(6, qSnap.RankedPendingQueue.Count); i++)
                     {
                         var q = qSnap.RankedPendingQueue[i];
@@ -147,8 +184,6 @@ namespace DreamMachine.EditorTools
                     }
                 }
             }
-
-            EditorGUILayout.EndScrollView();
         }
     }
 }

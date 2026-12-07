@@ -19,6 +19,100 @@ namespace DreamMachine.Mind
         ProceduralRehearsal = 8
     }
 
+    /// <summary>
+    /// Grounded numeric multimodal sensory payload carried by SharedMentalCanvas nodes/frames
+    /// (visual 4x4 luminance/feature patch, auditory spectrum, spatial occupancy, tactile forces,
+    /// proprioceptive joint posture, and semantic feature vector) — never relying on text labels alone.
+    /// </summary>
+    public sealed class SensoryCanvasPayload
+    {
+        public float[] VisualPatch = new float[16];
+        public float[] AuditorySpectrum = new float[8];
+        public float[] SpatialOccupancy = new float[8];
+        public float[] TactileForces = new float[8];
+        public float[] ProprioceptivePose = new float[10];
+        public float[] SemanticSignature = new float[8];
+
+        public bool HasStructuredContent
+        {
+            get
+            {
+                return SumAbs(VisualPatch) > 1e-5f
+                    || SumAbs(AuditorySpectrum) > 1e-5f
+                    || SumAbs(SpatialOccupancy) > 1e-5f
+                    || SumAbs(TactileForces) > 1e-5f
+                    || SumAbs(ProprioceptivePose) > 1e-5f
+                    || SumAbs(SemanticSignature) > 1e-5f;
+            }
+        }
+
+        static float SumAbs(float[] arr)
+        {
+            if (arr == null) return 0f;
+            float s = 0f;
+            for (int i = 0; i < arr.Length; i++) s += Math.Abs(arr[i]);
+            return s;
+        }
+
+        public SensoryCanvasPayload Clone()
+        {
+            var copy = new SensoryCanvasPayload();
+            CopyBounded(VisualPatch, copy.VisualPatch);
+            CopyBounded(AuditorySpectrum, copy.AuditorySpectrum);
+            CopyBounded(SpatialOccupancy, copy.SpatialOccupancy);
+            CopyBounded(TactileForces, copy.TactileForces);
+            CopyBounded(ProprioceptivePose, copy.ProprioceptivePose);
+            CopyBounded(SemanticSignature, copy.SemanticSignature);
+            return copy;
+        }
+
+        public Dictionary<string, object> ToData()
+        {
+            var d = new Dictionary<string, object>();
+            if (SumAbs(VisualPatch) > 1e-5f) d["vis"] = ToList(VisualPatch);
+            if (SumAbs(AuditorySpectrum) > 1e-5f) d["aud"] = ToList(AuditorySpectrum);
+            if (SumAbs(SpatialOccupancy) > 1e-5f) d["spa"] = ToList(SpatialOccupancy);
+            if (SumAbs(TactileForces) > 1e-5f) d["tac"] = ToList(TactileForces);
+            if (SumAbs(ProprioceptivePose) > 1e-5f) d["prop"] = ToList(ProprioceptivePose);
+            if (SumAbs(SemanticSignature) > 1e-5f) d["sem"] = ToList(SemanticSignature);
+            return d;
+        }
+
+        public static SensoryCanvasPayload FromData(Dictionary<string, object> d)
+        {
+            var p = new SensoryCanvasPayload();
+            if (d == null) return p;
+            LoadList(d, "vis", p.VisualPatch);
+            LoadList(d, "aud", p.AuditorySpectrum);
+            LoadList(d, "spa", p.SpatialOccupancy);
+            LoadList(d, "tac", p.TactileForces);
+            LoadList(d, "prop", p.ProprioceptivePose);
+            LoadList(d, "sem", p.SemanticSignature);
+            return p;
+        }
+
+        internal static void CopyBounded(float[] src, float[] dst)
+        {
+            if (src == null || dst == null) return;
+            Array.Copy(src, 0, dst, 0, Math.Min(src.Length, dst.Length));
+        }
+
+        static List<object> ToList(float[] arr)
+        {
+            var list = new List<object>(arr.Length);
+            for (int i = 0; i < arr.Length; i++) list.Add(arr[i]);
+            return list;
+        }
+
+        static void LoadList(Dictionary<string, object> d, string key, float[] dst)
+        {
+            if (!d.TryGetValue(key, out var raw) || raw == null) return;
+            var arr = MiniJson.AsArray(raw);
+            for (int i = 0; i < Math.Min(dst.Length, arr.Count); i++)
+                dst[i] = MiniJson.AsFloat(arr[i]);
+        }
+    }
+
     public sealed class CanvasEntityNode
     {
         public string EntityId = "";
@@ -35,6 +129,7 @@ namespace DreamMachine.Mind
         public float Uncertainty;
         public float EmotionalValence;
         public long TimestampMs;
+        public SensoryCanvasPayload Sensory = new SensoryCanvasPayload();
 
         public CanvasEntityNode Clone()
         {
@@ -53,13 +148,14 @@ namespace DreamMachine.Mind
                 Salience = Salience,
                 Uncertainty = Uncertainty,
                 EmotionalValence = EmotionalValence,
-                TimestampMs = TimestampMs
+                TimestampMs = TimestampMs,
+                Sensory = Sensory != null ? Sensory.Clone() : new SensoryCanvasPayload()
             };
         }
 
         public Dictionary<string, object> ToData()
         {
-            return new Dictionary<string, object>
+            var d = new Dictionary<string, object>
             {
                 { "id", EntityId ?? "" },
                 { "label", Label ?? "" },
@@ -74,6 +170,8 @@ namespace DreamMachine.Mind
                 { "val", EmotionalValence },
                 { "tsMs", TimestampMs }
             };
+            if (Sensory != null && Sensory.HasStructuredContent) d["sensory"] = Sensory.ToData();
+            return d;
         }
 
         public static CanvasEntityNode FromData(Dictionary<string, object> d)
@@ -93,7 +191,8 @@ namespace DreamMachine.Mind
                 Salience = d.TryGetValue("sal", out var sl) ? MiniJson.AsFloat(sl) : 0f,
                 Uncertainty = d.TryGetValue("unc", out var un) ? MiniJson.AsFloat(un) : 0f,
                 EmotionalValence = d.TryGetValue("val", out var vl) ? MiniJson.AsFloat(vl) : 0f,
-                TimestampMs = d.TryGetValue("tsMs", out var ts) ? Convert.ToInt64(ts, CultureInfo.InvariantCulture) : 0L
+                TimestampMs = d.TryGetValue("tsMs", out var ts) ? Convert.ToInt64(ts, CultureInfo.InvariantCulture) : 0L,
+                Sensory = d.TryGetValue("sensory", out var sn) && sn != null ? SensoryCanvasPayload.FromData(MiniJson.AsObject(sn)) : new SensoryCanvasPayload()
             };
         }
     }
@@ -151,6 +250,7 @@ namespace DreamMachine.Mind
         public string ProprioceptiveCue = "";
         public float Uncertainty;
         public float EmotionalValence;
+        public SensoryCanvasPayload Sensory = new SensoryCanvasPayload();
 
         public CanvasTemporalFrame Clone() => new CanvasTemporalFrame
         {
@@ -164,23 +264,29 @@ namespace DreamMachine.Mind
             TactileCue = TactileCue ?? "",
             ProprioceptiveCue = ProprioceptiveCue ?? "",
             Uncertainty = Uncertainty,
-            EmotionalValence = EmotionalValence
+            EmotionalValence = EmotionalValence,
+            Sensory = Sensory != null ? Sensory.Clone() : new SensoryCanvasPayload()
         };
 
-        public Dictionary<string, object> ToData() => new Dictionary<string, object>
+        public Dictionary<string, object> ToData()
         {
-            { "seq", SequenceIndex },
-            { "tsMs", TimestampMs },
-            { "src", (int)SourceKind },
-            { "ent", EntityId ?? "" },
-            { "sum", Summary ?? "" },
-            { "aud", AudioCue ?? "" },
-            { "mus", MusicalCue ?? "" },
-            { "tac", TactileCue ?? "" },
-            { "prop", ProprioceptiveCue ?? "" },
-            { "unc", Uncertainty },
-            { "val", EmotionalValence }
-        };
+            var d = new Dictionary<string, object>
+            {
+                { "seq", SequenceIndex },
+                { "tsMs", TimestampMs },
+                { "src", (int)SourceKind },
+                { "ent", EntityId ?? "" },
+                { "sum", Summary ?? "" },
+                { "aud", AudioCue ?? "" },
+                { "mus", MusicalCue ?? "" },
+                { "tac", TactileCue ?? "" },
+                { "prop", ProprioceptiveCue ?? "" },
+                { "unc", Uncertainty },
+                { "val", EmotionalValence }
+            };
+            if (Sensory != null && Sensory.HasStructuredContent) d["sensory"] = Sensory.ToData();
+            return d;
+        }
 
         public static CanvasTemporalFrame FromData(Dictionary<string, object> d) => new CanvasTemporalFrame
         {
@@ -194,7 +300,8 @@ namespace DreamMachine.Mind
             TactileCue = d.TryGetValue("tac", out var ta) ? MiniJson.AsString(ta) : "",
             ProprioceptiveCue = d.TryGetValue("prop", out var pr) ? MiniJson.AsString(pr) : "",
             Uncertainty = d.TryGetValue("unc", out var un) ? MiniJson.AsFloat(un) : 0f,
-            EmotionalValence = d.TryGetValue("val", out var vl) ? MiniJson.AsFloat(vl) : 0f
+            EmotionalValence = d.TryGetValue("val", out var vl) ? MiniJson.AsFloat(vl) : 0f,
+            Sensory = d.TryGetValue("sensory", out var sn) && sn != null ? SensoryCanvasPayload.FromData(MiniJson.AsObject(sn)) : new SensoryCanvasPayload()
         };
     }
 
@@ -295,7 +402,25 @@ namespace DreamMachine.Mind
             long simMs,
             string originalRecordId = "")
         {
+            ObserveMultimodalReality(entityId, label, category, x, y, z, salience, uncertainty, valence, simMs, null, originalRecordId);
+        }
+
+        public void ObserveMultimodalReality(
+            string entityId,
+            string label,
+            string category,
+            float x,
+            float y,
+            float z,
+            float salience,
+            float uncertainty,
+            float valence,
+            long simMs,
+            SensoryCanvasPayload sensory,
+            string originalRecordId = "")
+        {
             FocusSourceKind = CanvasSourceKind.ObservedReality;
+            SensoryCanvasPayload cloned = sensory != null ? sensory.Clone() : BuildSpatialSensoryFallback(x, y, z, salience, valence);
             UpsertEntity(new CanvasEntityNode
             {
                 EntityId = entityId ?? "",
@@ -311,9 +436,10 @@ namespace DreamMachine.Mind
                 Salience = Math.Clamp(salience, 0f, 1f),
                 Uncertainty = Math.Clamp(uncertainty, 0f, 1f),
                 EmotionalValence = Math.Clamp(valence, -1f, 1f),
-                TimestampMs = simMs
+                TimestampMs = simMs,
+                Sensory = cloned
             });
-            AppendFrame(CanvasSourceKind.ObservedReality, entityId, $"Observed {label} ({category})", "", "", "", "", uncertainty, valence, simMs);
+            AppendFrame(CanvasSourceKind.ObservedReality, entityId, $"Observed {label} ({category})", "", "", "", "", uncertainty, valence, simMs, cloned);
         }
 
         public void ProjectInternalExperience(
@@ -333,7 +459,8 @@ namespace DreamMachine.Mind
             string audioCue = "",
             string musicalCue = "",
             string tactileCue = "",
-            string proprioceptiveCue = "")
+            string proprioceptiveCue = "",
+            SensoryCanvasPayload sensory = null)
         {
             if (sourceKind == CanvasSourceKind.ObservedReality)
                 throw new ArgumentException("Use ObserveReality for externally grounded waking observations.", nameof(sourceKind));
@@ -341,6 +468,7 @@ namespace DreamMachine.Mind
             FocusSourceKind = sourceKind;
             // Source-tag entity key so observed reality & internal reconstructions coexist distinctly without overwriting reality.
             string scopedId = $"{sourceKind}:{entityId}";
+            SensoryCanvasPayload cloned = sensory != null ? sensory.Clone() : BuildSpatialSensoryFallback(x, y, z, salience, valence);
             UpsertEntity(new CanvasEntityNode
             {
                 EntityId = scopedId,
@@ -356,10 +484,24 @@ namespace DreamMachine.Mind
                 Salience = Math.Clamp(salience, 0f, 1f),
                 Uncertainty = Math.Clamp(uncertainty, 0f, 1f),
                 EmotionalValence = Math.Clamp(valence, -1f, 1f),
-                TimestampMs = simMs
+                TimestampMs = simMs,
+                Sensory = cloned
             });
 
-            AppendFrame(sourceKind, scopedId, summary ?? label ?? "", audioCue, musicalCue, tactileCue, proprioceptiveCue, uncertainty, valence, simMs);
+            AppendFrame(sourceKind, scopedId, summary ?? label ?? "", audioCue, musicalCue, tactileCue, proprioceptiveCue, uncertainty, valence, simMs, cloned);
+        }
+
+        static SensoryCanvasPayload BuildSpatialSensoryFallback(float x, float y, float z, float salience, float valence)
+        {
+            var s = new SensoryCanvasPayload();
+            float dist = (float)Math.Sqrt(x * x + y * y + z * z);
+            s.SpatialOccupancy[0] = Math.Clamp((float)Math.Tanh(x * 0.25f), -1f, 1f);
+            s.SpatialOccupancy[1] = Math.Clamp((float)Math.Tanh(y * 0.25f), -1f, 1f);
+            s.SpatialOccupancy[2] = Math.Clamp((float)Math.Tanh(z * 0.25f), -1f, 1f);
+            s.SpatialOccupancy[3] = Math.Clamp(dist * 0.1f, 0f, 1f);
+            s.SemanticSignature[0] = Math.Clamp(salience, 0f, 1f);
+            s.SemanticSignature[1] = Math.Clamp(valence, -1f, 1f);
+            return s;
         }
 
         public void LinkSpatialRelation(string subjectId, string predicate, string objectId, float distanceM, float confidence, CanvasSourceKind sourceKind)
@@ -466,21 +608,54 @@ namespace DreamMachine.Mind
             else
             {
                 // 40D structured layout: Visual[0..7], Auditory[8..15], Spatial[16..23], Semantic[24..31], Sensorimotor[32..39]
-                vec[0] = Math.Clamp(meanSal, -1f, 1f);
-                vec[1] = Math.Clamp(nEnt / 16f, 0f, 1f);
-                vec[2] = Math.Clamp(srcNorm, 0f, 1f);
-                vec[8] = Math.Clamp(hasAud, 0f, 1f);
-                vec[9] = Math.Clamp(hasMus, 0f, 1f);
-                vec[10] = Math.Clamp(meanVal, -1f, 1f);
-                vec[16] = Math.Clamp((float)Math.Tanh(meanX * 0.2f), -1f, 1f);
-                vec[17] = Math.Clamp((float)Math.Tanh(meanY * 0.2f), -1f, 1f);
-                vec[18] = Math.Clamp((float)Math.Tanh(meanZ * 0.2f), -1f, 1f);
-                vec[19] = Math.Clamp(_relations.Count / 16f, 0f, 1f);
-                vec[24] = Math.Clamp(assocStrength, -1f, 1f);
-                vec[25] = Math.Clamp(1f - meanUnc, 0f, 1f);
-                vec[26] = Math.Clamp(meanUnc, 0f, 1f);
-                vec[32] = Math.Clamp(hasTac, 0f, 1f);
-                vec[33] = Math.Clamp(hasProp, 0f, 1f);
+                // Pack structured numeric SensoryCanvasPayload channels when available alongside contextual priors.
+                SensoryCanvasPayload pay = latest?.Sensory ?? (_entities.Count > 0 ? _entities[_entities.Count - 1].Sensory : null);
+                if (pay != null && pay.HasStructuredContent)
+                {
+                    for (int i = 0; i < 6; i++)
+                        vec[i] = Math.Clamp((pay.VisualPatch[i * 2] + pay.VisualPatch[i * 2 + 1]) * 0.5f, -1f, 1f);
+                    vec[6] = Math.Clamp(meanSal, -1f, 1f);
+                    vec[7] = Math.Clamp(srcNorm, 0f, 1f);
+
+                    for (int i = 0; i < 6; i++)
+                        vec[8 + i] = Math.Clamp(pay.AuditorySpectrum[i], -1f, 1f);
+                    vec[14] = Math.Clamp(hasAud, 0f, 1f);
+                    vec[15] = Math.Clamp(hasMus, 0f, 1f);
+
+                    for (int i = 0; i < 6; i++)
+                        vec[16 + i] = Math.Clamp(pay.SpatialOccupancy[i], -1f, 1f);
+                    vec[22] = Math.Clamp((float)Math.Tanh(meanX * 0.2f), -1f, 1f);
+                    vec[23] = Math.Clamp((float)Math.Tanh(meanZ * 0.2f), -1f, 1f);
+
+                    for (int i = 0; i < 6; i++)
+                        vec[24 + i] = Math.Clamp(pay.SemanticSignature[i], -1f, 1f);
+                    vec[30] = Math.Clamp(1f - meanUnc, 0f, 1f);
+                    vec[31] = Math.Clamp(meanUnc, 0f, 1f);
+
+                    for (int i = 0; i < 4; i++)
+                    {
+                        vec[32 + i] = Math.Clamp(pay.TactileForces[i], -1f, 1f);
+                        vec[36 + i] = Math.Clamp(pay.ProprioceptivePose[i], -1f, 1f);
+                    }
+                }
+                else
+                {
+                    vec[0] = Math.Clamp(meanSal, -1f, 1f);
+                    vec[1] = Math.Clamp(nEnt / 16f, 0f, 1f);
+                    vec[2] = Math.Clamp(srcNorm, 0f, 1f);
+                    vec[8] = Math.Clamp(hasAud, 0f, 1f);
+                    vec[9] = Math.Clamp(hasMus, 0f, 1f);
+                    vec[10] = Math.Clamp(meanVal, -1f, 1f);
+                    vec[16] = Math.Clamp((float)Math.Tanh(meanX * 0.2f), -1f, 1f);
+                    vec[17] = Math.Clamp((float)Math.Tanh(meanY * 0.2f), -1f, 1f);
+                    vec[18] = Math.Clamp((float)Math.Tanh(meanZ * 0.2f), -1f, 1f);
+                    vec[19] = Math.Clamp(_relations.Count / 16f, 0f, 1f);
+                    vec[24] = Math.Clamp(assocStrength, -1f, 1f);
+                    vec[25] = Math.Clamp(1f - meanUnc, 0f, 1f);
+                    vec[26] = Math.Clamp(meanUnc, 0f, 1f);
+                    vec[32] = Math.Clamp(hasTac, 0f, 1f);
+                    vec[33] = Math.Clamp(hasProp, 0f, 1f);
+                }
             }
             return vec;
         }
@@ -522,7 +697,7 @@ namespace DreamMachine.Mind
         void AppendFrame(
             CanvasSourceKind src, string entId, string summary,
             string audioCue, string musicalCue, string tactileCue, string proprioceptiveCue,
-            float uncertainty, float valence, long simMs)
+            float uncertainty, float valence, long simMs, SensoryCanvasPayload sensory = null)
         {
             LastUpdatedMs = Math.Max(LastUpdatedMs, simMs);
             if (_frames.Count >= MaxFrames) _frames.RemoveAt(0);
@@ -538,7 +713,8 @@ namespace DreamMachine.Mind
                 TactileCue = tactileCue ?? "",
                 ProprioceptiveCue = proprioceptiveCue ?? "",
                 Uncertainty = Math.Clamp(uncertainty, 0f, 1f),
-                EmotionalValence = Math.Clamp(valence, -1f, 1f)
+                EmotionalValence = Math.Clamp(valence, -1f, 1f),
+                Sensory = sensory != null ? sensory.Clone() : new SensoryCanvasPayload()
             });
         }
 

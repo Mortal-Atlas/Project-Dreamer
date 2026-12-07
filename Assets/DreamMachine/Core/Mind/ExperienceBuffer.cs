@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using DreamMachine.Development;
+using DreamMachine.Libraries;
 using DreamMachine.Util;
+using DreamMachine.Wetware;
 
 namespace DreamMachine.Mind
 {
@@ -120,29 +123,49 @@ namespace DreamMachine.Mind
     {
         public int TimelineCount;
         public int PendingCount;
+        public int DeferredOverflowCount;
+        public bool BackpressureActive;
         public int TotalCompleted;
         public int TotalReactivated;
         public List<ExperienceQueueItem> ChronologicalTimeline = new List<ExperienceQueueItem>();
         public List<ExperienceQueueItem> RankedPendingQueue = new List<ExperienceQueueItem>();
+        public List<ExperienceQueueItem> DeferredOverflowQueue = new List<ExperienceQueueItem>();
+    }
+
+    public sealed class ExperienceProcessingOutcome
+    {
+        public bool Processed;
+        public ExperienceQueueItem Item;
+        public int RecalledCount;
+        public bool UpdatedCanvas;
+        public bool UpdatedMindCloud;
+        public bool UpdatedCallosum;
     }
 
     /// <summary>
     /// Persistent per-individual experience buffer maintaining BOTH an immutable chronological life timeline
-    /// and a dynamically priority-ranked processing queue supporting partial progress and reactivation of older memories.
+    /// and a dynamically priority-ranked processing queue supporting partial progress, non-dropping overflow
+    /// backpressure, functional cognitive processing, and reactivation of older memories.
     /// </summary>
     public sealed class ExperienceBuffer
     {
         public const int MaxTimelineItems = 256;
         public const int MaxPendingItems = 48;
+        public const int MaxDeferredItems = 256;
 
         readonly List<ExperienceQueueItem> _timeline = new List<ExperienceQueueItem>();
         readonly List<ExperienceQueueItem> _pending = new List<ExperienceQueueItem>();
+        readonly List<ExperienceQueueItem> _deferredOverflow = new List<ExperienceQueueItem>();
         int _nextId = 1;
         public int TotalCompleted { get; private set; }
         public int TotalReactivated { get; private set; }
+        public int TotalDeferredEvents { get; private set; }
+        public int DeferredOverflowCount => _deferredOverflow.Count;
+        public bool BackpressureActive => _deferredOverflow.Count > 0 || _pending.Count >= MaxPendingItems;
 
         public IReadOnlyList<ExperienceQueueItem> ChronologicalTimeline => _timeline;
         public IReadOnlyList<ExperienceQueueItem> PendingQueue => _pending;
+        public IReadOnlyList<ExperienceQueueItem> DeferredOverflowQueue => _deferredOverflow;
 
         public ExperienceQueueItem Enqueue(
             long timestampMs,
@@ -215,6 +238,7 @@ namespace DreamMachine.Mind
             {
                 _pending.RemoveAt(0);
                 TotalCompleted++;
+                PromoteFromDeferredOverflow();
             }
             else
             {
@@ -222,6 +246,134 @@ namespace DreamMachine.Mind
                 SortPending();
             }
             return true;
+        }
+
+        /// <summary>
+        /// Processes the highest-priority buffered experience functionally: projects observations/memories
+        /// onto SharedMentalCanvas, performs Library III/I retrieval into MindCloud, updates unresolved questions,
+        /// and trains ArtificialCorpusCallosum on delivered wetware representations when ready.
+        /// </summary>
+        public ExperienceProcessingOutcome ProcessNextFunctional(
+            AgentPersistentState individual,
+            long currentSimMs,
+            float workUnits,
+            int tick = 0)
+        {
+            var outcome = new ExperienceProcessingOutcome();
+            if (individual == null || !ProcessNext(workUnits, currentSimMs, out ExperienceQueueItem head))
+                return outcome;
+
+            outcome.Processed = true;
+            outcome.Item = head;
+            SharedMentalCanvas canvas = individual.EnsureMentalCanvas();
+            MindCloud cloud = individual.EnsureMindCloud();
+
+            switch (head.Kind)
+            {
+                case ExperienceItemKind.SensoryObservation:
+                case ExperienceItemKind.UnprocessedExperience:
+                    canvas.ProjectInternalExperience(
+                        head.SourceKind == CanvasSourceKind.ObservedReality ? CanvasSourceKind.RememberedLived : head.SourceKind,
+                        "buf:" + head.ItemId,
+                        string.IsNullOrEmpty(head.OriginalRecordId) ? head.Kind.ToString() : head.OriginalRecordId,
+                        head.Summary,
+                        0f, 0.5f, 0f,
+                        Math.Clamp(head.Relevance, 0.2f, 1f),
+                        head.Uncertainty,
+                        0f,
+                        currentSimMs,
+                        head.OriginalRecordId,
+                        "experience-buffer-sensory-integration");
+                    outcome.UpdatedCanvas = true;
+                    break;
+
+                case ExperienceItemKind.RelevantMemory:
+                case ExperienceItemKind.PendingAssociation:
+                    string query = head.TopicTags.Count > 0 ? string.Join(" ", head.TopicTags) : head.Summary;
+                    var recalled = individual.Library.RetrieveByContext(query, head.Summary, maxResults: 3);
+                    outcome.RecalledCount = recalled.Count;
+                    for (int r = 0; r < recalled.Count; r++)
+                    {
+                        var rec = recalled[r];
+                        cloud.AddRetrievedCue("LibraryIII", rec.Id, rec.Source, rec.Statement, rec.Confidence, tick);
+                        canvas.LinkAssociation(head.OriginalRecordId, rec.Id, rec.Confidence, 0.25f, head.SourceKind);
+                    }
+                    canvas.ProjectInternalExperience(
+                        head.SourceKind == CanvasSourceKind.ComposedHistory ? CanvasSourceKind.ComposedHistory : CanvasSourceKind.RememberedLived,
+                        "mem:" + head.ItemId,
+                        head.OriginalRecordId,
+                        head.Summary,
+                        0f, 0.7f, 0f,
+                        Math.Clamp(head.Relevance, 0.25f, 1f),
+                        head.Uncertainty,
+                        0.2f,
+                        currentSimMs,
+                        head.OriginalRecordId,
+                        "experience-buffer-associative-recall");
+                    outcome.UpdatedCanvas = true;
+                    outcome.UpdatedMindCloud = recalled.Count > 0;
+                    break;
+
+                case ExperienceItemKind.UnresolvedQuestion:
+                case ExperienceItemKind.PredictionError:
+                    string topic = head.TopicTags.Count > 0 ? head.TopicTags[0] : "uncertainty";
+                    cloud.GenerateQuestion(tick, topic, Math.Clamp(Math.Max(head.Uncertainty, head.PredictionErrorMagnitude), 0.1f, 0.99f), head.Summary);
+                    outcome.UpdatedMindCloud = true;
+                    if (individual.Callosum != null && individual.Callosum.IsConnected && individual.Callosum.LastWetwareCompleteness > 0.25f)
+                    {
+                        float[] target = canvas.EncodeToCallosumVector(individual.Callosum.Dim);
+                        individual.Callosum.TrainStep(target, learningRate: 0.05f);
+                        outcome.UpdatedCallosum = true;
+                    }
+                    break;
+
+                case ExperienceItemKind.PartialCallosumTransmission:
+                    if (individual.Callosum != null && individual.Callosum.IsConnected)
+                    {
+                        individual.Callosum.AdvanceDelivery(currentSimMs);
+                        if (individual.Callosum.LastWetwareCompleteness > 0f)
+                        {
+                            canvas.ApplyWetwareCallosumFeedback(
+                                individual.Callosum.ReadActiveWetwareToSiliconCopy(),
+                                individual.Callosum.ActiveW2SRepresentationId,
+                                individual.Callosum.LastWetwareCompleteness,
+                                currentSimMs);
+                            outcome.UpdatedCallosum = true;
+                            outcome.UpdatedCanvas = true;
+                        }
+                    }
+                    break;
+
+                case ExperienceItemKind.DreamTask:
+                case ExperienceItemKind.ConsolidationTask:
+                    canvas.ProjectInternalExperience(
+                        CanvasSourceKind.ProceduralRehearsal,
+                        "cons:" + head.ItemId,
+                        "Consolidation Rehearsal",
+                        head.Summary,
+                        0f, 0.6f, 0f,
+                        Math.Clamp(head.Relevance, 0.3f, 1f),
+                        head.Uncertainty,
+                        0.15f,
+                        currentSimMs,
+                        head.OriginalRecordId,
+                        "experience-buffer-consolidation");
+                    outcome.UpdatedCanvas = true;
+                    break;
+            }
+            return outcome;
+        }
+
+        void PromoteFromDeferredOverflow()
+        {
+            while (_pending.Count < MaxPendingItems && _deferredOverflow.Count > 0)
+            {
+                _deferredOverflow.Sort((a, b) => b.PriorityScore.CompareTo(a.PriorityScore));
+                ExperienceQueueItem promoted = _deferredOverflow[0];
+                _deferredOverflow.RemoveAt(0);
+                _pending.Add(promoted);
+            }
+            if (_pending.Count > 1) SortPending();
         }
 
         /// <summary>
@@ -280,9 +432,40 @@ namespace DreamMachine.Mind
             if (_pending.Count >= MaxPendingItems)
             {
                 SortPending();
-                _pending.RemoveAt(_pending.Count - 1);
+                ExperienceQueueItem tail = _pending[_pending.Count - 1];
+                // Preserve overflow via non-dropping deferred queue rather than discarding experiences under load.
+                if (item.PriorityScore > tail.PriorityScore || IsProtectedPriority(item))
+                {
+                    _pending.RemoveAt(_pending.Count - 1);
+                    DeferOverflow(tail);
+                    _pending.Add(item);
+                }
+                else
+                {
+                    DeferOverflow(item);
+                }
+                return;
             }
             _pending.Add(item);
+        }
+
+        static bool IsProtectedPriority(ExperienceQueueItem item)
+        {
+            return item.PriorityScore >= 0.65f
+                || item.PhysiologicalUrgency >= 0.65f
+                || item.Kind == ExperienceItemKind.DreamTask
+                || item.Kind == ExperienceItemKind.ConsolidationTask;
+        }
+
+        void DeferOverflow(ExperienceQueueItem item)
+        {
+            TotalDeferredEvents++;
+            if (_deferredOverflow.Count >= MaxDeferredItems)
+            {
+                _deferredOverflow.Sort((a, b) => b.PriorityScore.CompareTo(a.PriorityScore));
+                _deferredOverflow.RemoveAt(_deferredOverflow.Count - 1);
+            }
+            _deferredOverflow.Add(item);
         }
 
         void SortPending()
@@ -318,24 +501,31 @@ namespace DreamMachine.Mind
             {
                 TimelineCount = _timeline.Count,
                 PendingCount = _pending.Count,
+                DeferredOverflowCount = _deferredOverflow.Count,
+                BackpressureActive = BackpressureActive,
                 TotalCompleted = TotalCompleted,
                 TotalReactivated = TotalReactivated,
                 ChronologicalTimeline = _timeline.Select(x => x.Clone()).ToList(),
-                RankedPendingQueue = _pending.Select(x => x.Clone()).ToList()
+                RankedPendingQueue = _pending.Select(x => x.Clone()).ToList(),
+                DeferredOverflowQueue = _deferredOverflow.Select(x => x.Clone()).ToList()
             };
         }
 
         public Dictionary<string, object> ToData()
         {
-            return new Dictionary<string, object>
+            var d = new Dictionary<string, object>
             {
                 { "nextId", _nextId },
                 { "completed", TotalCompleted },
                 { "reactivated", TotalReactivated },
+                { "deferredCount", TotalDeferredEvents },
                 { "timeline", _timeline.Select(x => (object)x.ToData()).ToList() },
                 { "pendingIds", _pending.Select(x => (object)x.ItemId).ToList() },
                 { "pendingExtras", _pending.Select(x => (object)x.ToData()).ToList() }
             };
+            if (_deferredOverflow.Count > 0)
+                d["deferredOverflow"] = _deferredOverflow.Select(x => (object)x.ToData()).ToList();
+            return d;
         }
 
         public static ExperienceBuffer FromData(Dictionary<string, object> d)
@@ -344,7 +534,8 @@ namespace DreamMachine.Mind
             {
                 _nextId = d.TryGetValue("nextId", out var ni) ? MiniJson.AsInt(ni) : 1,
                 TotalCompleted = d.TryGetValue("completed", out var cp) ? MiniJson.AsInt(cp) : 0,
-                TotalReactivated = d.TryGetValue("reactivated", out var rc) ? MiniJson.AsInt(rc) : 0
+                TotalReactivated = d.TryGetValue("reactivated", out var rc) ? MiniJson.AsInt(rc) : 0,
+                TotalDeferredEvents = d.TryGetValue("deferredCount", out var dc) ? MiniJson.AsInt(dc) : 0
             };
             var byId = new Dictionary<string, ExperienceQueueItem>(StringComparer.Ordinal);
             if (d.TryGetValue("timeline", out var tl) && tl != null)
@@ -382,6 +573,14 @@ namespace DreamMachine.Mind
                 {
                     if (byId.TryGetValue(MiniJson.AsString(pid), out var item))
                         buf._pending.Add(item);
+                }
+            }
+            if (d.TryGetValue("deferredOverflow", out var ovf) && ovf != null)
+            {
+                foreach (var row in MiniJson.AsArray(ovf))
+                {
+                    var item = ExperienceQueueItem.FromData(MiniJson.AsObject(row));
+                    buf._deferredOverflow.Add(byId.TryGetValue(item.ItemId, out var existing) ? existing : item);
                 }
             }
             buf.SortPending();

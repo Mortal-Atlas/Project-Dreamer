@@ -33,9 +33,12 @@ namespace DreamMachine.Sim
         public int MaxWorkers { get; set; } = Math.Max(1, Math.Min(4, Environment.ProcessorCount));
         public CognitiveExecutionMode ExecutionMode { get; set; } = CognitiveExecutionMode.SingleThreadedReference;
         public bool AsyncObserverVideoEnabled { get; set; } = true;
+        public bool GpuRenderPausedUnderBackpressure { get; set; } = true;
+        public double ThermalThrottleFactor { get; set; } = 1.0;
         public bool BackpressureActive { get; private set; }
         public long BackpressureEventsCount { get; private set; }
         public double SmoothedWallMsPerTick { get; private set; } = 0.15;
+        public bool AllowAsyncGpuRenderNow => AsyncObserverVideoEnabled && (!BackpressureActive || !GpuRenderPausedUnderBackpressure);
 
         double _partialTickCredit;
 
@@ -55,7 +58,8 @@ namespace DreamMachine.Sim
                 : 0.0;
 
             double tickCostMs = Math.Max(0.01, SmoothedWallMsPerTick * (1.0 + queuePressure * 0.5));
-            double budgetMs = Math.Max(1.0, FrameBudgetMs);
+            double thermal = Math.Clamp(ThermalThrottleFactor, 0.25, 1.0);
+            double budgetMs = Math.Max(1.0, FrameBudgetMs * thermal);
 
             _partialTickCredit += Math.Max(0.0, deltaRealSeconds) * clampedSpeed / FixedTickSeconds;
             int requested = (int)Math.Floor(_partialTickCredit + 1e-9);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using DreamMachine.Audio;
 using DreamMachine.Body;
@@ -54,7 +55,7 @@ namespace DreamMachine.Development
 
         // Architecture compatibility constraints.
         public int ExpectedAnatomyVersion = HumanoidAnatomy.GeneratorVersion;
-        public int ExpectedJointCount = 10;
+        public int ExpectedJointCount = WalkLearner.Genes;
         public int ExpectedWetwareNeurons;
         public int ExpectedCallosumDim;
 
@@ -146,6 +147,84 @@ namespace DreamMachine.Development
             }
             return true;
         }
+
+        public Dictionary<string, object> ToData()
+        {
+            var genomeList = new List<object>();
+            if (WalkGenome != null)
+            {
+                for (int i = 0; i < WalkGenome.Length; i++) genomeList.Add(WalkGenome[i]);
+            }
+            return new Dictionary<string, object>
+            {
+                { "artifactId", ArtifactId ?? "" },
+                { "version", Version ?? "1.0.0" },
+                { "domain", (int)Domain },
+                { "status", (int)Status },
+                { "sourceAgentId", SourceAgentId ?? "" },
+                { "evidence", EvidenceSummary ?? "" },
+                { "createdDay", CreatedDay },
+                { "expectedAnatomyVersion", ExpectedAnatomyVersion },
+                { "expectedJointCount", ExpectedJointCount },
+                { "expectedWetwareNeurons", ExpectedWetwareNeurons },
+                { "expectedCallosumDim", ExpectedCallosumDim },
+                { "walkGenome", genomeList },
+                { "walkBestDistance", WalkBestDistance },
+                { "vocalJson", VocalDevelopmentJson ?? "" },
+                { "atlasJson", LinguisticAtlasJson ?? "" },
+                { "exprJson", ExpressionLibraryJson ?? "" },
+                { "callosumJson", CallosumJson ?? "" },
+                { "statements", SemanticStatements.Select(s => (object)s).ToList() }
+            };
+        }
+
+        public static DevelopmentalCompetenceArtifact FromData(Dictionary<string, object> d)
+        {
+            var art = new DevelopmentalCompetenceArtifact
+            {
+                ArtifactId = d.TryGetValue("artifactId", out var id) ? MiniJson.AsString(id) : "",
+                Version = d.TryGetValue("version", out var v) ? MiniJson.AsString(v) : "1.0.0",
+                Domain = d.TryGetValue("domain", out var dm) ? (ArtifactDomain)MiniJson.AsInt(dm) : ArtifactDomain.BipedalWalkingPolicy,
+                Status = d.TryGetValue("status", out var st) ? (ArtifactValidationStatus)MiniJson.AsInt(st) : ArtifactValidationStatus.ValidatedFunctional,
+                SourceAgentId = d.TryGetValue("sourceAgentId", out var src) ? MiniJson.AsString(src) : "",
+                EvidenceSummary = d.TryGetValue("evidence", out var ev) ? MiniJson.AsString(ev) : "",
+                CreatedDay = d.TryGetValue("createdDay", out var cd) ? MiniJson.AsInt(cd) : 0,
+                ExpectedAnatomyVersion = d.TryGetValue("expectedAnatomyVersion", out var eav) ? MiniJson.AsInt(eav) : HumanoidAnatomy.GeneratorVersion,
+                ExpectedJointCount = d.TryGetValue("expectedJointCount", out var ejc) ? MiniJson.AsInt(ejc) : WalkLearner.Genes,
+                ExpectedWetwareNeurons = d.TryGetValue("expectedWetwareNeurons", out var ewn) ? MiniJson.AsInt(ewn) : 0,
+                ExpectedCallosumDim = d.TryGetValue("expectedCallosumDim", out var ecd) ? MiniJson.AsInt(ecd) : 0,
+                WalkBestDistance = d.TryGetValue("walkBestDistance", out var wbd) ? MiniJson.AsFloat(wbd) : 0f,
+                VocalDevelopmentJson = d.TryGetValue("vocalJson", out var vj) ? MiniJson.AsString(vj) : "",
+                LinguisticAtlasJson = d.TryGetValue("atlasJson", out var aj) ? MiniJson.AsString(aj) : "",
+                ExpressionLibraryJson = d.TryGetValue("exprJson", out var xj) ? MiniJson.AsString(xj) : "",
+                CallosumJson = d.TryGetValue("callosumJson", out var cj) ? MiniJson.AsString(cj) : ""
+            };
+            if (d.TryGetValue("walkGenome", out var wg) && wg != null)
+            {
+                var arr = MiniJson.AsArray(wg);
+                if (arr.Count > 0)
+                {
+                    art.WalkGenome = new float[arr.Count];
+                    for (int i = 0; i < arr.Count; i++) art.WalkGenome[i] = MiniJson.AsFloat(arr[i]);
+                }
+            }
+            if (d.TryGetValue("statements", out var sm) && sm != null)
+                foreach (var row in MiniJson.AsArray(sm)) art.SemanticStatements.Add(MiniJson.AsString(row));
+            return art;
+        }
+    }
+
+    public sealed class OperationalVerificationResult
+    {
+        public bool Passed;
+        public bool LocomotionVerified;
+        public float MeasuredWalkEvalDistance;
+        public float MeasuredStrideOscillation;
+        public bool VocalVerified;
+        public float MeasuredVocalRms;
+        public bool LanguageVerified;
+        public bool NeuralVerified;
+        public string DiagnosticSummary = "";
     }
 
     public sealed class DevelopmentalArtifactRegistry
@@ -243,6 +322,113 @@ namespace DreamMachine.Development
             }
 
             return created;
+        }
+
+        /// <summary>
+        /// Evaluates actual physical gait kinematics, PinkTrombone acoustic generation, linguistic lookup,
+        /// and neural spiking competence after artifact transfer — never trusting transferred scalar BestDistance alone.
+        /// </summary>
+        public static OperationalVerificationResult VerifyPostTransferCompetence(
+            AgentPersistentState recipient,
+            float minMeasuredDistance = 0.25f)
+        {
+            var result = new OperationalVerificationResult();
+            if (recipient == null)
+            {
+                result.DiagnosticSummary = "Recipient state is null.";
+                return result;
+            }
+
+            if (recipient.Walker != null && recipient.Walker.Genome != null && recipient.Walker.Genome.Length == WalkLearner.Genes)
+            {
+                bool finite = true;
+                for (int i = 0; i < recipient.Walker.Genome.Length; i++)
+                {
+                    if (!float.IsFinite(recipient.Walker.Genome[i])) { finite = false; break; }
+                }
+                if (finite)
+                {
+                    result.MeasuredWalkEvalDistance = WalkLearner.Evaluate(recipient.Walker.Genome, recipient.BirthSeed, null, 1f);
+                    var pose = new float[10];
+                    float minJ = float.MaxValue;
+                    float maxJ = float.MinValue;
+                    for (int step = 0; step < 20; step++)
+                    {
+                        recipient.Walker.WritePose(step * 0.1f, pose);
+                        for (int j = 0; j < pose.Length; j++)
+                        {
+                            if (pose[j] < minJ) minJ = pose[j];
+                            if (pose[j] > maxJ) maxJ = pose[j];
+                        }
+                    }
+                    result.MeasuredStrideOscillation = Math.Max(0f, maxJ - minJ);
+                    result.LocomotionVerified =
+                        result.MeasuredWalkEvalDistance >= minMeasuredDistance &&
+                        result.MeasuredStrideOscillation > 0.02f;
+                }
+            }
+
+            if (recipient.VocalDevelopment != null && recipient.VocalDevelopment.Repertoire.Count > 0)
+            {
+                LearnedArticulation first = recipient.VocalDevelopment.Repertoire.Values.First();
+                var synth = new VoiceSynth(22050);
+                var buf = new float[640];
+                AcousticSignature sig = AcousticSignature.ExtractFromPinkTrombone(synth, first.LearnedMotorParams, buf, 640);
+                result.MeasuredVocalRms = sig.RmsLoudness;
+                result.VocalVerified = sig.RmsLoudness > 0.005f;
+            }
+
+            result.LanguageVerified =
+                (recipient.LinguisticAtlas != null && recipient.LinguisticAtlas.Nodes.Count > 0) ||
+                (recipient.HumanExpression != null && recipient.HumanExpression.Entries.Count > 0);
+
+            if (recipient.HybridWetware != null)
+            {
+                recipient.HybridWetware.Advance(0.05f, 0.7f, 0.2f, 0.2f, 0.6f, 0.5f, 0.6f, 0.3f, 0.1f);
+                result.NeuralVerified = recipient.HybridWetware.Mode == WetwareBridgeMode.SiliconOnly || recipient.HybridWetware.TotalSpikes > 0;
+            }
+            else
+            {
+                result.NeuralVerified = true;
+            }
+
+            result.Passed = result.LocomotionVerified && result.LanguageVerified && result.NeuralVerified;
+            result.DiagnosticSummary = FormattableString.Invariant(
+                $"Locomotion={result.LocomotionVerified} (eval={result.MeasuredWalkEvalDistance:F3}m, strideSpan={result.MeasuredStrideOscillation:F3}rad) | Vocal={result.VocalVerified} (rms={result.MeasuredVocalRms:F3}) | Language={result.LanguageVerified} | Neural={result.NeuralVerified}");
+            return result;
+        }
+
+        public Dictionary<string, object> ToData() => new Dictionary<string, object>
+        {
+            { "artifacts", Artifacts.Values.OrderBy(a => a.ArtifactId, StringComparer.Ordinal).Select(a => (object)a.ToData()).ToList() }
+        };
+
+        public static DevelopmentalArtifactRegistry FromData(Dictionary<string, object> d)
+        {
+            var reg = new DevelopmentalArtifactRegistry();
+            if (d != null && d.TryGetValue("artifacts", out var raw) && raw != null)
+            {
+                foreach (var row in MiniJson.AsArray(raw))
+                {
+                    var art = DevelopmentalCompetenceArtifact.FromData(MiniJson.AsObject(row));
+                    if (!string.IsNullOrEmpty(art.ArtifactId))
+                        reg.Register(art);
+                }
+            }
+            return reg;
+        }
+
+        public void SaveToFile(string path)
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(path, MiniJson.Stringify(ToData()));
+        }
+
+        public static DevelopmentalArtifactRegistry LoadFromFile(string path)
+        {
+            string json = File.ReadAllText(path);
+            return FromData(MiniJson.AsObject(MiniJson.Parse(json)));
         }
     }
 }

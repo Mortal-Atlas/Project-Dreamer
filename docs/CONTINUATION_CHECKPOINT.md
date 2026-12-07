@@ -2,6 +2,28 @@
 
 Updated December 6, 2026.
 
+## V9 Slice S6.14 — Functional Mind Commissioning (Grounded Canvas, Buffer Backpressure, Artifact Verification & 18y Festival PlayMode Host)
+
+- **S6.14-A Grounded Multimodal Canvas Content (`Assets/DreamMachine/Core/Mind/SharedMentalCanvas.cs`, `WorldSimulation.cs`, `FunctionalUniverseEngine.cs`):**
+  - Added structured `SensoryCanvasPayload` (`16` VisualPatch, `8` AuditorySpectrum, `8` SpatialOccupancy, `8` TactileForces, `10` ProprioceptivePose, `8` SemanticSignature) onto `CanvasEntityNode` & `CanvasTemporalFrame` with JSON persistence and real numeric projection into `40D`/`16D` `ArtificialCorpusCallosum` vectors.
+- **S6.14-B Functional Experience Processing, Non-Dropping Backpressure & Runtime Scheduler (`ExperienceBuffer.cs`, `AdaptiveSimulationScheduler.cs`, `DreamMachineApp.cs`):**
+  - Added persistent `_deferredOverflow` non-dropping backpressure queue (`DeferredOverflowCount`, automatic drainage upon item completion, protected high-priority/dream/physiological items) and `ProcessNextFunctional(...)` performing genuine canvas projection, Library III/I retrieval into `MindCloud`, unresolved question generation, and `Callosum` adaptation.
+  - Added `ThermalThrottleFactor` and `AllowAsyncGpuRenderNow` resource protection onto `AdaptiveSimulationScheduler` and wired it directly into `DreamMachineApp.Update()` without altering `Dt = 0.05s` or biological time.
+- **S6.14-C Ordinary Sleep Multimodal Dreaming (`WorldSimulation.cs`):**
+  - Connected `WorldSimulation.ConsolidateChildNight(...)` to `MultimodalDreamBuilder.ConstructDreamSequence(...)` (`LastDreamSequences`) when `MentalCanvas` / `ExperienceQueue` / `Callosum` are present, preserving fallback `DreamArchive` behavior for legacy runs.
+- **S6.14-D Session-Persistent Artifacts & Post-Transfer Physical Verification (`DevelopmentalArtifact.cs`):**
+  - Added `ToData`/`FromData` and `SaveToFile`/`LoadFromFile` JSON persistence onto `DevelopmentalArtifactRegistry`.
+  - Added `VerifyPostTransferCompetence(...)` running live `WalkLearner.Evaluate` + 20-step kinematic joint oscillation checks, `PinkTrombone` `VoiceSynth` RMS acoustic measurement, linguistic recall, and wetware spiking checks — rejecting forged `BestDistance` values backed by zeroed/degenerate genomes.
+- **S6.14-E & F University Festival PlayMode Commissioning & Observatory (`FunctionalUniverseEngine.cs`, `FestivalPlayModeCommissioning.cs`, `FestivalCommissioningMenu.cs`, `MentalCanvasObservatoryWindow.cs`):**
+  - Wired `UniverseCognitiveRunner.StepSquireDecision(...)` to grounded `SensoryCanvasPayload` perception, `ExperienceBuffer.ReactivateRelevantMemories` + `ProcessNextFunctional`, and bidirectional `Callosum` coupling.
+  - Created Unity PlayMode `FestivalPlayModeCommissioning` (`Dream Machine/Commission 18y Arthur Festival (PlayMode)`) commissioning ~18-year-old Arthur into the University Festival & Faulty Amplifier scenario with persistent validated artifacts, `LifeHistoryComposer` history, pre-arrival competence verification, unscripted perception/decisions, individual sleep multimodal dreaming, waking continuation, and a matched Newborn fresh-memory control; extended read-only `MentalCanvasObservatoryWindow` to display Festival & live simulation states cleanly.
+- **Fresh Verification Results (`1b867ce` -> S6.14):**
+  - Focused `.NET` (`--filter "S614FunctionalMindCommissioningTests|S613CompositionalAndCanvasAcceptanceTests|S613CoreCanvasAndSchedulerTests|DeepCognitiveCallosumAndParallelTests"`): **16 passed, 0 failed** (`1.2477 s`), including `Festival Commissioned 18y Arthur: Age=18y WalkEval=1.91m Spikes=3951 Lived=2 Composed=4 DreamFrames=6` and `Unseen 40D Generalization MSE: Trained=0.0334, Frozen=0.1804`.
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **365 passed, 0 failed, 0 skipped** (3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release benchmark (`--benchmark`): **`5,656.9 ticks/s`** (`282.85` sim sec / wall sec; 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.354 s`).
+  - Asset metadata check (`Assets/DreamMachine`): `MISSING_META=0`, `DUP_GUIDS=0`.
+  - Unity `6000.3.19f1` batchmode EditMode (`dreamer-p1c-audit`, `s614_editmode.xml`): **`TOTAL=369, PASSED=366, FAILED=0, SKIPPED=3, RESULT=Passed`**. Open Unity Editor (`dreamer-integration@4962fe65a49df859`) refreshed & compiled with **0 C# compiler errors**.
+
 ## V9 Slice S6.13 — Shared Mental Canvas & Compositional Development (S6.13-A through S6.13-G)
 
 - **S6.13-A Corrected Artificial Corpus Callosum (`Assets/DreamMachine/Core/Wetware/ArtificialCorpusCallosum.cs`):**
