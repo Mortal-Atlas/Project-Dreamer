@@ -6,7 +6,7 @@ namespace DreamMachine.EditorTools
 {
     public static class EmbodimentValidator
     {
-        [MenuItem("DreamMachine/Count body overlaps")]
+        [MenuItem("Dream Machine/Count body overlaps")]
         public static void Count()
         {
             int total = 0;

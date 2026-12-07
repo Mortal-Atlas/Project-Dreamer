@@ -408,7 +408,10 @@ namespace DreamMachine.UnityBridge
             float drift = Mathf.Sin(_sim.SimSeconds * 0.7f + index) * 0.06f;
             _sleepDreams[index].localPosition = new Vector3(drift, 1.35f + Mathf.Sin(_sim.SimSeconds * 0.4f) * 0.04f, 0f);
             string where = replay.Target >= 0 && replay.Target < HouseholdLife.ItemCount ? HouseholdLife.ItemName(replay.Target) : "a memory";
-            _sleepDreamText[index].text = replay.Tick == 0 && replay.Target == 0 ? "dreaming" : replay.Activity + "\n" + where;
+            string readout = actor.State == null ? "No dream frame yet" : ImageryLine(actor.State);
+            if (replay.Tick != 0 || replay.Target != 0)
+                readout = replay.Activity + "\n" + where + "\n" + readout;
+            _sleepDreamText[index].text = readout;
             if (Camera.main != null) _sleepDreamText[index].transform.rotation = Camera.main.transform.rotation;
         }
 
@@ -1159,14 +1162,37 @@ namespace DreamMachine.UnityBridge
                 new TrayWorkspace.Layout { AnchorMin = new Vector2(.73f, .045f), AnchorMax = new Vector2(.98f, .73f), Visible = false },
                 parent =>
                 {
-                    _lifeText = NewLabel(parent, "Experience", 20);
+                    var scrollGo = new GameObject("Experience scroll");
+                    scrollGo.transform.SetParent(parent, false);
+                    var scrollRect = scrollGo.AddComponent<RectTransform>();
+                    scrollRect.anchorMin = new Vector2(.03f, .40f);
+                    scrollRect.anchorMax = new Vector2(.97f, .98f);
+                    scrollRect.offsetMin = scrollRect.offsetMax = Vector2.zero;
+                    var scroll = scrollGo.AddComponent<ScrollRect>();
+                    scroll.horizontal = false;
+                    scroll.scrollSensitivity = 24f;
+                    var viewport = new GameObject("Viewport");
+                    viewport.transform.SetParent(scrollGo.transform, false);
+                    var viewRect = viewport.AddComponent<RectTransform>();
+                    viewRect.anchorMin = Vector2.zero;
+                    viewRect.anchorMax = Vector2.one;
+                    viewRect.offsetMin = viewRect.offsetMax = Vector2.zero;
+                    viewport.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f);
+                    viewport.AddComponent<Mask>().showMaskGraphic = false;
+                    _lifeText = NewLabel(viewport.transform, "Experience", 16);
                     _lifeText.alignment = TextAnchor.UpperLeft;
-                    _lifeText.resizeTextForBestFit = true;
-                    _lifeText.resizeTextMinSize = 12;
-                    _lifeText.resizeTextMaxSize = 20;
-                    _lifeText.rectTransform.anchorMin = new Vector2(.05f, .39f);
-                    _lifeText.rectTransform.anchorMax = new Vector2(.95f, .96f);
-                    _lifeText.rectTransform.offsetMin = _lifeText.rectTransform.offsetMax = Vector2.zero;
+                    _lifeText.supportRichText = false;
+                    _lifeText.verticalOverflow = VerticalWrapMode.Overflow;
+                    var lifeRect = _lifeText.rectTransform;
+                    lifeRect.anchorMin = new Vector2(0f, 1f);
+                    lifeRect.anchorMax = new Vector2(1f, 1f);
+                    lifeRect.pivot = new Vector2(0.5f, 1f);
+                    lifeRect.offsetMin = lifeRect.offsetMax = Vector2.zero;
+                    var fitter = _lifeText.gameObject.AddComponent<ContentSizeFitter>();
+                    fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                    fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+                    scroll.viewport = viewRect;
+                    scroll.content = lifeRect;
                     var controls = new GameObject("Experience controls", typeof(RectTransform)).GetComponent<RectTransform>();
                     controls.SetParent(parent, false);
                     controls.anchorMin = new Vector2(.03f, .01f); controls.anchorMax = new Vector2(.97f, .15f);
@@ -1259,7 +1285,7 @@ namespace DreamMachine.UnityBridge
             if (_researchPresentation && NativeMotionEventCount > 0)
             {
                 var motion = ReadNativeMotionEvent(NativeMotionEventCount - 1);
-                text.AppendLine($"Motion audit  {motion.Subject} ? {motion.Change} ? {motion.Context} ? tick {motion.Tick}");
+                text.AppendLine($"Motion audit  {motion.Subject} · {motion.Change} · {motion.Context} · tick {motion.Tick}");
             }
             var outing = _sim.Skeleton.Outing;
             string outingLine = $"Outing {outing.Phase} → {outing.Destination} · {outing.Activity}";
@@ -1304,27 +1330,12 @@ namespace DreamMachine.UnityBridge
             {
                 if (_researchPresentation && child.State.CameraModel != null)
                     foreach (var track in child.State.CameraModel.Tracks)
-                        text.AppendLine($"Image track {track.Id} ? {track.Confidence:P0} ? " +
+                        text.AppendLine($"Image track {track.Id} · {track.Confidence:P0} · " +
                             (track.MissedViews == 0 ? "visible" : $"unseen for {track.MissedViews} samples"));
                 var dream = child.State.Library.GetOrNull($"dream:camera:day{_sim.DayIndex + 1}") ??
                     child.State.Library.GetOrNull($"dream:camera:day{_sim.DayIndex}");
                 if (dream != null && dream.Appendices.Count > 0)
-                {
-                    text.AppendLine("Recalled dream imagery");
-                    var patches = dream.Appendices[0].Evidence.Split(';');
-                    for (int row = 2; row >= 0; row--)
-                    {
-                        for (int column = 0; column < 4; column++)
-                        {
-                            int index = row * 4 + column;
-                            if (index >= patches.Length) continue;
-                            int hexStart = patches[index].IndexOf('#');
-                            if (hexStart >= 0 && patches[index].Length >= hexStart + 7)
-                                text.Append($"<color={patches[index].Substring(hexStart, 7)}>?</color>");
-                        }
-                        text.AppendLine();
-                    }
-                }
+                    text.AppendLine(ImageryLine(child.State));
                 text.AppendLine($"Three Libraries · Lib III {child.State.Library.Count} records ({child.State.Library.AppendixCount} amendments) · accuracy {child.State.BeliefAccuracy:P0}");
                 var dreamTrip = child.State.Library.GetOrNull("dream:outing:day" + (_sim.DayIndex + 1))
                     ?? child.State.Library.GetOrNull("dream:outing:day" + _sim.DayIndex);

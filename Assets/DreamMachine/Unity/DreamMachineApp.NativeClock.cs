@@ -78,6 +78,7 @@ namespace DreamMachine.UnityBridge
                 _nativeDemand = 0;
                 _nativeStepRate = _nativeWorkMs = _nativeSolverMs = 0;
                 _nativeFrameLimited = false;
+                _nativeStepsThisFrame = 0;
                 UpdateShelfPlayback(false);
                 return 0;
             }
@@ -143,6 +144,7 @@ namespace DreamMachine.UnityBridge
             }
             _nativeFrameLimited = demandCapped || _nativeDemand >= dt;
             _nativeWorkMs = (float)work.Elapsed.TotalMilliseconds;
+            _nativeStepsThisFrame = steps;
             _nativeStepRate = Mathf.Lerp(_nativeStepRate, steps / Mathf.Max(.0001f, real), 1f - Mathf.Exp(-6f * real));
             return ticks;
         }

@@ -187,6 +187,7 @@ namespace DreamMachine.UnityBridge
             BuildPeople(looks);
             BuildCameras();
             BuildHud();
+            BuildResearchHub();
             _dreamAnchor = new GameObject("DreamAnchor").transform;
             _banner = CreateBanner();
             if (_sim.Home != null) _banner.text = "";
@@ -320,9 +321,8 @@ namespace DreamMachine.UnityBridge
             if (ran > 0)
                 _lastTickWallMs = watch.Elapsed.TotalMilliseconds / ran;
             float wall = scriptClock ? Time.unscaledDeltaTime : real;
-            float sampleScale = wall > .000001f ? (ran * WorldSimulation.Dt) / wall : 0f;
-            _achieved = _governor.Paused ? 0f : Mathf.Lerp(_achieved, sampleScale, 1f - Mathf.Exp(-6f * real));
-            _ticksPerSec = watch.Elapsed.TotalSeconds > 0.000001 ? (float)(ran / watch.Elapsed.TotalSeconds) : 0f;
+            bool budgetHit = watch.Elapsed.TotalMilliseconds >= budgetMs - 0.05 || (scriptClock && _nativeFrameLimited);
+            ObservePlayRate(ran, wall, scriptClock, budgetHit);
             float dt = Mathf.Min(.1f, ran * WorldSimulation.Dt);
             if (!scriptClock)
             {
@@ -348,6 +348,11 @@ namespace DreamMachine.UnityBridge
             }
             if (_achieved < 20f || (_markFrame++ % 5) == 0) RefreshElementMarks();
             RefreshHud();
+            if (_hub != null && _hub.Visible && Time.unscaledTime >= _nextHubRefresh)
+            {
+                _nextHubRefresh = Time.unscaledTime + 0.2f;
+                RefreshResearchHub();
+            }
             if (_sun != null)
             {
                 _sun.intensity = _night ? 0.12f : 1.05f;
@@ -983,7 +988,7 @@ namespace DreamMachine.UnityBridge
             _hud.AddSimulationEntryPoints(ToggleSimulationTray, ResetSimulationLayout);
             if (_sim.Home != null)
             {
-                _hud.AddLivingEntryPoints(() => _workspace.Toggle(LifeTray), ToggleResearchPresentation, OpenPracticeTray, ToggleAudioTray);
+                _hud.AddLivingEntryPoints(() => _workspace.Toggle(LifeTray), ToggleResearchPresentation, OpenPracticeTray, ToggleAudioTray, ToggleResearchHub);
                 _hud.ShowResearch(false);
             }
             _hud.AddActionButton(_performance ? "Detail" : "Fast", TogglePerformance);
@@ -1764,9 +1769,16 @@ namespace DreamMachine.UnityBridge
         string SpeedLabel()
         {
             string mode = _governor.Paused ? "paused (" + _governor.TargetScale.ToString("0.##") + "x)" : _governor.CatchingUp ? "full-sim to " + _governor.CatchStage : _governor.TargetScale.ToString("0.##") + "x asked";
-            if (_nativeClockOwner == this)
-                return $"{mode}  achieved {_achieved:0.0}x  {_nativeStepRate:0} physics steps/s  {_nativeWorkMs:F1} ms ({_nativeSolverMs:F1} PhysX){(_nativeFrameLimited ? " (step budget)" : "")}";
-            return mode + "  achieved " + _achieved.ToString("0.0") + "x  " + _ticksPerSec.ToString("0") + " ticks/s  " + _preset;
+            PlayRateReport rate = _playRateReport;
+            string measured = rate == null
+                ? "achieved " + _achieved.ToString("0.0") + "x  " + _ticksPerSec.ToString("0.0") + " ticks/s"
+                : "achieved " + rate.AchievedScale.ToString("0.00") + "x  " + rate.WorldTicksPerSecond.ToString("0.0") + " ticks/s  "
+                    + rate.PhysicsStepsPerSecond.ToString("0") + " physics/s  " + rate.Fps.ToString("0") + " fps";
+            string native = _nativeClockOwner == this
+                ? "  " + _nativeWorkMs.ToString("0.0") + " ms (" + _nativeSolverMs.ToString("0.0") + " PhysX)" + (_nativeFrameLimited ? " step budget" : "")
+                : "  " + _preset;
+            string why = rate == null ? "" : "\n" + rate.ThrottleReason;
+            return mode + "  " + measured + native + why;
         }
 
         void RefreshElementMarks()

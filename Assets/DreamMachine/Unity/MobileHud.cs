@@ -112,20 +112,30 @@ namespace DreamMachine.UnityBridge
         }
 
         public void AddLivingEntryPoints(UnityEngine.Events.UnityAction experience, UnityEngine.Events.UnityAction research,
-            UnityEngine.Events.UnityAction practice, UnityEngine.Events.UnityAction audio = null)
+            UnityEngine.Events.UnityAction practice, UnityEngine.Events.UnityAction audio = null,
+            UnityEngine.Events.UnityAction hub = null)
         {
-            _persistentActions.sizeDelta = new Vector2(audio != null ? 1060f : 925f, 55f);
             MakeButton(_persistentActions, "Life & experience", experience);
             MakeButton(_persistentActions, "Living / research", research);
             MakeButton(_persistentActions, "Physical development", practice);
             if (audio != null) MakeButton(_persistentActions, "Audio", audio);
-            for (int i = 0; i < _persistentActions.childCount; i++)
+            if (hub != null) MakeButton(_persistentActions, "Research hub", hub);
+            int n = _persistentActions.childCount;
+            bool twoRows = n > 4;
+            int cols = twoRows ? 3 : n;
+            int rows = twoRows ? (n + cols - 1) / cols : 1;
+            _persistentActions.sizeDelta = new Vector2(twoRows ? 720f : 980f, twoRows ? 46f * rows : 55f);
+            for (int i = 0; i < n; i++)
             {
                 var rect = (RectTransform)_persistentActions.GetChild(i);
-                rect.anchorMin = new Vector2(i / (float)_persistentActions.childCount, 0f);
-                rect.anchorMax = new Vector2((i + 1) / (float)_persistentActions.childCount, 1f);
-                rect.offsetMin = new Vector2(2f, 0f);
-                rect.offsetMax = new Vector2(-2f, 0f);
+                int col = twoRows ? i % cols : i;
+                int row = twoRows ? i / cols : 0;
+                float y1 = 1f - row / (float)rows;
+                float y0 = y1 - 1f / rows;
+                rect.anchorMin = new Vector2(col / (float)cols, y0);
+                rect.anchorMax = new Vector2((col + 1) / (float)cols, y1);
+                rect.offsetMin = new Vector2(2f, 2f);
+                rect.offsetMax = new Vector2(-2f, -2f);
             }
         }
 
@@ -197,24 +207,26 @@ namespace DreamMachine.UnityBridge
             }
             _board.offsetMin = Vector2.zero;
             _board.offsetMax = Vector2.zero;
-            Place("Title", 0.90f, 1.00f);
-            Place("Status", 0.80f, 0.90f);
-            Place("Selectors", 0.72f, 0.80f);
+            _status.verticalOverflow = VerticalWrapMode.Overflow;
+            _status.horizontalOverflow = HorizontalWrapMode.Wrap;
+            Place("Title", 0.94f, 1.00f);
+            Place("Status", 0.78f, 0.94f);
+            Place("Selectors", 0.70f, 0.78f);
             Place("Eye", 0.56f, 0.72f);
             Place("Seg", 0.56f, 0.72f);
             var eye = _named["Eye"];
             var seg = _named["Seg"];
-            eye.anchorMin = new Vector2(0.03f, 0.56f);
-            eye.anchorMax = new Vector2(0.49f, 0.72f);
-            seg.anchorMin = new Vector2(0.51f, 0.56f);
-            seg.anchorMax = new Vector2(0.97f, 0.72f);
-            Place("Curiosity", 0.50f, 0.55f);
-            Place("Frustration", 0.45f, 0.50f);
-            Place("Satisfaction", 0.40f, 0.45f);
-            Place("Fear of falling", 0.35f, 0.40f);
-            Place("Fatigue", 0.30f, 0.35f);
-            Place("Affect", 0.26f, 0.30f);
-            Place("Beliefs", 0.14f, 0.26f);
+            eye.anchorMin = new Vector2(0.03f, 0.54f);
+            eye.anchorMax = new Vector2(0.49f, 0.70f);
+            seg.anchorMin = new Vector2(0.51f, 0.54f);
+            seg.anchorMax = new Vector2(0.97f, 0.70f);
+            Place("Curiosity", 0.48f, 0.53f);
+            Place("Frustration", 0.43f, 0.48f);
+            Place("Satisfaction", 0.38f, 0.43f);
+            Place("Fear of falling", 0.33f, 0.38f);
+            Place("Fatigue", 0.28f, 0.33f);
+            Place("Affect", 0.23f, 0.28f);
+            Place("Beliefs", 0.14f, 0.23f);
             Place("Actions", 0.07f, 0.14f);
             Place("Result", 0.01f, 0.07f);
             LayoutActionButtons();
