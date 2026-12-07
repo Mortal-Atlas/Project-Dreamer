@@ -8,15 +8,19 @@ Code: `Assets/DreamMachine/Core/Interfaces/AgentReadModels.cs`, type `DreamMachi
 
 | View | Source | What B may display |
 | --- | --- | --- |
-| `SensoryFrameView` | `SharedMentalCanvas` frames and entities | Real canvas content. Empty fields stay empty. |
+| `SensoryFrameView` | Canvas frame plus `SensoryCanvasPayload` | `VisualFeatures` (16), `AuditorySpectrum` (8), `SpatialOccupancy` (8), `TactileForces` (8), `JointAngles` (10), `EntityId`. Zero tensors are omitted and named in `Missing`. |
+| `EntityIdentityView` | Canvas entities | Persistent id, source record id, xyz, and the same tensors. |
+| `SpatialRelationView` | Canvas relations | Subject, object, predicate, distance, confidence. |
+| `PossibilityEvaluationView` | `PossibilityNavigationState.RecentTraces` | Statement, relevance score, selected, rejected. |
+| `DreamEpisodeContentView` | `DreamArchive` episodes | Episode id, source memory ids, media sha256 and path, procedural RGBA only when the archive already stored it. |
 | `ExperienceItemView` | `ExperienceBuffer` timeline | Provenance and progress. Not a new buffer. |
-| `CallosumActivityView` | `ArtificialCorpusCallosum` plus wetware spike/plasticity counts | Queue depth, completeness, packet counts, plasticity updates. |
+| `CallosumActivityView` | Callosum plus wetware | Counts plus `SiliconToWetware` and `WetwareToSilicon` copies. Empty vectors are `Missing`, not zeros invented here. |
 | `MemoryProvenanceView` | Libraries I–III | Attribution, origin, statement. External material is not autobiographical. |
 | `DreamConstructionView` | `ProgressiveDreamSession`, `DreamArchive`, canvas id | Frames built so far, source memory ids, render status mapped from `DreamRenderStatus`. |
 | `CheckpointCognitiveView` | Which subsystems are non-null on the agent | A checklist of what a restore must still hold. It does not write a checkpoint. |
 
 Render status strings: `pending`, `complete`, `unavailable`, `failed`. `ProceduralOnly` and `StaleRejected` map to `unavailable`. A missing dream session is `unavailable` with `Missing` listing `active-dream`.
 
-If a field is absent, `Missing` names it. Do not fill it with a placeholder cue.
+If a field is absent, `Missing` names it (`visual-features`, `auditory-spectrum`, `spatial-occupancy`, `tactile-forces`, `joint-angles`, `source-record`, `media`). Do not fill it with a placeholder cue. Text may condition ComfyUI/LTX only on top of these tensors, entity positions, or an already stored image. A prompt alone is not a reconstruction.
 
 Additive changes belong in this file first. Agent A implements them. Agent B does not fork the types.
