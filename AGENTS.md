@@ -12,12 +12,11 @@ For Antigravity/Gemini, point it at this file or paste it at the start of a chat
 Night is when they dream and lock in what they learned. It's a testbed for your
 Dreaming Machines / Ten Lens paper.
 
-**Current work:** Phase C starts with the family's standing and walking reference,
-then isolates lower-body support and balance experiments. Use the
+**Current work:** S1–S6.15 have been consolidated into `main` via PR #14 (`d5af90749c415d9cb4241d23fd368da40457d57a`). The authoritative Unity project root is `D:\Games\Project Dreamer\Project Dreamer` on branch `main`. Use the
 [continuation checkpoint](docs/CONTINUATION_CHECKPOINT.md) for current commits,
 measured results, and outstanding verification.
 
-**How to see it:** open the project in Unity 6.3 (6000.3.19f1) → open
+**How to see it:** open `D:\Games\Project Dreamer\Project Dreamer` in Unity 6.3 (6000.3.19f1) → open
 `Assets/Scenes/DreamMachine.unity` → press Play. Use **Simulation** to show
 the clock controls and **Reset layout** to recover their default placement.
 
@@ -49,7 +48,9 @@ controls events.
 
 ### Development tracks
 - Continue P1-D living-world and P2 cognitive architecture in parallel.
-- Use `dreamer-integration` as the authoritative workspace and keep PR #14 in draft through visual review.
+- Use `D:\Games\Project Dreamer\Project Dreamer` as the authoritative project root and `main` as the authoritative branch (PR #14 consolidated into `main`). Retain `D:\Games\Project Dreamer\dreamer-integration` solely as a recovery backup; do not continue developing in `dreamer-integration`.
+- Route all verified work into `main` through branches and pull requests respecting repository branch protection. Keep OpenPI unauthorized.
+- Keep strictly three cognitive libraries: Library I (Human Expression), Library II (Possibility Space / Library of Babel), and Library III (Append-only Lived Memory).
 - After three materially different unsuccessful debugging attempts, record the evidence and move to another implementation track.
 - Physical movement in ordinary play must come from the native simulation. When native steps cannot keep pace, report the achieved speed and limit advancement. Keep researcher interventions and checkpoint restoration separately sourced.
 - Store dream experiences with explicit provenance. A dream-derived idea requires waking evidence before the learner earns a physical capability.
@@ -105,10 +106,10 @@ controls events.
   by a Director that schedules events (weather, visitors, fights, makeups).
 
 ### How to work
-1. `git pull`, then branch: `feature/<short-name>`.
+1. From `D:\Games\Project Dreamer\Project Dreamer` on `main`, check `git status` and `git pull origin main`, then branch: `git checkout -b feature/<short-name>`.
 2. Make the change. Add or update tests.
-3. Run all tests and the benchmark. Report the numbers.
-4. Commit with a clear message, push, open a PR into `main`.
+3. Run all tests and the benchmark from `D:\Games\Project Dreamer\Project Dreamer`. Report the numbers.
+4. Commit with a clear message, push, open a PR into `main` (never continue developing in `dreamer-integration`, and never push/merge directly to protected `main`).
 5. In the PR, say what changed, test + benchmark results, and anything you
    couldn't verify (e.g., not run in the Unity editor).
 
