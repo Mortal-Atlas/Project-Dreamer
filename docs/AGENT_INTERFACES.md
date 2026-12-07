@@ -24,3 +24,5 @@ Render status strings: `pending`, `complete`, `unavailable`, `failed`. `Procedur
 If a field is absent, `Missing` names it (`visual-features`, `auditory-spectrum`, `spatial-occupancy`, `tactile-forces`, `joint-angles`, `source-record`, `media`). Do not fill it with a placeholder cue. Text may condition ComfyUI/LTX only on top of these tensors, entity positions, or an already stored image. A prompt alone is not a reconstruction.
 
 Additive changes belong in this file first. Agent A implements them. Agent B does not fork the types.
+
+The in-game research hub is only a consumer of `AgentInterfaceReader.Read`. Feature-map pixels come from `VisualFeatures`. Four-condition probe numbers are the outing director's recorded `ExperimentalProbeScore` and `ControlProbeScore`; a delta under 0.02 is labeled null transfer. The hub does not add fields to this contract.

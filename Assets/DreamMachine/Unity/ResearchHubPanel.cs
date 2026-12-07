@@ -1,0 +1,247 @@
+using System;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace DreamMachine.UnityBridge
+{
+    /// <summary>
+    /// In-game research hub. It displays a readout and a feature map. It does not step the sim.
+    /// </summary>
+    public sealed class ResearchHubPanel : MonoBehaviour
+    {
+        public string Page = "Dream";
+        public Action<string> PageSelected;
+        public Action Closed;
+        public Action NextPerson;
+        public Action Probe;
+        public Action NextPreset;
+        public Action QueryChanged;
+
+        Text _body;
+        Text _title;
+        RawImage _map;
+        InputField _query;
+        Texture2D _texture;
+
+        public string Query => _query != null ? _query.text : "";
+        public bool Visible => gameObject.activeSelf;
+
+        public void Build(Font font)
+        {
+            var canvasGo = new GameObject("ResearchHubCanvas");
+            canvasGo.transform.SetParent(transform, false);
+            var canvas = canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 20;
+            var scaler = canvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+            canvasGo.AddComponent<GraphicRaycaster>();
+
+            var panel = new GameObject("Panel");
+            panel.transform.SetParent(canvasGo.transform, false);
+            var rect = panel.AddComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.012f, 0.04f);
+            rect.anchorMax = new Vector2(0.40f, 0.78f);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            panel.AddComponent<Image>().color = new Color(0.06f, 0.07f, 0.09f, 0.94f);
+
+            _title = Label(panel.transform, font, "Title", 22, FontStyle.Bold);
+            var titleRect = _title.rectTransform;
+            titleRect.anchorMin = new Vector2(0.03f, 0.93f);
+            titleRect.anchorMax = new Vector2(0.97f, 0.99f);
+
+            var pages = Row(panel.transform, 0.86f, 0.93f);
+            AddButton(pages, font, "Dream", () => Choose("Dream"));
+            AddButton(pages, font, "Chain", () => Choose("Chain"));
+            AddButton(pages, font, "Libraries", () => Choose("Libraries"));
+            AddButton(pages, font, "Canvas", () => Choose("Canvas"));
+            AddButton(pages, font, "Bridge", () => Choose("Bridge"));
+            AddButton(pages, font, "Performance", () => Choose("Performance"));
+            Spread(pages);
+
+            var tools = Row(panel.transform, 0.79f, 0.86f);
+            AddButton(tools, font, "Next person", () => NextPerson?.Invoke());
+            AddButton(tools, font, "Probe render", () => Probe?.Invoke());
+            AddButton(tools, font, "Preset", () => NextPreset?.Invoke());
+            AddButton(tools, font, "Close", () => Closed?.Invoke());
+            Spread(tools);
+
+            var queryGo = new GameObject("Query");
+            queryGo.transform.SetParent(panel.transform, false);
+            var queryRect = queryGo.AddComponent<RectTransform>();
+            queryRect.anchorMin = new Vector2(0.03f, 0.73f);
+            queryRect.anchorMax = new Vector2(0.97f, 0.79f);
+            queryRect.offsetMin = Vector2.zero;
+            queryRect.offsetMax = Vector2.zero;
+            queryGo.AddComponent<Image>().color = new Color(0.12f, 0.13f, 0.16f, 1f);
+            _query = queryGo.AddComponent<InputField>();
+            var queryText = Label(queryGo.transform, font, "QueryText", 18, FontStyle.Normal);
+            queryText.rectTransform.anchorMin = Vector2.zero;
+            queryText.rectTransform.anchorMax = Vector2.one;
+            queryText.supportRichText = false;
+            _query.textComponent = queryText;
+            _query.onValueChanged.AddListener(_ => QueryChanged?.Invoke());
+
+            var mapGo = new GameObject("FeatureMap");
+            mapGo.transform.SetParent(panel.transform, false);
+            var mapRect = mapGo.AddComponent<RectTransform>();
+            mapRect.anchorMin = new Vector2(0.03f, 0.58f);
+            mapRect.anchorMax = new Vector2(0.97f, 0.72f);
+            mapRect.offsetMin = Vector2.zero;
+            mapRect.offsetMax = Vector2.zero;
+            _map = mapGo.AddComponent<RawImage>();
+            _map.color = new Color(0.2f, 0.2f, 0.22f, 1f);
+            _map.texture = null;
+
+            var scrollGo = new GameObject("Scroll");
+            scrollGo.transform.SetParent(panel.transform, false);
+            var scrollRect = scrollGo.AddComponent<RectTransform>();
+            scrollRect.anchorMin = new Vector2(0.03f, 0.02f);
+            scrollRect.anchorMax = new Vector2(0.97f, 0.57f);
+            scrollRect.offsetMin = Vector2.zero;
+            scrollRect.offsetMax = Vector2.zero;
+            var scroll = scrollGo.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.scrollSensitivity = 30f;
+            var viewport = new GameObject("Viewport");
+            viewport.transform.SetParent(scrollGo.transform, false);
+            var viewRect = viewport.AddComponent<RectTransform>();
+            viewRect.anchorMin = Vector2.zero;
+            viewRect.anchorMax = Vector2.one;
+            viewRect.offsetMin = Vector2.zero;
+            viewRect.offsetMax = Vector2.zero;
+            viewport.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f);
+            viewport.AddComponent<Mask>().showMaskGraphic = false;
+            var content = new GameObject("Content");
+            content.transform.SetParent(viewport.transform, false);
+            var contentRect = content.AddComponent<RectTransform>();
+            contentRect.anchorMin = new Vector2(0f, 1f);
+            contentRect.anchorMax = new Vector2(1f, 1f);
+            contentRect.pivot = new Vector2(0.5f, 1f);
+            _body = Label(content.transform, font, "Body", 16, FontStyle.Normal);
+            _body.alignment = TextAnchor.UpperLeft;
+            _body.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _body.verticalOverflow = VerticalWrapMode.Overflow;
+            _body.supportRichText = false;
+            var bodyRect = _body.rectTransform;
+            bodyRect.anchorMin = new Vector2(0f, 1f);
+            bodyRect.anchorMax = new Vector2(1f, 1f);
+            bodyRect.pivot = new Vector2(0.5f, 1f);
+            var fitter = _body.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            scroll.viewport = viewRect;
+            scroll.content = bodyRect;
+            gameObject.SetActive(false);
+        }
+
+        public void SetVisible(bool visible) => gameObject.SetActive(visible);
+
+        public void SetBody(string title, string body)
+        {
+            if (_title != null) _title.text = title ?? "";
+            if (_body != null) _body.text = body ?? "";
+        }
+
+        public void SetFeatureMap(byte[] rgba, int width, int height)
+        {
+            if (_map == null) return;
+            if (rgba == null || width <= 0 || height <= 0 || rgba.Length < width * height * 4)
+            {
+                _map.texture = null;
+                _map.color = new Color(0.2f, 0.2f, 0.22f, 1f);
+                return;
+            }
+            if (_texture == null || _texture.width != width || _texture.height != height)
+            {
+                if (_texture != null) Destroy(_texture);
+                _texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                _texture.filterMode = FilterMode.Point;
+                _texture.wrapMode = TextureWrapMode.Clamp;
+            }
+            _texture.LoadRawTextureData(rgba);
+            _texture.Apply(false, false);
+            _map.texture = _texture;
+            _map.color = Color.white;
+        }
+
+        void OnDestroy()
+        {
+            if (_texture != null) Destroy(_texture);
+        }
+
+        void Choose(string page)
+        {
+            Page = page;
+            PageSelected?.Invoke(page);
+        }
+
+        static RectTransform Row(Transform parent, float y0, float y1)
+        {
+            var go = new GameObject("Row");
+            go.transform.SetParent(parent, false);
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.02f, y0);
+            rect.anchorMax = new Vector2(0.98f, y1);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            return rect;
+        }
+
+        static void Spread(RectTransform row)
+        {
+            int n = row.childCount;
+            for (int i = 0; i < n; i++)
+            {
+                var rect = (RectTransform)row.GetChild(i);
+                rect.anchorMin = new Vector2(i / (float)n, 0f);
+                rect.anchorMax = new Vector2((i + 1) / (float)n, 1f);
+                rect.offsetMin = new Vector2(2f, 1f);
+                rect.offsetMax = new Vector2(-2f, -1f);
+            }
+        }
+
+        static void AddButton(RectTransform parent, Font font, string name, UnityEngine.Events.UnityAction act)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<Image>().color = new Color(0.20f, 0.24f, 0.30f, 1f);
+            var button = go.AddComponent<Button>();
+            button.onClick.AddListener(act);
+            var text = Label(go.transform, font, "Caption", 15, FontStyle.Bold);
+            text.alignment = TextAnchor.MiddleCenter;
+            text.text = name;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = 10;
+            text.resizeTextMaxSize = 15;
+            text.rectTransform.anchorMin = Vector2.zero;
+            text.rectTransform.anchorMax = Vector2.one;
+            text.rectTransform.offsetMin = Vector2.zero;
+            text.rectTransform.offsetMax = Vector2.zero;
+        }
+
+        static Text Label(Transform parent, Font font, string name, int size, FontStyle style)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(6f, 0f);
+            rect.offsetMax = new Vector2(-6f, 0f);
+            var text = go.AddComponent<Text>();
+            text.font = font;
+            text.fontSize = size;
+            text.fontStyle = style;
+            text.color = new Color(0.94f, 0.95f, 0.96f, 1f);
+            text.alignment = TextAnchor.MiddleLeft;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            text.raycastTarget = false;
+            return text;
+        }
+    }
+}
