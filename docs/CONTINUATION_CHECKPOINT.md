@@ -2,6 +2,20 @@
 
 Updated December 7, 2026.
 
+## Main Branch Consolidation — Original Directory & `main` Authoritative (`d5af907`)
+
+- **Authoritative workspace & branch migration:**
+  - Merged PR #14 (`integration/dreamer-unified` @ `375ec6988edc02d97fd2f7f09de13cc00f1cd608` -> `main`) at `d5af90749c415d9cb4241d23fd368da40457d57a` (`2026-12-07T16:25:41Z`), consolidating all S1–S6.15 architecture into `main`.
+  - Authoritative Unity & Git project root migrated back to **`D:\Games\Project Dreamer\Project Dreamer`** on branch **`main`**. `D:\Games\Project Dreamer\dreamer-integration` is retained solely as a recovery backup; all future verified work must land on `main` via branch + PR workflow. Strictly three cognitive libraries preserved (**I** Human Expression, **II** Possibility Space / Library of Babel, **III** Lived Memory); **OpenPI remains unauthorized**.
+- **Preserved local state & assets in `D:\Games\Project Dreamer\Project Dreamer`:**
+  - Prior uncommitted work preserved in `stash@{0}` (`backup/pre-main-consolidation-2026-12-07`), keeping `stash@{1..3}` intact.
+  - Private & local assets preserved intact: `Assets\DreamMachineLocalAvatars` (55 files), `Assets\Plugins` (11 files), `Assets\_Recovery` (2 files), `Assets\StreamingAssets` (34 files), and persistent runtime saves under `%USERPROFILE%\AppData\LocalLow\DefaultCompany\Project Dreamer\`.
+- **Verified checks directly in `D:\Games\Project Dreamer\Project Dreamer` (`main` @ `d5af907`):**
+  - Full Release `.NET` (`dotnet test dotnet/DreamMachine.Core.Tests -c Release --no-restore --nologo`): **368 passed, 0 failed, 0 skipped** (`32 s`; 3 `[Explicit]` `LoadedNetworkThroughput` skipped).
+  - Headless CLI Release `--benchmark`: **`7,019.4 ticks/s`** (`350.97` sim sec / wall sec; 4 agents, 2 learners, 16x16 grid, 2,000 ticks in `0.285 s`).
+  - Asset `.meta`/GUID integrity (`Assets`): `MISSING_META=0`, `DUP_GUIDS=0`.
+  - Standalone Unity `6000.3.19f1` batchmode compilation & EditMode (`D:\Games\Project Dreamer\Project Dreamer`): **`UNITY_EXIT=0`**, **`0` C# compiler errors**, **`TOTAL=372, PASSED=369, FAILED=0, SKIPPED=3, RESULT=Passed`** (all 3 `S615ContinuousEmbodiedExistenceTests` cases passed).
+
 ## V9 Slice S6.15 — Continuous Embodied Existence (Causal Progressive Dreaming, Native PhysX Telemetry, Durable Artifacts & Live PlayMode Festival Runtime)
 
 - **S6.15-A Progressive Causally-Bound Dreaming (`Assets/DreamMachine/Core/Vision/MultimodalDreamBuilder.cs`, `Core/Development/LifeCycle.cs`):**

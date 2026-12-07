@@ -1,5 +1,7 @@
 # Project vision and development roadmap
 
+> **Authoritative workflow (consolidated December 7, 2026):** `D:\Games\Project Dreamer\Project Dreamer` on branch **`main`** (PR #14 merged at `d5af90749c415d9cb4241d23fd368da40457d57a`) is the authoritative workspace and branch. `dreamer-integration` is retained solely as a recovery backup; do not continue developing in it. Preserve strictly three cognitive libraries (**I** Human Expression, **II** Possibility Space / Library of Babel, **III** Append-only Lived Memory), keep OpenPI unauthorized, and land all future verified work on `main` via branch + pull request.
+
 ## Master Handoff v7 priorities
 
 | Track | Verified boundary | Next independent slice |

@@ -1,8 +1,8 @@
 # Dreaming Machines v79 (§§20.13–20.35) Architecture Trace
 
-Last audited: 2026-12-07 | Branch: `integration/dreamer-unified` | Baseline commit: `c8ad8cd9830518cece262dd050a4795fd1a53c51` (plus S6.15)
+Last audited: 2026-12-07 | Branch: `main` | Baseline commit: `d5af90749c415d9cb4241d23fd368da40457d57a` (PR #14 consolidated; S6.15 `375ec69`)
 
-This ledger maps requirements from **Dreaming Machines v79 (§§20.13–20.35)** and **Master Handoff v9** to actual symbols in `D:\Games\Project Dreamer\dreamer-integration`, separating historical recorded evidence from newly executed checks. Status labels follow `specified` / `scaffolded` / `implemented` / `integrated` / `validated` / `blocked`.
+This ledger maps requirements from **Dreaming Machines v79 (§§20.13–20.35)** and **Master Handoff v9** to actual symbols in `D:\Games\Project Dreamer\Project Dreamer` (`dreamer-integration` retained as recovery backup only), separating historical recorded evidence from newly executed checks. Status labels follow `specified` / `scaffolded` / `implemented` / `integrated` / `validated` / `blocked`.
 
 ## Slice Status Summary
 
