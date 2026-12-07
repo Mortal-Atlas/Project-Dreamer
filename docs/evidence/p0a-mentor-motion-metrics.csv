@@ -1,0 +1,5 @@
+person,step_s,walk_m,peak_acceleration_m_s2,peak_yaw_acceleration_deg_s2,peak_elbow_step_deg
+Merlin,0.020,1.4001,3.600,720.1,2.29
+Merlin,0.040,1.4007,3.600,720.0,2.75
+Marie,0.020,1.4001,3.600,720.1,2.29
+Marie,0.040,1.4007,3.600,720.0,2.75

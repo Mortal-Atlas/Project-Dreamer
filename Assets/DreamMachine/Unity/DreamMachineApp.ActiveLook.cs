@@ -19,7 +19,7 @@ namespace DreamMachine.UnityBridge
             ClearPracticeNative();
             bool arthur = _ballActor == 2;
             // These are arranged releases. The learner receives no requested direction or object identity.
-            var setup = new ActivePerceptionSetup(arthur ? -23f : 23f, .90f, arthur ? 8f : -8f, material);
+            var setup = new ActivePerceptionSetup(arthur ? -23f : 23f, .90f, arthur ? 8f : -8f, material, memory: DreamMachine.Sim.ImpactMemory.Integrated);
             try { _activeLook = new NativeActivePerception(_sim, _ballActor, setup); }
             catch (System.InvalidOperationException error)
             {

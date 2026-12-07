@@ -48,6 +48,14 @@ namespace DreamMachine.UnityBridge
             public float NextEncounter;
             public bool LocalAvatarChecked;
             public HouseholdAvatar LocalAvatar;
+            public OcularState EyeState;
+            public Vector3 EyeHeadAngles;
+            public Vector3 ReachViewPosition;
+            public Quaternion ReachViewRotation;
+            public int ReachViewTick = -1;
+            public byte[] ReachRetina;
+            public Vector3 ReachViewOrigin;
+            public int EyeTick;
             public readonly List<PoseFrame> Seen = new List<PoseFrame>();
         }
 
@@ -75,12 +83,24 @@ namespace DreamMachine.UnityBridge
         TextMesh _banner;
         string _startupFailure;
         bool _archiveHouseholdBaseline;
+        bool _awaitingLifeChoice;
+        bool _startedNewLife;
+        bool _preservedPreviousSave;
+        GameObject _lifeChoiceOverlay;
+        Transform _peopleRoot;
+
+        public static DreamMachineApp Active { get; private set; }
+        public WorldSimulation Simulation => _sim;
+        public bool Paused => _governor.Paused;
+        public bool AwaitingLifeChoice => _awaitingLifeChoice;
 
         int _focus;
         int _day;
         int _encounters;
         float _clock;
+        double _observedPhysicsTime = -1;
         float _visionTimer;
+        Texture2D _dreamKeyframe;
         float _orbitYaw = 35f;
         float _orbitPitch = 28f;
         float _zoom = 8f;
@@ -91,6 +111,7 @@ namespace DreamMachine.UnityBridge
         bool _ready;
         int _replayRows;
         WorldSimulation _sim;
+        double _lastTickWallMs = 0.2;
         const string SimulationTrayId = "simulation";
         TrayWorkspace _workspace;
         float _nextTrayRefresh;
@@ -121,24 +142,27 @@ namespace DreamMachine.UnityBridge
 
         void Start()
         {
+            Active = this;
             TextAsset familyFile = Resources.Load<TextAsset>("family");
             _pop = familyFile != null ? PopulationConfig.FromJson(familyFile.text) : PopulationConfig.CreateDefault();
             try
             {
-                _sim = WorldSimulation.LoadPrimaryCheckpoint(WorldPath())
-                    ?? WorldSimulation.Create(_pop, _preset, 7, spec => AgentSaveFile.Load(AgentPath(spec.Id)));
+                // Never silently load old checkpoints or agent saves on startup:
+                // initialize a clean Day 1, tick 0 world and let the user choose New Life or Continue Life.
+                _sim = CreateFreshNewLifeSimulation();
                 _pop = _sim.Population;
                 _preset = _sim.Preset;
                 _night = _sim.IsNight;
                 _day = _sim.DayIndex;
-                EnableLivingPresentation();
+                _startedNewLife = true;
+                _awaitingLifeChoice = !Application.isBatchMode;
+                _governor.Paused = _awaitingLifeChoice;
             }
             catch (System.Exception error) when (error is IOException || error is InvalidDataException ||
                 error is System.UnauthorizedAccessException)
             {
-                _startupFailure = "Simulation paused. A saved individual could not be restored.\n" + error.Message
-                    + "\nInspect the save or restore a known-good copy, then restart.\n"
-                    + Application.persistentDataPath;
+                _startupFailure = "Simulation paused. Initial household could not be created.\n" + error.Message
+                    + "\n" + Application.persistentDataPath;
                 Debug.LogError(_startupFailure, this);
                 return;
             }
@@ -180,11 +204,24 @@ namespace DreamMachine.UnityBridge
             _workspace = new TrayWorkspace("DreamMachine.Workspace.v1.");
             var clockLayout = DefaultSimulationTray();
             if (_sim.Home != null) clockLayout.Visible = false;
-            _workspace.Register(SimulationTrayId, "Simulation controls", new Vector2(480, 105), clockLayout,
+            _workspace.Register(SimulationTrayId, "Simulation controls", new Vector2(540, 118), clockLayout,
                 BuildSimulationControls, () => _timeLabel = null, RefreshSimulationControls);
+            RegisterAudioTray();
             if (_sim.Home != null) { RegisterLivingTray(); RegisterPracticeTray(); }
             _workspace.RestoreVisibility();
-            if (_sim.Home != null) DrawLiving(0.1f);
+            if (_sim.Home != null)
+            {
+                RestoreHouseholdBodies();
+                DrawLiving(0.1f);
+            }
+            if (_awaitingLifeChoice) BuildLifeChoiceOverlay();
+            var arguments = System.Environment.GetCommandLineArgs();
+            bool lowRendering = System.Array.IndexOf(arguments, "-dreamer-low-rendering") >= 0;
+            if (lowRendering || System.Array.IndexOf(arguments, "-dreamer-native-clock") >= 0)
+                ConfigureNativeClock(true, lowRendering);
+            int dreamSpool = System.Array.IndexOf(arguments, "-dreamer-night-spool");
+            if (dreamSpool >= 0 && dreamSpool + 1 < arguments.Length && !arguments[dreamSpool + 1].StartsWith("-"))
+                _nightSpool = arguments[dreamSpool + 1];
         }
 
         void OnGUI()
@@ -199,7 +236,13 @@ namespace DreamMachine.UnityBridge
             if (!_ready || _sim == null) return;
             float real = Time.unscaledDeltaTime;
             if (real > 0.1f) real = 0.1f;
+            double fixedNow = Time.fixedTimeAsDouble;
+            float elapsedPhysics = _observedPhysicsTime < 0 ? 0f : (float)(fixedNow - _observedPhysicsTime);
+            _observedPhysicsTime = fixedNow;
             HandleTimeKeys();
+            bool scriptClock = OwnNativeClock();
+            SyncEmbodimentPauseState();
+            if (!scriptClock) ObserveHouseholdBodies();
             UpdatePracticeReplay();
             if (_workspace != null && Time.unscaledTime >= _nextTrayRefresh)
             {
@@ -222,9 +265,14 @@ namespace DreamMachine.UnityBridge
             }
             int budget = _preset == QualityPreset.Phone ? 40 : _preset == QualityPreset.Laptop ? 140 : 500;
             float budgetMs = _preset == QualityPreset.Phone ? 8f : _preset == QualityPreset.Laptop ? 14f : 22f;
+            bool nativeHousehold = _sim.Home != null;
+            if (nativeHousehold) _sim.Conversation.NativeSpeechPosition ??= NativeSpeechPosition;
+            int beforeTick = _sim.TickCount;
+            int nativePlan = nativeHousehold && !scriptClock ? _governor.PlanNative(real, WorldSimulation.Dt, elapsedPhysics) : 0;
             int ran = 0;
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            if (_governor.TakeSingleStep())
+            if (scriptClock) ran = AdvanceNativeFrame(Time.unscaledDeltaTime, budgetMs);
+            else if (_governor.TakeSingleStep())
             {
                 AdvanceHouseholdTick();
                 ran = 1;
@@ -232,7 +280,8 @@ namespace DreamMachine.UnityBridge
             else if (_governor.CatchingUp && !_governor.Paused)
             {
                 float goal = WorldSimulation.AgeOf(_governor.CatchStage);
-                while (!_governor.Paused && ran < budget && watch.Elapsed.TotalMilliseconds < budgetMs && _sim.MinAgeDays() < goal)
+                int limit = nativeHousehold ? nativePlan : budget;
+                while (!_governor.Paused && ran < limit && watch.Elapsed.TotalMilliseconds < budgetMs && _sim.MinAgeDays() < goal)
                 {
                     AdvanceHouseholdTick();
                     ran++;
@@ -245,25 +294,49 @@ namespace DreamMachine.UnityBridge
             }
             else
             {
-                int want = _governor.Plan(real, WorldSimulation.Dt, budget);
+                int queueDepth = 0;
+                for (int i = 0; i < _sim.Children.Count; i++)
+                {
+                    var childState = _sim.Children[i].State;
+                    if (childState?.ExperienceQueue != null) queueDepth += childState.ExperienceQueue.PendingQueue.Count;
+                    if (childState?.Callosum != null) queueDepth += childState.Callosum.InFlightCount;
+                }
+                _sim.Scheduler.TargetSpeedMultiplier = _governor.TargetScale;
+                _sim.Scheduler.FrameBudgetMs = budgetMs;
+                SchedulerDecision sched = _sim.Scheduler.ComputeTickBudget(
+                    real, _lastTickWallMs, queueDepth, 96, _sim.CoordinateMilliseconds);
+
+                int want = nativeHousehold ? nativePlan : _governor.Plan(real, WorldSimulation.Dt, budget);
+                if (!nativeHousehold && sched.BackpressureActive && sched.AllowedTicks > 0)
+                    want = System.Math.Min(want, System.Math.Max(1, sched.AllowedTicks));
                 while (!_governor.Paused && ran < want && watch.Elapsed.TotalMilliseconds < budgetMs)
                 {
                     AdvanceHouseholdTick();
                     ran++;
                 }
-                _governor.Accumulator += (want - ran) * WorldSimulation.Dt;
+                if (!nativeHousehold) _governor.Accumulator += (want - ran) * WorldSimulation.Dt;
             }
             watch.Stop();
-            _achieved = real > 0.000001f ? (ran * WorldSimulation.Dt) / real : 0f;
+            if (ran > 0)
+                _lastTickWallMs = watch.Elapsed.TotalMilliseconds / ran;
+            float wall = scriptClock ? Time.unscaledDeltaTime : real;
+            float sampleScale = wall > .000001f ? (ran * WorldSimulation.Dt) / wall : 0f;
+            _achieved = _governor.Paused ? 0f : Mathf.Lerp(_achieved, sampleScale, 1f - Mathf.Exp(-6f * real));
             _ticksPerSec = watch.Elapsed.TotalSeconds > 0.000001 ? (float)(ran / watch.Elapsed.TotalSeconds) : 0f;
-            bool wasNight = _night;
-            _night = _sim.IsNight;
-            _day = _sim.DayIndex;
-            _clock = _sim.SimSeconds % WorldSimulation.DayLength;
-            if (_night && !wasNight) BeginNight();
-            if (!_night && wasNight) EndNight();
-            float dt = Mathf.Min(0.1f, ran * WorldSimulation.Dt);
-            if (ran > 0) StepActors(dt);
+            float dt = Mathf.Min(.1f, ran * WorldSimulation.Dt);
+            if (!scriptClock)
+            {
+                RefreshSimulationTime();
+                if (ran > 0) StepActors(dt, real);
+                else if (nativeHousehold && !_governor.Paused && !_awaitingLifeChoice)
+                    StepActors(Mathf.Min(.05f, real));
+                ObserveNativeMotion();
+                bool livedTick = nativeHousehold && _sim.TickCount > beforeTick;
+                UpdateShelfPlayback(livedTick);
+                if (livedTick) StepLearnerEyes();
+                if (livedTick && !_sim.IsNight && _sim.TickCount % 20 == 0)
+                    CaptureDreamKeyframe();
+            }
             OrbitCamera();
             BillboardLabels();
             _visionTimer += dt;
@@ -288,9 +361,25 @@ namespace DreamMachine.UnityBridge
             RefreshFamilyRigs();
         }
 
-        void StepActors(float dt)
+        void RefreshSimulationTime()
         {
-            if (_sim.Home != null && (_remote == null || !_remote.Active)) { DrawLiving(dt); return; }
+            bool wasNight = _night;
+            int prevDay = _day;
+            _night = _sim.IsNight;
+            _day = _sim.DayIndex;
+            _clock = _sim.SimSeconds % WorldSimulation.DayLength;
+            if (_day > prevDay && !_night && !wasNight)
+            {
+                BeginNight();
+                EndNight();
+            }
+            if (_night && !wasNight) BeginNight();
+            if (!_night && wasNight) EndNight();
+        }
+
+        void StepActors(float dt, float motionDt = 0f)
+        {
+            if (_sim.Home != null && (_remote == null || !_remote.Active)) { DrawLiving(dt, motionDt); return; }
             for (int g = 0; g < 2; g++)
             {
                 MoveAnchor(g, dt);
@@ -518,10 +607,25 @@ namespace DreamMachine.UnityBridge
             else actor.State.Emotions.Excite(0f, 0f, 0.06f, 0f, 0f);
         }
 
+        string _nightSpool;
+
         void BeginNight()
         {
             _night = true;
-            if (_sim.Home != null) { _banner.text = ""; return; }
+            if (_sim.Home != null)
+            {
+                _sim.ConsolidateNightLearning();
+                if (!string.IsNullOrEmpty(_nightSpool))
+                {
+                    try { LocalDreamSpool.Request(_sim, _sim.DayIndex + 1, _nightSpool); }
+                    catch (System.Exception error) when (error is System.IO.IOException || error is System.UnauthorizedAccessException)
+                    {
+                        Debug.LogWarning("The local dream spool could not accept the night snapshot. " + error.Message);
+                    }
+                }
+                _banner.text = "";
+                return;
+            }
             _banner.text = "Night. They dream what they saw, and amend what they believe.";
             for (int i = 0; i < _babies.Count; i++)
             {
@@ -539,9 +643,14 @@ namespace DreamMachine.UnityBridge
             _dreams.Clear();
             _night = false;
             _clock = 0f;
+            if (_sim.Home != null)
+            {
+                _sim.OnMorningWake();
+                OnLivingMorningWake();
+            }
             _banner.text = _sim.Home == null ? "Day " + (_day + 1) + ". Awake. Touch the world and try the legs again." : "";
             for (int i = 0; i < _babies.Count; i++) LogGrowth(_babies[i], "awake");
-            SaveAll();
+            if (_sim.Home == null) SaveAll();
         }
 
         void ShowDream(Actor baby, List<DreamProp> props)
@@ -567,17 +676,126 @@ namespace DreamMachine.UnityBridge
             }
         }
 
+        void CaptureDreamKeyframe()
+        {
+            if (_babies.Count > 0)
+                CaptureBinocular(_babies[(_sim.TickCount / 20 - 1) % _babies.Count], remember: true);
+        }
+
         void CaptureVision()
         {
-            if (_eye == null || _seg == null || _babies.Count == 0) return;
-            Actor baby = _babies[_focus];
-            Transform gaze = baby.Body.RigPivot("gaze");
-            _eye.transform.SetPositionAndRotation(gaze.position, gaze.rotation);
-            _seg.transform.position = _eye.transform.position;
-            _seg.transform.rotation = _eye.transform.rotation;
-            _eye.Render();
-            if (_idShader != null) _seg.Render();
-            _hud.SetPreviews(_eyeRt, _segRt);
+            if (_babies.Count == 0) return;
+            Actor learner = _babies[_focus];
+            if (!RenderEye(learner)) return;
+            Texture preview = CaptureBinocular(learner, remember: false) ? OcularPreview(learner) : _eyeRt;
+            _hud.SetPreviews(preview, _segRt, VisionCaption());
+        }
+
+        bool RenderEye(Actor baby)
+        {
+            if (_eye == null || _seg == null) return false;
+            if (!TryEyeRig(baby, out Transform head, out Transform left, out Transform right)) return false;
+            ApplyEyes(baby.State?.Ocular, left, right);
+            AimEye(_eye, left, head);
+            _seg.transform.SetPositionAndRotation(_eye.transform.position, _eye.transform.rotation);
+            // Hide ONLY the viewer's own head/hair meshes AND all debug/UI markers ("Intent", "Element", "Dream")
+            // during first-person capture so Squires never perceive debug geometry while keeping world occlusion intact.
+            var hidden = HideSelfHeadRenderers(baby);
+            var hiddenDebug = HideDebugMarkersForSquireVision();
+            try
+            {
+                _eye.Render();
+                if (_idShader != null) _seg.Render();
+            }
+            finally
+            {
+                RestoreDebugMarkers(hiddenDebug);
+                RestoreRenderers(hidden, baby);
+            }
+            return true;
+        }
+
+        List<GameObject> HideDebugMarkersForSquireVision()
+        {
+            var hidden = new List<GameObject>();
+            foreach (Actor actor in _actors.Values)
+            {
+                if (actor?.Body == null) continue;
+                Transform intent = actor.Body.transform.Find("Intent");
+                if (intent != null && intent.gameObject.activeSelf)
+                {
+                    intent.gameObject.SetActive(false);
+                    hidden.Add(intent.gameObject);
+                }
+                Transform dream = actor.Body.transform.Find("Dream");
+                if (dream != null && dream.gameObject.activeSelf)
+                {
+                    dream.gameObject.SetActive(false);
+                    hidden.Add(dream.gameObject);
+                }
+            }
+            for (int i = 0; i < _elementMarks.Count; i++)
+            {
+                if (_elementMarks[i] != null && _elementMarks[i].activeSelf)
+                {
+                    _elementMarks[i].SetActive(false);
+                    hidden.Add(_elementMarks[i]);
+                }
+            }
+            return hidden;
+        }
+
+        static void RestoreDebugMarkers(List<GameObject> hidden)
+        {
+            for (int i = 0; i < hidden.Count; i++)
+                if (hidden[i] != null) hidden[i].SetActive(true);
+        }
+
+        public RenderTexture EyeRenderTexture => _eyeRt;
+        public Camera EyeCamera => _eye;
+
+        public bool CaptureFirstPersonEyeNow()
+        {
+            if (_eye == null || _babies.Count == 0) return false;
+            CaptureVision();
+            return true;
+        }
+
+        static List<Renderer> HideSelfHeadRenderers(Actor actor)
+        {
+            var hidden = new List<Renderer>();
+            Transform label = actor.Body.transform.Find("Label");
+            if (label != null)
+            {
+                var lr = label.GetComponent<Renderer>();
+                if (lr != null && lr.enabled) { lr.enabled = false; hidden.Add(lr); }
+            }
+            if (actor.LocalAvatar != null && actor.LocalAvatar.IsVisible)
+            {
+                actor.LocalAvatar.SetSelfHeadVisible(false);
+                return hidden;
+            }
+            Transform head = actor.Body.RigPivot("head");
+            if (head != null)
+            {
+                foreach (var r in head.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r != null && r.enabled)
+                    {
+                        r.enabled = false;
+                        hidden.Add(r);
+                    }
+                }
+            }
+            return hidden;
+        }
+
+        static void RestoreRenderers(List<Renderer> hidden, Actor actor)
+        {
+            if (actor.LocalAvatar != null && actor.LocalAvatar.IsVisible)
+                actor.LocalAvatar.SetSelfHeadVisible(true);
+            for (int i = 0; i < hidden.Count; i++)
+                if (hidden[i] != null) hidden[i].enabled = true;
         }
 
         void SmoothAndApply(Actor actor, float[] target, float dt)
@@ -623,6 +841,7 @@ namespace DreamMachine.UnityBridge
         void BuildPeople(Dictionary<string, AppearanceProfile> looks)
         {
             var parent = new GameObject("People").transform;
+            parent.SetParent(transform, worldPositionStays: true);
             for (int i = 0; i < _pop.People.Count; i++)
             {
                 PersonSpec spec = _pop.People[i];
@@ -699,10 +918,14 @@ namespace DreamMachine.UnityBridge
 
         void BuildGround()
         {
-            var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            bool household = _sim.Home != null;
+            var ground = GameObject.CreatePrimitive(household ? PrimitiveType.Cube : PrimitiveType.Plane);
             ground.name = "Ground";
-            ground.transform.localScale = new Vector3(3.2f, 1f, 3.2f);
+            ground.transform.SetParent(transform, false);
+            ground.transform.localPosition = household ? Vector3.down * .10f : Vector3.zero;
+            ground.transform.localScale = household ? new Vector3(32f, .20f, 32f) : new Vector3(3.2f, 1f, 3.2f);
             var renderer = ground.GetComponent<Renderer>();
+            renderer.enabled = !household;
             renderer.sharedMaterial = CharacterFactory.MakeMaterial(_unlit, new Color(0.36f, 0.48f, 0.33f), 0);
         }
 
@@ -725,11 +948,22 @@ namespace DreamMachine.UnityBridge
             _eye = new GameObject("Baby Eye").AddComponent<Camera>();
             _eye.clearFlags = CameraClearFlags.SolidColor;
             _eye.backgroundColor = new Color(0.62f, 0.78f, 0.90f);
+            _eye.nearClipPlane = 0.02f;
+            _eye.farClipPlane = 50f;
+            _eye.fieldOfView = 72f;
             _eye.targetTexture = _eyeRt;
             _eye.enabled = false;
+            _rightEye = new GameObject("Baby Right Eye").AddComponent<Camera>();
+            _rightEye.transform.SetParent(transform, false);
+            _rightEye.CopyFrom(_eye);
+            _rightEye.targetTexture = null;
+            _rightEye.enabled = false;
             _seg = new GameObject("Baby Segmentation").AddComponent<Camera>();
             _seg.clearFlags = CameraClearFlags.SolidColor;
             _seg.backgroundColor = Color.black;
+            _seg.nearClipPlane = 0.02f;
+            _seg.farClipPlane = 50f;
+            _seg.fieldOfView = 72f;
             _seg.targetTexture = _segRt;
             _seg.enabled = false;
             if (_idShader != null) _seg.SetReplacementShader(_idShader, "");
@@ -749,7 +983,7 @@ namespace DreamMachine.UnityBridge
             _hud.AddSimulationEntryPoints(ToggleSimulationTray, ResetSimulationLayout);
             if (_sim.Home != null)
             {
-                _hud.AddLivingEntryPoints(() => _workspace.Toggle(LifeTray), ToggleResearchPresentation, OpenPracticeTray);
+                _hud.AddLivingEntryPoints(() => _workspace.Toggle(LifeTray), ToggleResearchPresentation, OpenPracticeTray, ToggleAudioTray);
                 _hud.ShowResearch(false);
             }
             _hud.AddActionButton(_performance ? "Detail" : "Fast", TogglePerformance);
@@ -806,11 +1040,17 @@ namespace DreamMachine.UnityBridge
                 + "\n\nCSV folder:\n" + dir);
         }
 
-        void SaveAll()
+        public void SaveAll()
         {
             try
             {
                 if (_remote != null && _remote.Active) return;
+                if (FamilyOutingActive || _careAssignments[0].BedTransfer || _careAssignments[1].BedTransfer)
+                {
+                    _practiceStatus = "Save after the current family carry is finished.";
+                    RefreshPractice();
+                    return;
+                }
                 if (_sim.Home?.BallTransferRunning == true || _sim.Home?.ActiveLookRunning == true || _sim.PhysicalPractice?.AttemptRunning == true ||
                     _sim.PhysicalPractice?.Active == true && _practiceHand != null && !_practiceHand.Settled)
                 {
@@ -824,6 +1064,9 @@ namespace DreamMachine.UnityBridge
                     if (File.Exists(source) && !File.Exists(archive)) File.Copy(source, archive);
                     _archiveHouseholdBaseline = false;
                 }
+                PreserveExistingSaveBeforeOverwrite();
+                ObserveHouseholdBodies();
+                CaptureLivePhysicalSnapshots();
                 _sim.SaveCheckpoint(WorldPath());
                 WriteGrowth();
                 _practiceStatus = "Saved at a settled boundary.";
@@ -836,9 +1079,71 @@ namespace DreamMachine.UnityBridge
             }
         }
 
+        void CaptureLivePhysicalSnapshots()
+        {
+            if (_sim == null) return;
+            if (_sim.Home != null)
+            {
+                for (int seat = 0; seat < 2; seat++)
+                {
+                    Actor mentorActor = _livingActors[seat];
+                    MentorEmbodiment mentor = mentorActor?.Body?.GetComponent<MentorEmbodiment>();
+                    if (mentor != null)
+                        _sim.MentorSnapshots[seat] = mentor.CaptureSnapshot();
+                }
+            }
+            for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
+            {
+                string id = seat == FamilySeats.Son ? "son" : "daughter";
+                if (!_actors.TryGetValue(id, out Actor babyActor) || babyActor?.Body == null) continue;
+                EmbodimentDriver driver = babyActor.Body.GetComponent<EmbodimentDriver>();
+                InfantState infant = _sim.GetInfantState(id);
+                if (driver != null && infant != null)
+                {
+                    int holder = GetActiveCaregiverSeatForInfant(id);
+                    InfantPhysicalSnapshot snap = driver.CapturePhysicalSnapshot(holder);
+                    infant.PhysicalSnapshot = snap;
+                    if (snap.Valid)
+                    {
+                        infant.LastPhysicalPosX = snap.RootPosX;
+                        infant.LastPhysicalPosZ = snap.RootPosZ;
+                        infant.LastPhysicalYawDeg = driver.WorldYawDeg;
+                        infant.HasSavedPhysicalPose = true;
+                    }
+                }
+            }
+        }
+
+        public void PauseSimulation()
+        {
+            _governor.Paused = true;
+            System.Array.Clear(_motionBaseline, 0, _motionBaseline.Length);
+            SyncEmbodimentPauseState();
+        }
+
+        public void ResumeSimulation()
+        {
+            _awaitingLifeChoice = false;
+            HideLifeChoiceOverlay();
+            _governor.Paused = false;
+            SyncEmbodimentPauseState();
+        }
+
+        void SyncEmbodimentPauseState()
+        {
+            bool paused = _governor.Paused || _awaitingLifeChoice;
+            SetHouseholdBodiesPaused(paused);
+            foreach (Actor actor in _actors.Values)
+            {
+                if (actor?.Body == null) continue;
+                var driver = actor.Body.GetComponent<EmbodimentDriver>();
+                if (driver != null) driver.SetPaused(paused);
+            }
+        }
+
         static string WorldPath() => Path.Combine(Application.persistentDataPath, "world.checkpoint");
 
-        void RestoreWorld()
+        public void RestoreWorld()
         {
             if (_remote != null && _remote.Active) return;
             if (_sim.Home?.BallTransferRunning == true || _sim.Home?.ActiveLookRunning == true || _sim.PhysicalPractice?.AttemptRunning == true)
@@ -866,23 +1171,17 @@ namespace DreamMachine.UnityBridge
                 _preset = restored.Preset;
                 _day = restored.DayIndex;
                 _night = restored.IsNight;
-                _governor = new TimeGovernor { Paused = true };
-                foreach (Actor actor in _actors.Values)
-                {
-                    actor.Spec = _pop.Find(actor.Spec.Id);
-                    SimChild child = _sim.Find(actor.Spec.Id);
-                    if (child != null)
-                    {
-                        BindChild(actor, child);
-                        actor.Pos = new Vector3(child.X, 0f, child.Z);
-                        actor.Yaw = child.Yaw;
-                        actor.GaitDistance = 0f;
-                    }
-                }
-                foreach (GameObject dream in _dreams) Destroy(dream);
-                _dreams.Clear();
-                StepActors(WorldSimulation.Dt);
-                _banner.text = "World restored. Simulation paused.";
+                _clock = restored.SimSeconds % WorldSimulation.DayLength;
+                _awaitingLifeChoice = false;
+                HideLifeChoiceOverlay();
+                ResetCaregivingState();
+                _governor = new TimeGovernor { Paused = true, TargetScale = 1f };
+                RebindSceneToCurrentSimulation(resetBodiesToNewborn: false);
+                if (_sim.Home == null) StepActors(WorldSimulation.Dt);
+                PauseSimulation();
+                _banner.text = _sim.Home == null ? "World restored. Simulation paused." : "";
+                _practiceStatus = "World restored cleanly (paused).";
+                RefreshLife();
             }
             catch (System.Exception error) when (error is IOException || error is InvalidDataException ||
                 error is System.UnauthorizedAccessException)
@@ -1069,10 +1368,11 @@ namespace DreamMachine.UnityBridge
             if (Mathf.Abs(scroll) > 0.01f) _zoom -= scroll * 0.02f;
             _orbitPitch = Mathf.Clamp(_orbitPitch, 12f, 70f);
             bool practiceView = _practiceRoot != null && _practiceRoot.gameObject.activeSelf;
-            _zoom = Mathf.Clamp(_zoom, 3.5f, 16f);
+            _zoom = Mathf.Clamp(_zoom, 2.2f, 16f);
             Transform target = _babies[_focus].Body.transform;
             Vector3 look = target.position + Vector3.up * 0.9f;
             if (_sim.Home != null && !_researchPresentation) look = new Vector3(0f, .63f, 1.27f);
+            if (_demoCameraOverride) look = _demoCameraLook;
             Quaternion orbit = Quaternion.Euler(_orbitPitch, _orbitYaw, 0f);
             if (practiceView) look = _practiceRoot.position + Vector3.up * .08f + orbit * Vector3.right * .22f;
             if (practiceView && _ballTab) look = _practiceRoot.position + new Vector3(-.13f, .23f, -.26f) + orbit * Vector3.right * .20f;
@@ -1089,10 +1389,19 @@ namespace DreamMachine.UnityBridge
             Camera camera = Camera.main;
             if (camera == null) return;
             if (_banner != null) _banner.transform.rotation = camera.transform.rotation;
+            var seen = new System.Collections.Generic.HashSet<string>();
             foreach (Actor actor in _actors.Values)
             {
                 Transform label = actor.Body.transform.Find("Label");
                 if (label == null) continue;
+                var text = label.GetComponent<TextMesh>();
+                string name = text != null ? text.text : actor.Spec.Id;
+                if (!seen.Add(name))
+                {
+                    label.gameObject.SetActive(false);
+                    continue;
+                }
+                label.gameObject.SetActive(true);
                 label.rotation = camera.transform.rotation;
             }
         }
@@ -1265,14 +1574,32 @@ namespace DreamMachine.UnityBridge
             roof.transform.position = new Vector3(0f, 1.55f, -1.4f);
             roof.transform.localScale = new Vector3(2.7f, 0.28f, 1.9f);
             roof.GetComponent<Renderer>().sharedMaterial = CharacterFactory.MakeMaterial(_unlit, new Color(0.45f, 0.22f, 0.18f), 0);
+            if (_sim != null && _sim.Home != null)
+            {
+                // Living mode builds its own interior room; keep the legacy yard exterior visual non-blocking.
+                var hc = home.GetComponent<Collider>(); if (hc != null) Destroy(hc);
+                var rc = roof.GetComponent<Collider>(); if (rc != null) Destroy(rc);
+                home.SetActive(false);
+                roof.SetActive(false);
+            }
         }
 
         void OnDestroy()
         {
+            ReleaseNativeClock();
+            StopShelfPlayback();
+            if (_dreamKeyframe != null) Destroy(_dreamKeyframe);
+            if (_ocularPreview != null) Destroy(_ocularPreview);
+            if (_ocularDream != null) Destroy(_ocularDream);
+            if (Active == this) Active = null;
             _ready = false;
+            HideLifeChoiceOverlay();
             _workspace?.Dispose();
             ClearPracticeNative();
             ReleasePreviewTextures();
+            if (_ballSeamMesh != null) Destroy(_ballSeamMesh);
+            if (_householdWood != null) Destroy(_householdWood);
+            if (_householdRubber != null) Destroy(_householdRubber);
         }
 
         void ReleasePreviewTextures()
@@ -1298,7 +1625,7 @@ namespace DreamMachine.UnityBridge
         static TrayWorkspace.Layout DefaultSimulationTray() => new TrayWorkspace.Layout
         {
             AnchorMin = new Vector2(0.02f, 0.74f),
-            AnchorMax = new Vector2(Screen.width >= Screen.height ? 0.56f : 0.98f, 0.89f),
+            AnchorMax = new Vector2(Screen.width >= Screen.height ? 0.62f : 0.98f, 0.90f),
             Visible = true
         };
 
@@ -1306,20 +1633,24 @@ namespace DreamMachine.UnityBridge
 
         void BuildSimulationControls(RectTransform bar)
         {
-            _timeLabel = NewLabel(bar, "Clock", 20);
+            _timeLabel = NewLabel(bar, "Clock", 18);
             var clock = _timeLabel.rectTransform;
-            clock.anchorMin = new Vector2(0.02f, 0.49f);
+            clock.anchorMin = new Vector2(0.02f, 0.50f);
             clock.anchorMax = new Vector2(0.98f, 0.98f);
             clock.offsetMin = clock.offsetMax = Vector2.zero;
-            AddTimeButton(bar, "Pause", 0f, 0.12f, () => _governor.Paused = true);
-            AddTimeButton(bar, "Resume", 0.12f, 0.24f, () => _governor.Paused = false);
-            AddTimeButton(bar, "Step", 0.24f, 0.34f, RequestLocalStep);
-            AddTimeButton(bar, "End", 0.34f, 0.44f, EndFamilyRun);
-            AddTimeButton(bar, "Slower", 0.44f, 0.56f, () => SetScale(Mathf.Max(0.1f, _governor.TargetScale / 10f)));
-            AddTimeButton(bar, "Faster", 0.56f, 0.68f, () => SetScale(Mathf.Min(1000f, _governor.TargetScale * 10f)));
-            AddTimeButton(bar, "Save", 0.68f, 0.78f, SaveAll);
-            AddTimeButton(bar, "Restore", 0.78f, 0.88f, RestoreWorld);
-            AddTimeButton(bar, "Close", 0.88f, 1f, ToggleSimulationTray);
+            AddTimeButton(bar, "Pause", 0.00f, 0.08f, PauseSimulation);
+            AddTimeButton(bar, "Resume", 0.08f, 0.16f, ResumeSimulation);
+            AddTimeButton(bar, "Step", 0.16f, 0.22f, RequestLocalStep);
+            AddTimeButton(bar, "New Life", 0.22f, 0.32f, StartNewLife);
+            AddTimeButton(bar, "Load Save", 0.32f, 0.42f, () => ContinueSavedLife());
+            AddTimeButton(bar, "Slower", 0.42f, 0.50f, () => ChangeClockRate(-1));
+            AddTimeButton(bar, "Faster", 0.50f, 0.58f, () => ChangeClockRate(1));
+            AddTimeButton(bar, "Save", 0.58f, 0.65f, SaveAll);
+            AddTimeButton(bar, "Restore", 0.65f, 0.74f, RestoreWorld);
+            AddTimeButton(bar, "Intent", 0.74f, 0.79f, () => ShowIntentionMarkers = !ShowIntentionMarkers);
+            AddTimeButton(bar, "Native", 0.79f, 0.83f, () => ConfigureNativeClock(!_nativeClockRequested));
+            AddTimeButton(bar, "Audio", 0.83f, 0.92f, ToggleAudioTray);
+            AddTimeButton(bar, "Close", 0.92f, 1.00f, ToggleSimulationTray);
         }
 
         Text _timeLabel;
@@ -1364,28 +1695,57 @@ namespace DreamMachine.UnityBridge
             return text;
         }
 
-        void SetScale(float scale)
+        static readonly float[] ClockRates = { .1f, .2f, .5f, 1f, 2f, 5f, 10f, 25f, 50f, 100f, 250f, 500f, 1000f };
+
+        void ChangeClockRate(int direction)
         {
+            int at = System.Array.BinarySearch(ClockRates, _governor.TargetScale);
+            int next = at >= 0 ? at + direction : ~at - (direction < 0 ? 1 : 0);
+            SetSimulationSpeed(ClockRates[Mathf.Clamp(next, 0, ClockRates.Length - 1)]);
+        }
+
+        public void SetSimulationSpeed(float scale) => SetSimulationSpeed(scale, coordinatedNative: true);
+
+        public void SetSimulationSpeed(float scale, bool coordinatedNative)
+        {
+            if (!coordinatedNative) ConfigureNativeClock(false);
+            else if (scale > 1f && !_nativeClockRequested) ConfigureNativeClock(true);
             _governor.CatchingUp = false;
-            _governor.TargetScale = scale;
+            _governor.TargetScale = Mathf.Clamp(scale, .1f, 1000f);
+            _nativeDemand = 0;
             _governor.Accumulator = 0f;
         }
 
         void RequestLocalStep()
         {
-            if (_remote == null || !_remote.Active) _governor.RequestSingleStep();
+            if (_remote != null && _remote.Active) return;
+            if (!_nativeClockRequested && _sim?.Home != null) ConfigureNativeClock(true);
+            _governor.RequestSingleStep();
         }
 
         void HandleTimeKeys()
         {
             if (DreamInput.WasPressed(KeyCode.N)) RequestLocalStep();
+            if (DreamInput.WasPressed(KeyCode.F10)) DeployHouseholdPushWalker();
+            if (DreamInput.WasPressed(KeyCode.F8)) ConfigureNativeClock(!_nativeClockRequested);
+            if (DreamInput.WasPressed(KeyCode.F9)) ConfigureNativeClock(true, UnityEngine.Rendering.OnDemandRendering.renderFrameInterval == 1);
             if (DreamInput.WasPressed(KeyCode.F6)) ToggleSimulationTray();
             if (DreamInput.WasPressed(KeyCode.F7)) ResetSimulationLayout();
-            if (DreamInput.WasPressed(KeyCode.Space)) _governor.Paused = !_governor.Paused;
+            if (DreamInput.WasPressed(KeyCode.Space))
+            {
+                if (_governor.Paused) ResumeSimulation();
+                else PauseSimulation();
+            }
+            if (DreamInput.WasPressed(KeyCode.M))
+            {
+                DreamAudioRig rig = DreamAudioRig.Ensure();
+                rig.SetMuted(!rig.Muted);
+                RefreshAudioControls();
+            }
             if (DreamInput.WasPressed(KeyCode.Escape)) EndFamilyRun();
-            if (DreamInput.WasPressed(KeyCode.Comma)) SetScale(Mathf.Max(0.1f, _governor.TargetScale * 0.1f));
-            if (DreamInput.WasPressed(KeyCode.Period)) SetScale(Mathf.Min(1000f, Mathf.Max(0.1f, _governor.TargetScale) * 10f));
-            if (DreamInput.WasPressed(KeyCode.Alpha1)) SetScale(1f);
+            if (DreamInput.WasPressed(KeyCode.Comma)) ChangeClockRate(-1);
+            if (DreamInput.WasPressed(KeyCode.Period)) ChangeClockRate(1);
+            if (DreamInput.WasPressed(KeyCode.Alpha1)) SetSimulationSpeed(1f);
             if (DreamInput.WasPressed(KeyCode.F1)) JumpTo(LifeStage.Newborn);
             if (DreamInput.WasPressed(KeyCode.F2)) JumpTo(LifeStage.Toddler);
             if (DreamInput.WasPressed(KeyCode.F3)) JumpTo(LifeStage.Child);
@@ -1404,6 +1764,8 @@ namespace DreamMachine.UnityBridge
         string SpeedLabel()
         {
             string mode = _governor.Paused ? "paused (" + _governor.TargetScale.ToString("0.##") + "x)" : _governor.CatchingUp ? "full-sim to " + _governor.CatchStage : _governor.TargetScale.ToString("0.##") + "x asked";
+            if (_nativeClockOwner == this)
+                return $"{mode}  achieved {_achieved:0.0}x  {_nativeStepRate:0} physics steps/s  {_nativeWorkMs:F1} ms ({_nativeSolverMs:F1} PhysX){(_nativeFrameLimited ? " (step budget)" : "")}";
             return mode + "  achieved " + _achieved.ToString("0.0") + "x  " + _ticksPerSec.ToString("0") + " ticks/s  " + _preset;
         }
 
@@ -1411,6 +1773,13 @@ namespace DreamMachine.UnityBridge
         {
             if (_sim == null || _unlit == null) return;
             if (_preset == QualityPreset.Beefy) ColorizeGrid();
+            // In indoor Living mode, keep legacy outdoor element spheres hidden by default unless debug markers are toggled on.
+            if (_sim.Home != null && !_showIntentionMarkers)
+            {
+                for (int i = 0; i < _elementMarks.Count; i++)
+                    if (_elementMarks[i] != null) _elementMarks[i].SetActive(false);
+                return;
+            }
             int shown = 0;
             int n = _sim.Elements.Temperature.Length;
             for (int i = 0; i < n && shown < 36; i++)
@@ -1457,19 +1826,25 @@ namespace DreamMachine.UnityBridge
             var temp = new NativeArray<float>(_sim.Elements.Temperature, Allocator.TempJob);
             var water = new NativeArray<float>(_sim.Elements.Water, Allocator.TempJob);
             var smoke = new NativeArray<float>(_sim.Elements.Smoke, Allocator.TempJob);
-            var rgba = new NativeArray<float>(n * 4, Allocator.TempJob);
-            var job = new GridColorJob
+            var output = new NativeArray<GridPixel>(n, Allocator.TempJob);
+            try
             {
-                Temperature = temp,
-                Water = water,
-                Smoke = smoke,
-                Rgba = rgba
-            };
-            job.Schedule(n, 32).Complete();
-            temp.Dispose();
-            water.Dispose();
-            smoke.Dispose();
-            rgba.Dispose();
+                var job = new GridColorJob
+                {
+                    Temperature = temp,
+                    Water = water,
+                    Smoke = smoke,
+                    Output = output
+                };
+                job.Schedule(n, 32).Complete();
+            }
+            finally
+            {
+                if (temp.IsCreated) temp.Dispose();
+                if (water.IsCreated) water.Dispose();
+                if (smoke.IsCreated) smoke.Dispose();
+                if (output.IsCreated) output.Dispose();
+            }
         }
 
         TextMesh CreateBanner()

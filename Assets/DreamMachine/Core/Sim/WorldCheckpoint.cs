@@ -36,8 +36,11 @@ namespace DreamMachine.Sim
     {
         // Version 1 stores the embedded kernel at a completed tick boundary.
         const int CheckpointVersion = 1;
-        const int HouseholdCheckpointVersion = 7;
+        const int PhysicalCheckpointVersion = 12;
+        const int TownCheckpointVersion = 13;
         const int MaxCheckpointBytes = 64 * 1024 * 1024;
+        const uint ConversationTrailerMagic = 0x434F4E56u; // "CONV"
+        const uint S612TrailerMagic = 0x32313653u; // "S612"
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
 
@@ -60,6 +63,9 @@ namespace DreamMachine.Sim
         {
             if (PhysicalPractice?.AttemptRunning == true || Home?.BallTransferRunning == true || Home?.ActiveLookRunning == true)
                 throw new InvalidDataException("Wait for the supported physical interaction to finish before saving.");
+            bool hasTown = Home != null && Skeleton.HasTownCheckpoint;
+            bool hasPhysical = Home?.HasPhysicalBodyCheckpoint == true;
+            bool hasMentors = Home != null && (HasValidMentorSnapshots() || hasPhysical);
             using var payload = new MemoryStream();
             using var writer = new BinaryWriter(payload);
             writer.Write((int)Preset);
@@ -123,13 +129,32 @@ namespace DreamMachine.Sim
                 writer.Write(PhysicalPractice != null);
                 PhysicalPractice?.Write(writer);
                 Home.WriteBallTransfer(writer);
+                WriteSkeleton(writer);
+                WriteWalkers(writer);
+                if (hasTown) writer.Write(hasMentors);
+                if (hasMentors) WriteMentorSnapshots(writer);
+                if (hasTown) writer.Write(hasPhysical);
+                if (hasPhysical) Home.WritePhysicalBodies(writer);
+                if (hasTown) Skeleton.WriteTownCheckpoint(writer);
+            }
+            if (Conversation.HasConversationState)
+            {
+                writer.Write(ConversationTrailerMagic);
+                Conversation.WriteCheckpoint(writer);
+            }
+            if (HasS612TrailerState)
+            {
+                writer.Write(S612TrailerMagic);
+                WriteS612Trailer(writer);
             }
             byte[] bytes = payload.ToArray();
             using var envelope = new MemoryStream();
             using var manifest = new BinaryWriter(envelope);
             using var digest = SHA256.Create();
             manifest.Write("DreamMachine.World");
-            manifest.Write(Home == null ? CheckpointVersion : HouseholdCheckpointVersion);
+            int version = Home == null ? CheckpointVersion :
+                hasTown ? TownCheckpointVersion : hasPhysical ? PhysicalCheckpointVersion : hasMentors ? 10 : 9;
+            manifest.Write(version);
             manifest.Write(bytes.Length);
             manifest.Write(digest.ComputeHash(bytes));
             manifest.Write(bytes);
@@ -144,7 +169,7 @@ namespace DreamMachine.Sim
                 if (checkpoint.Length > MaxCheckpointBytes || envelope.ReadString() != "DreamMachine.World")
                     throw new InvalidDataException("Unsupported world checkpoint.");
                 int version = envelope.ReadInt32();
-                if (version < CheckpointVersion || version > HouseholdCheckpointVersion)
+                if (version < CheckpointVersion || version > TownCheckpointVersion)
                     throw new InvalidDataException("Unsupported world checkpoint.");
                 int length = envelope.ReadInt32();
                 if (length < 0 || length != envelope.BaseStream.Length - envelope.BaseStream.Position - 32)
@@ -162,7 +187,30 @@ namespace DreamMachine.Sim
                     world.Home.Read(payload, version);
                     if (version >= 6 && payload.ReadBoolean())
                         world.PhysicalPractice = HouseholdGripSession.Read(payload, world.Find(HouseholdGripSession.Arthur), world.TickCount);
-                    if (version >= 7) world.Home.ReadBallTransfer(payload);
+                    if (version >= 7) world.Home.ReadBallTransfer(payload, version >= 11);
+                    if (version >= 8) world.ReadSkeleton(payload);
+                    if (version >= 9) world.ReadWalkers(payload);
+                    if (version >= TownCheckpointVersion)
+                    {
+                        if (payload.ReadBoolean()) world.ReadMentorSnapshots(payload);
+                        if (payload.ReadBoolean()) world.Home.ReadPhysicalBodies(payload);
+                        world.Skeleton.ReadTownCheckpoint(payload, world.TickCount, world.DayIndex);
+                    }
+                    else
+                    {
+                        if (version >= 10) world.ReadMentorSnapshots(payload);
+                        if (version >= 11) world.Home.ReadPhysicalBodies(payload);
+                    }
+                }
+                while (payload.BaseStream.Position + 4 <= payload.BaseStream.Length)
+                {
+                    uint maybeMagic = payload.ReadUInt32();
+                    if (maybeMagic == ConversationTrailerMagic)
+                        world.Conversation.ReadCheckpoint(payload);
+                    else if (maybeMagic == S612TrailerMagic)
+                        world.ReadS612Trailer(payload);
+                    else
+                        throw new InvalidDataException("Unexpected trailing checkpoint data.");
                 }
                 if (payload.BaseStream.Position != payload.BaseStream.Length)
                     throw new InvalidDataException("Unexpected trailing checkpoint data.");
@@ -226,6 +274,8 @@ namespace DreamMachine.Sim
                 state.Emotions.ReadCheckpoint(reader);
                 child.Wetware.ReadCheckpoint(reader);
             }
+            for (int i = 0; i < world.Infants.Length; i++)
+                world.Infants[i] = i < world.Children.Count ? world.Children[i].State.Infant : new InfantState();
             int samples = reader.ReadInt32();
             if (samples < 0 || samples > MaxCheckpointBytes / 80)
                 throw new InvalidDataException("Invalid physiology log length.");
@@ -242,6 +292,105 @@ namespace DreamMachine.Sim
                 world._interventions.Add(new ResearchIntervention(reader.ReadInt32(), reader.ReadString(),
                     reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString()));
             return world;
+        }
+
+        void WriteSkeleton(BinaryWriter writer)
+        {
+            if (Skeleton == null || Skeleton.Motors == null || Skeleton.Motors.Length != HouseholdSkeleton.Seats)
+                throw new InvalidDataException("Skeleton seat count does not match.");
+            writer.Write((byte)Skeleton.Motors.Length);
+            for (int i = 0; i < Skeleton.Motors.Length; i++)
+            {
+                if (Skeleton.Motors[i] == null) throw new InvalidDataException("Skeleton motor is missing.");
+                Skeleton.Motors[i].WriteSkeleton(writer);
+            }
+        }
+
+        void ReadSkeleton(BinaryReader reader)
+        {
+            int count = reader.ReadByte();
+            if (Skeleton == null || count != HouseholdSkeleton.Seats || count != Skeleton.Motors.Length)
+                throw new InvalidDataException("Skeleton seat count does not match.");
+            for (int i = 0; i < count; i++)
+            {
+                if (Skeleton.Motors[i] == null) throw new InvalidDataException("Skeleton motor is missing.");
+                Skeleton.Motors[i].ReadSkeleton(reader);
+            }
+        }
+
+        void WriteWalkers(BinaryWriter writer)
+        {
+            if (Skeleton == null || Skeleton.Walkers == null || Skeleton.Walkers.Length != HouseholdSkeleton.Seats)
+                throw new InvalidDataException("Walker seat count does not match.");
+            writer.Write((byte)Skeleton.Walkers.Length);
+            for (int i = 0; i < Skeleton.Walkers.Length; i++)
+            {
+                if (Skeleton.Walkers[i] == null) throw new InvalidDataException("Skeleton walker is missing.");
+                Skeleton.Walkers[i].WriteCheckpoint(writer);
+            }
+        }
+
+        void ReadWalkers(BinaryReader reader)
+        {
+            int count = reader.ReadByte();
+            if (Skeleton == null || count != HouseholdSkeleton.Seats || count != Skeleton.Walkers.Length)
+                throw new InvalidDataException("Walker seat count does not match.");
+            for (int i = 0; i < count; i++)
+            {
+                if (Skeleton.Walkers[i] == null) throw new InvalidDataException("Skeleton walker is missing.");
+                Skeleton.Walkers[i].ReadCheckpoint(reader);
+            }
+        }
+
+        bool HasValidMentorSnapshots()
+        {
+            for (int i = 0; i < MentorSnapshots.Length; i++)
+                if (MentorSnapshots[i].Valid) return true;
+            return false;
+        }
+
+        void WriteMentorSnapshots(BinaryWriter writer)
+        {
+            writer.Write((byte)MentorSnapshots.Length);
+            for (int i = 0; i < MentorSnapshots.Length; i++)
+            {
+                MentorPhysicalSnapshot s = MentorSnapshots[i];
+                writer.Write(s.Valid);
+                writer.Write(s.PosX);
+                writer.Write(s.PosY);
+                writer.Write(s.PosZ);
+                writer.Write(s.YawDeg);
+                writer.Write(s.BedPhase);
+                writer.Write(s.SleepReclineWeight);
+                writer.Write(s.SeatedWeight);
+                writer.Write(s.Seated);
+                writer.Write(s.Sleeping);
+                writer.Write(s.SeatItem);
+            }
+        }
+
+        void ReadMentorSnapshots(BinaryReader reader)
+        {
+            int count = reader.ReadByte();
+            if (count < 0 || count > 8) throw new InvalidDataException("Invalid mentor snapshot count.");
+            for (int i = 0; i < count; i++)
+            {
+                var s = new MentorPhysicalSnapshot
+                {
+                    Valid = reader.ReadBoolean(),
+                    PosX = reader.ReadSingle(),
+                    PosY = reader.ReadSingle(),
+                    PosZ = reader.ReadSingle(),
+                    YawDeg = reader.ReadSingle(),
+                    BedPhase = reader.ReadInt32(),
+                    SleepReclineWeight = reader.ReadSingle(),
+                    SeatedWeight = reader.ReadSingle(),
+                    Seated = reader.ReadBoolean(),
+                    Sleeping = reader.ReadBoolean(),
+                    SeatItem = reader.ReadInt32()
+                };
+                if (i < MentorSnapshots.Length) MentorSnapshots[i] = s;
+            }
         }
 
         public static WorldSimulation LoadCheckpoint(string path)
@@ -270,7 +419,8 @@ namespace DreamMachine.Sim
             PublishCheckpoint(path, CaptureCheckpoint(), file => LoadPrimaryCheckpoint(file) != null);
         }
 
-        public static void PublishCheckpoint(string path, byte[] data, Func<string, bool> validate)
+        public static void PublishCheckpoint(string path, byte[] data, Func<string, bool> validate,
+            bool replaceExisting = true)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
             string pending = path + "." + Guid.NewGuid().ToString("N") + ".pending";
@@ -282,13 +432,39 @@ namespace DreamMachine.Sim
                     stream.Flush(true);
                 }
                 if (!validate(pending)) throw new InvalidDataException("Pending checkpoint is missing.");
-                if (validate(path)) File.Replace(pending, path, path + ".previous");
+                if (replaceExisting && validate(path)) File.Replace(pending, path, path + ".previous");
                 else File.Move(pending, path);
             }
             finally
             {
                 File.Delete(pending);
             }
+        }
+
+        bool HasS612TrailerState =>
+            CultureArchive.Artifacts.Count > 0 || _individuallySleeping.Count > 0;
+
+        void WriteS612Trailer(BinaryWriter writer)
+        {
+            var sleeping = _individuallySleeping.OrderBy(id => id, StringComparer.Ordinal).ToList();
+            writer.Write(sleeping.Count);
+            for (int i = 0; i < sleeping.Count; i++)
+                writer.Write(sleeping[i]);
+            writer.Write(MiniJson.Stringify(CultureArchive.ToData()));
+        }
+
+        void ReadS612Trailer(BinaryReader reader)
+        {
+            _individuallySleeping.Clear();
+            int sleepCount = reader.ReadInt32();
+            for (int i = 0; i < sleepCount; i++)
+                _individuallySleeping.Add(reader.ReadString());
+
+            string archiveJson = reader.ReadString();
+            var parsed = DreamMachine.Universe.CulturalArchive.FromData(MiniJson.AsObject(MiniJson.Parse(archiveJson)));
+            CultureArchive.Artifacts.Clear();
+            foreach (var kv in parsed.Artifacts)
+                CultureArchive.Artifacts[kv.Key] = kv.Value;
         }
     }
 }

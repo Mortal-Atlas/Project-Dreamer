@@ -24,6 +24,22 @@ namespace DreamMachine.Libraries
     {
         public string Name { get { return "statistical-prior"; } }
 
+        internal const string ResearcherComparison = "library-I:phase3:researcher-comparison";
+
+        public static (float Estimate, string Source) ObserveReachPrior(float imageConfidence, float contactExpectation, float uncertainty) =>
+            ((imageConfidence + .15f * contactExpectation + .10f * uncertainty) / 1.25f,
+                "library-I:qualify-reach-from-visual-confidence");
+
+        internal static (float Broad, float Narrow, string Source) ImpactInquiryPrior(float uncertainty) =>
+            (uncertainty > 12f ? .62f : .56f, .40f, "library-I:broader-search-under-auditory-uncertainty");
+
+        internal static (string Attribution, float ComplexityCost) ConceptPrior(bool researcherComparison, string form)
+        {
+            if (researcherComparison)
+                return (ResearcherComparison, form == "order(1,3)" ? -.35f : .20f);
+            return ("library-I:phase3:prefer-simple-explanations", .20f);
+        }
+
         // A sighting supports its own site, while a miss only weakens the site that was sampled.
         internal static (float Floor, float Shelf) BallLocationPrior(bool shelf, bool seen)
         {
@@ -49,6 +65,8 @@ namespace DreamMachine.Libraries
                 : 0.42f;
             return (color + shape + mark) / 3f;
         }
+
+        internal const float UnknownActionEffect = .5f;
 
         public static float FeaturePrior(string predicate)
         {
@@ -141,6 +159,40 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static InquiryOption[] ImpactInquiryOptions(int evidence, (float Broad, float Narrow, string Source) prior,
+            bool alternatives)
+        {
+            var broad = new InquiryOption(0, evidence, .12f, prior.Broad, prior.Source);
+            return alternatives ? new[] { broad, new InquiryOption(1, evidence, .06f, prior.Narrow, prior.Source) } : new[] { broad };
+        }
+
+        internal static IEnumerable<int> ComposeConditions(int count)
+        {
+            for (int first = 0; first < count; first++)
+            {
+                yield return 1 << first;
+                for (int second = first + 1; second < count; second++)
+                    yield return (1 << first) | (1 << second);
+            }
+        }
+
+        internal static IEnumerable<(int First, int Second)> ComparisonPairs(int channels)
+        {
+            for (int first = 0; first < channels; first++)
+                for (int second = first + 1; second < channels; second++)
+                    yield return (first, second);
+        }
+
+        internal static float BestFollowUp<T>(T[] alternatives, Func<T, float> predict)
+        {
+            float best = 0f;
+            foreach (T action in alternatives) best = Math.Max(best, predict(action));
+            return best;
+        }
+
+        internal static T Alternative<T>(T observed, T first, T second) where T : struct, Enum =>
+            EqualityComparer<T>.Default.Equals(observed, first) ? second : first;
+
         internal static float ImpactSearchWidth(float uncertainty, float confirmation) =>
             Math.Clamp(uncertainty * (confirmation >= .7f ? 1.25f : 2f), 5f, 22f);
 
@@ -240,6 +292,17 @@ namespace DreamMachine.Libraries
         public string Reason;
     }
 
+    public enum ExperienceOrigin : byte
+    {
+        Lived = 0,
+        Observed = 1,
+        Imagined = 2,
+        Dreamed = 3,
+        Inherited = 4,
+        Reconstructed = 5,
+        ExternalCommunicated = 6
+    }
+
     /// <summary>
     /// Library III. Lived beliefs. Reinforced, pruned, never deleted.
     /// </summary>
@@ -253,6 +316,9 @@ namespace DreamMachine.Libraries
         public bool Retired;
         public float HarmCount;
         public float SeenCount;
+        public ExperienceOrigin Origin = ExperienceOrigin.Lived;
+        public string ContextTag = "";
+        public string ContradictionNote = "";
         public List<AppendixEntry> Appendices = new List<AppendixEntry>();
 
         public string FullStatement
@@ -384,8 +450,136 @@ namespace DreamMachine.Libraries
         internal void RecordExperience(string id, string statement, string evidence, int timestamp,
             string source = "firsthand-supported-grip") => AddRecord(id, "Experience", statement, evidence, timestamp, source);
 
-        internal void RecordBallPrediction(string id, string statement, string evidence, int timestamp,
+        internal void RecordPrediction(string id, string statement, string evidence, int timestamp,
             string source = "h12-preaction-prediction") => AddRecord(id, "Prediction", statement, evidence, timestamp, source);
+
+        /// <summary>Append-only experience log: creates a record once, then appends dated amendments without editing or deleting history.</summary>
+        public BeliefRecord AppendExperience(string id, string statement, string evidence, float confidence, int timestamp, string source) =>
+            AppendExperience(id, statement, evidence, confidence, timestamp, source, ExperienceOrigin.Lived, "", "");
+
+        public BeliefRecord AppendExperience(
+            string id,
+            string statement,
+            string evidence,
+            float confidence,
+            int timestamp,
+            string source,
+            ExperienceOrigin origin,
+            string contextTag = "",
+            string contradictionNote = "")
+        {
+            if (confidence < 0f) confidence = 0f;
+            if (confidence > 1f) confidence = 1f;
+            if (!_beliefs.TryGetValue(id, out BeliefRecord record))
+            {
+                record = new BeliefRecord
+                {
+                    Id = id,
+                    Kind = origin == ExperienceOrigin.Lived ? "Experience" : origin.ToString(),
+                    Statement = statement,
+                    Source = source,
+                    Confidence = confidence,
+                    SeenCount = 1f,
+                    Origin = origin,
+                    ContextTag = contextTag ?? "",
+                    ContradictionNote = contradictionNote ?? ""
+                };
+                record.Appendices.Add(new AppendixEntry
+                {
+                    Timestamp = timestamp,
+                    Evidence = evidence,
+                    OldStatement = "",
+                    NewStatement = statement,
+                    OldConfidence = 0f,
+                    NewConfidence = confidence,
+                    Reason = "first-" + origin.ToString().ToLowerInvariant()
+                });
+                _beliefs[id] = record;
+                return record;
+            }
+            string oldStatement = record.Statement;
+            float oldConfidence = record.Confidence;
+            record.SeenCount += 1f;
+            record.Statement = statement;
+            record.Confidence = confidence;
+            record.Source = source;
+            if (!string.IsNullOrEmpty(contextTag))
+            {
+                if (string.IsNullOrEmpty(record.ContextTag))
+                    record.ContextTag = contextTag;
+                else if (record.ContextTag.IndexOf(contextTag, StringComparison.OrdinalIgnoreCase) < 0)
+                    record.ContextTag += "|" + contextTag;
+            }
+            if (!string.IsNullOrEmpty(contradictionNote))
+                record.ContradictionNote = contradictionNote;
+            else if (oldStatement != statement && string.IsNullOrEmpty(record.ContradictionNote))
+                record.ContradictionNote = "revised-from:" + oldStatement;
+            record.Appendices.Add(new AppendixEntry
+            {
+                Timestamp = timestamp,
+                Evidence = evidence,
+                OldStatement = oldStatement,
+                NewStatement = statement,
+                OldConfidence = oldConfidence,
+                NewConfidence = confidence,
+                Reason = oldStatement != statement ? "amend" : "practice-update"
+            });
+            return record;
+        }
+
+        public List<BeliefRecord> RetrieveByContext(
+            string contextQuery,
+            string topicOrGoal = "",
+            int maxResults = 5,
+            bool excludeNonDirectSimulation = false)
+        {
+            var scored = new List<(BeliefRecord Record, float Score)>();
+            string[] tokens = SplitTokens(contextQuery, topicOrGoal);
+
+            foreach (var pair in _beliefs)
+            {
+                BeliefRecord r = pair.Value;
+                if (excludeNonDirectSimulation &&
+                    (r.Origin == ExperienceOrigin.Imagined || r.Origin == ExperienceOrigin.Dreamed))
+                    continue;
+
+                float score = 0f;
+                for (int i = 0; i < tokens.Length; i++)
+                {
+                    string tok = tokens[i];
+                    if (tok.Length < 2) continue;
+                    if (r.ContextTag != null && r.ContextTag.IndexOf(tok, StringComparison.OrdinalIgnoreCase) >= 0) score += 2.0f;
+                    if (r.Statement != null && r.Statement.IndexOf(tok, StringComparison.OrdinalIgnoreCase) >= 0) score += 1.2f;
+                    if (r.Id != null && r.Id.IndexOf(tok, StringComparison.OrdinalIgnoreCase) >= 0) score += 0.9f;
+                    if (r.Source != null && r.Source.IndexOf(tok, StringComparison.OrdinalIgnoreCase) >= 0) score += 0.5f;
+                }
+                if (score > 0f)
+                {
+                    if (r.Origin == ExperienceOrigin.Lived) score += 0.4f;
+                    else if (r.Origin == ExperienceOrigin.Observed) score += 0.25f;
+                    score += Math.Min(0.5f, r.SeenCount * 0.05f);
+                    scored.Add((r, score));
+                }
+            }
+
+            scored.Sort((a, b) =>
+            {
+                int cmp = b.Score.CompareTo(a.Score);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.Record.Id, b.Record.Id);
+            });
+
+            var result = new List<BeliefRecord>(Math.Min(maxResults, scored.Count));
+            for (int i = 0; i < scored.Count && i < maxResults; i++)
+                result.Add(scored[i].Record);
+            return result;
+        }
+
+        static string[] SplitTokens(string a, string b)
+        {
+            string combined = ((a ?? "") + " " + (b ?? "")).Trim();
+            if (combined.Length == 0) return Array.Empty<string>();
+            return combined.Split(new[] { ' ', ':', ';', '|', ',', '/', '-', '_' }, StringSplitOptions.RemoveEmptyEntries);
+        }
 
         void AddRecord(string id, string kind, string statement, string evidence, int timestamp, string source)
         {
@@ -460,6 +654,9 @@ namespace DreamMachine.Libraries
                     { "retired", b.Retired },
                     { "harmCount", b.HarmCount },
                     { "seenCount", b.SeenCount },
+                    { "origin", (int)b.Origin },
+                    { "contextTag", b.ContextTag ?? "" },
+                    { "contradictionNote", b.ContradictionNote ?? "" },
                     { "appendices", appendices }
                 });
             }
@@ -488,7 +685,10 @@ namespace DreamMachine.Libraries
                     Confidence = MiniJson.AsFloat(row["confidence"]),
                     Retired = row.ContainsKey("retired") && MiniJson.AsBool(row["retired"]),
                     HarmCount = row.ContainsKey("harmCount") ? MiniJson.AsFloat(row["harmCount"]) : 0f,
-                    SeenCount = row.ContainsKey("seenCount") ? MiniJson.AsFloat(row["seenCount"]) : 0f
+                    SeenCount = row.ContainsKey("seenCount") ? MiniJson.AsFloat(row["seenCount"]) : 0f,
+                    Origin = row.ContainsKey("origin") ? (ExperienceOrigin)MiniJson.AsInt(row["origin"]) : ExperienceOrigin.Lived,
+                    ContextTag = row.ContainsKey("contextTag") ? MiniJson.AsString(row["contextTag"]) : "",
+                    ContradictionNote = row.ContainsKey("contradictionNote") ? MiniJson.AsString(row["contradictionNote"]) : ""
                 };
                 if (row.ContainsKey("appendices"))
                 {
