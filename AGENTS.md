@@ -36,7 +36,7 @@ the clock controls and **Reset layout** to recover their default placement.
 growth from a fly‑brain starting point) → small town with a "director" that
 controls events.
 
-Mind before environment. Permanent addenda: [Governing Architectural Priority — The Artificial Mind](docs/GOVERNING_PRIORITY_ARTIFICIAL_MIND.md) and [Causal Permutation, Directed Fortune, and Selective Experiential Consolidation](docs/ADDENDUM_CAUSAL_PERMUTATION.md). Continuation priority: 1. deep reciprocal cognitive integration; 2. functional sensory representations and internal imagination; 3. neural development using adapted biological connectivity; 4. higher-fidelity dreaming and experiential consolidation; 5. independent reasoning and artificial phronesis; 6. causal permutation of choice and environmental fortune; 7. generational development and selective experiential consolidation; 8. expansion of the persistent simulated universe.
+Mind before environment. Permanent addenda: [Governing Architectural Priority — The Artificial Mind](docs/GOVERNING_PRIORITY_ARTIFICIAL_MIND.md), [Causal Permutation, Directed Fortune, and Selective Experiential Consolidation](docs/ADDENDUM_CAUSAL_PERMUTATION.md), and [High-Fidelity Dreaming and Mentor–Squire Development](docs/DIRECTIVE_DREAMING_AND_MENTORS.md). Continuation priority: 1. deep reciprocal cognitive integration; 2. functional sensory representations and internal imagination; 3. neural development using adapted biological connectivity; 4. higher-fidelity dreaming and experiential consolidation; 5. independent reasoning and artificial phronesis; 6. causal permutation of choice and environmental fortune; 7. generational development and selective experiential consolidation; 8. expansion of the persistent simulated universe.
 
 ---
 
