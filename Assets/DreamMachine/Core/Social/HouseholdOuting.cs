@@ -60,6 +60,8 @@ namespace DreamMachine.Social
         public int ControlPlasticity;
         public float MentorAssist = 1f;
         public bool ReciprocalVisitEnabled;
+        public bool DreamConsolidationEnabled = true;
+        public bool PlasticityEnabled = true;
 
         bool _force;
         bool _staleHoldExpired;
@@ -83,6 +85,39 @@ namespace DreamMachine.Social
             SuppressUntilSimSeconds = homeAgain;
         }
 
+        public void WriteCheckpoint(System.IO.BinaryWriter writer)
+        {
+            writer.Write(LearnedOutingValue);
+            writer.Write(_loggedPlace ?? "home");
+            writer.Write(_staleHoldExpired);
+            writer.Write(_mindLoopDone);
+            writer.Write(_probeAfterWake);
+            writer.Write(MentorAssist);
+            writer.Write(ReciprocalVisitEnabled);
+            writer.Write(DreamConsolidationEnabled);
+            writer.Write(PlasticityEnabled);
+            writer.Write(SuppressUntilSimSeconds);
+            writer.Write(ConsecutiveCancels);
+            writer.Write((byte)Phase);
+        }
+
+        public void ReadCheckpoint(System.IO.BinaryReader reader)
+        {
+            LearnedOutingValue = reader.ReadSingle();
+            _loggedPlace = reader.ReadString();
+            _staleHoldExpired = reader.ReadBoolean();
+            _mindLoopDone = reader.ReadBoolean();
+            _probeAfterWake = reader.ReadBoolean();
+            MentorAssist = reader.ReadSingle();
+            ReciprocalVisitEnabled = reader.ReadBoolean();
+            DreamConsolidationEnabled = reader.ReadBoolean();
+            PlasticityEnabled = reader.ReadBoolean();
+            SuppressUntilSimSeconds = reader.ReadSingle();
+            ConsecutiveCancels = reader.ReadInt32();
+            Phase = (HouseholdOutingPhase)reader.ReadByte();
+            if (string.IsNullOrEmpty(_loggedPlace)) _loggedPlace = "home";
+        }
+
         public void BeforeTravel(WorldSimulation world)
         {
             if (world?.Skeleton == null) return;
@@ -90,6 +125,15 @@ namespace DreamMachine.Social
             if (_force)
             {
                 _force = false;
+                if (GenuineCare(world, out string blocked))
+                {
+                    travel.HoldDepartureFromHome = true;
+                    travel.ForceDepart = false;
+                    Phase = HouseholdOutingPhase.Delayed;
+                    Reason = blocked + " Forced departure refused.";
+                    Push(Reason);
+                    return;
+                }
                 SuppressUntilSimSeconds = -1f;
                 ConsecutiveCancels = 0;
                 travel.HoldDepartureFromHome = false;
@@ -231,45 +275,58 @@ namespace DreamMachine.Social
         static bool GenuineCare(WorldSimulation world, out string why)
         {
             why = "";
-            float hunger = 0f;
-            float energy = 0f;
-            int n = 0;
             for (int i = 0; i < world.Children.Count; i++)
             {
                 SimChild child = world.Children[i];
-                if (child?.Body != null)
+                if (child == null) continue;
+                string name = child.Spec?.DisplayName ?? child.Spec?.Id ?? "child";
+                var body = child.Body;
+                var infant = child.State?.Infant;
+                if (infant != null && (infant.BeingHeld || infant.CarePhase != CaregivingPhase.Idle))
                 {
-                    hunger += child.Body.Hunger;
-                    energy += child.Body.Energy;
-                    n++;
-                }
-                InfantState infant = child?.State?.Infant;
-                if (infant == null) continue;
-                if (infant.BeingHeld || infant.CarePhase != CaregivingPhase.Idle)
-                {
-                    why = "Caregiving delay: a child is being tended.";
+                    why = "Caregiving delay: " + name + " is being tended.";
                     return true;
                 }
-                if (infant.NeedsCaregiverAttention)
+                if (infant != null && infant.NeedsCaregiverAttention)
                 {
-                    why = "Caregiving delay: distress or an open need. No hygiene channel exists; discomfort stands in for it.";
+                    why = "Caregiving delay: " + name + " distress. No separate hygiene signal exists.";
                     return true;
                 }
-            }
-            if (n > 0)
-            {
-                hunger /= n;
-                energy /= n;
-            }
-            if (hunger >= 0.82f)
-            {
-                why = "Caregiving delay: hunger.";
-                return true;
-            }
-            if (energy <= 0.20f)
-            {
-                why = "Caregiving delay: low energy.";
-                return true;
+                if (body != null && body.Hunger >= 0.82f)
+                {
+                    why = "Caregiving delay: " + name + " hunger " + body.Hunger.ToString("0.00") + ".";
+                    return true;
+                }
+                if (body != null && body.Energy <= 0.20f)
+                {
+                    why = "Caregiving delay: " + name + " energy " + body.Energy.ToString("0.00") + ".";
+                    return true;
+                }
+                if (body != null && body.MeanFatigue >= 0.75f)
+                {
+                    why = "Caregiving delay: " + name + " fatigue " + body.MeanFatigue.ToString("0.00") + ".";
+                    return true;
+                }
+                if (body != null && body.Pain >= 0.35f)
+                {
+                    why = "Caregiving delay: " + name + " pain " + body.Pain.ToString("0.00") + ".";
+                    return true;
+                }
+                if (body != null && body.Melatonin >= 0.7f)
+                {
+                    why = "Caregiving delay: " + name + " sleep pressure " + body.Melatonin.ToString("0.00") + ".";
+                    return true;
+                }
+                if (world.Home != null && child.Spec != null)
+                {
+                    int seat = child.Spec.Id == "daughter" ? FamilySeats.Daughter : FamilySeats.Son;
+                    float thirst = world.Home.ReadPerson(seat).Thirst;
+                    if (thirst >= 0.75f)
+                    {
+                        why = "Caregiving delay: " + name + " thirst " + thirst.ToString("0.00") + ".";
+                        return true;
+                    }
+                }
             }
             return false;
         }
@@ -339,16 +396,28 @@ namespace DreamMachine.Social
         void AskAboutPlace(WorldSimulation world, string place)
         {
             if (world.Skeleton.Dialogue == null) return;
-            if (ReciprocalVisitEnabled && MentorAssist < 0.45f)
+            if (ReciprocalVisitEnabled)
             {
-                world.Skeleton.LastLine = "Your turn.";
-                return;
+                float shown = 1f;
+                int n = 0;
+                for (int i = 0; i < world.Children.Count; i++)
+                {
+                    if (world.Children[i]?.State == null) continue;
+                    n++;
+                    if (world.Children[i].State.BeliefAccuracy < shown)
+                        shown = world.Children[i].State.BeliefAccuracy;
+                }
+                MentorAssist = n == 0 ? 1f : shown < 0.35f ? 1f : shown < 0.7f ? 0.55f : 0.2f;
+                if (MentorAssist < 0.45f)
+                {
+                    world.Skeleton.LastLine = "Your turn.";
+                    return;
+                }
             }
             string prompt = "What should we look at at the " + place + "?";
             string spoken = world.Skeleton.Dialogue.Ask(
                 world.Skeleton.Director, FamilySeats.Mother, world.TickCount, prompt, false, 1, false);
             if (!string.IsNullOrEmpty(spoken)) world.Skeleton.LastLine = spoken;
-            if (ReciprocalVisitEnabled) MentorAssist = Math.Max(0.2f, MentorAssist - 0.4f);
         }
 
         void RunVisitLoop(WorldSimulation world, SimChild live, string place)
@@ -368,9 +437,22 @@ namespace DreamMachine.Social
                 if (world.Children[i].State == state) body = world.Children[i];
             if (body?.Body != null) hunger = body.Body.Hunger;
             var payload = new SensoryCanvasPayload();
-            payload.VisualPatch[0] = 0.62f;
-            payload.VisualPatch[1] = hunger;
-            payload.SemanticSignature[0] = 0.4f;
+            if (body?.Pose != null)
+            {
+                for (int i = 0; i < payload.ProprioceptivePose.Length && i < body.Pose.Length; i++)
+                    payload.ProprioceptivePose[i] = body.Pose[i];
+            }
+            if (body?.Body != null)
+            {
+                payload.SemanticSignature[0] = body.Body.Energy;
+                payload.SemanticSignature[1] = body.Body.Hunger;
+                payload.SemanticSignature[2] = body.Body.Pain;
+                payload.TactileForces[0] = body.Body.Pain;
+            }
+            if (body?.State?.Emotions != null)
+                payload.SemanticSignature[3] = body.State.Emotions.Valence;
+            payload.SpatialOccupancy[0] = body == null ? 0f : Math.Clamp(body.X * 0.1f, -1f, 1f);
+            payload.SpatialOccupancy[2] = body == null ? 0f : Math.Clamp(body.Z * 0.1f, -1f, 1f);
             SharedMentalCanvas canvas = state.EnsureMentalCanvas();
             string canvasId = "outing:" + place;
             canvas.ObserveMultimodalReality(canvasId, place, "outing", body?.X ?? 0f, 0f, body?.Z ?? 0f,
@@ -396,17 +478,14 @@ namespace DreamMachine.Social
             int plasticBefore = state.HybridWetware.TotalPlasticityUpdates;
             float[] silicon = canvas.EncodeToCallosumVector(callosum.Dim);
             string rep = canvasId;
-            for (int s = 0; s < 12; s++)
-            {
-                long ms = world.CoordinateMilliseconds + s * 50L;
-                callosum.StepBidirectional(state.HybridWetware, ms, silicon, WorldSimulation.Dt, rep);
-                float[] back = callosum.ReadActiveWetwareToSiliconCopy();
-                for (int i = 0; i < silicon.Length && i < back.Length; i++)
-                    silicon[i] = (float)Math.Tanh(silicon[i] * 0.5f + back[i] * 0.5f);
-                canvas.ApplyWetwareCallosumFeedback(back, rep, callosum.LastWetwareCompleteness, ms);
-                if (adapt && callosum.LastWetwareCompleteness > 0f)
-                    callosum.TrainStep(silicon, 0.08f, callosum.ActiveW2SRepresentationId);
-            }
+            long ms = world.CoordinateMilliseconds;
+            callosum.StepBidirectional(state.HybridWetware, ms, silicon, WorldSimulation.Dt, rep);
+            float[] back = callosum.ReadActiveWetwareToSiliconCopy();
+            for (int i = 0; i < silicon.Length && i < back.Length; i++)
+                silicon[i] = (float)Math.Tanh(silicon[i] * 0.5f + back[i] * 0.5f);
+            canvas.ApplyWetwareCallosumFeedback(back, rep, callosum.LastWetwareCompleteness, ms);
+            if (adapt && PlasticityEnabled && callosum.IsPlastic && callosum.LastWetwareCompleteness > 0f)
+                callosum.TrainStep(silicon, 0.08f, callosum.ActiveW2SRepresentationId);
             float decoderDelta = callosum.DecoderAbsSum() - before;
 
             var context = new PreDecisionContext
@@ -437,7 +516,7 @@ namespace DreamMachine.Social
                     "canvas=" + canvasId + "; lived-consequence",
                     Math.Abs(predicted - (parentThere ? 1f : 0f)), world.TickCount, "household-outing-consequence");
             }
-            if (adapt)
+            if (adapt && PlasticityEnabled && state.HybridWetware.Mode == WetwareBridgeMode.ReciprocalPlastic)
                 state.HybridWetware.ApplyExperiencedOutcome(trace.ExecutedActionId, consequenceId, matched, predicted);
             int plasticDelta = state.HybridWetware.TotalPlasticityUpdates - plasticBefore;
 

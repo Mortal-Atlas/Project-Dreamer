@@ -807,7 +807,7 @@ namespace DreamMachine.Sim
                         ?? child.State.Library.GetOrNull(HouseholdOutingDirector.MemoryId("playground", DayIndex))
                         ?? child.State.Library.GetOrNull(HouseholdOutingDirector.MemoryId("store", DayIndex))
                         ?? child.State.Library.GetOrNull(HouseholdOutingDirector.MemoryId("street", DayIndex));
-                    if (trip != null)
+                    if (trip != null && (Skeleton?.Outing == null || Skeleton.Outing.DreamConsolidationEnabled))
                     {
                         bool loop = Skeleton?.Outing != null && Skeleton.Outing.TraceCanvas.Length > 0;
                         string alt = loop ? Skeleton.Outing.TraceLibraryII : "";
