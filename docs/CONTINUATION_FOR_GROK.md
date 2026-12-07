@@ -36,3 +36,11 @@ PlayMode, on a machine with Unity 6000.3.19f1: `OrdinaryHouseholdLeavesTownAndRe
 - Ollama is optional. Offline play must keep the scripted mentor line.
 - Native PhysX unsupported walking thresholds were not relaxed.
 - If Unity batchmode is unavailable in the agent VM, say so. Do not claim PlayMode passed.
+
+## Owner corrections (Dec 7)
+
+Governing texts: [Causal Permutation, Directed Fortune, and Selective Experiential Consolidation](ADDENDUM_CAUSAL_PERMUTATION.md) and [Governing Architectural Priority — The Artificial Mind](GOVERNING_PRIORITY_ARTIFICIAL_MIND.md) (includes the Implementation and Continuation Directive and the Final Takeover Checkpoint). Mind before environment. Exactly three libraries. OpenPI unauthorized. Lost-child disabled.
+
+Priority order from the continuation directive: 1. Deep reciprocal cognitive integration. 2. Functional sensory representations and internal imagination. 3. Neural development using adapted biological connectivity. 4. Higher-fidelity dreaming and experiential consolidation. 5. Independent reasoning and artificial phronesis. 6. Causal permutation of choice and environmental fortune. 7. Generational development and selective experiential consolidation. 8. Expansion of the persistent simulated universe.
+
+(a) The current outing rule (care may delay departure 4s twice, then they leave anyway) violates "Do not override genuine caregiving needs merely because an arbitrary delay limit has expired." Fix so genuine caregiving needs always win, while non-genuine or stale holds cannot block exploration forever. (b) Town scenes are not physically loaded during outings; the walk stays in the house yard. (c) PlayMode test `OrdinaryHouseholdLeavesTownAndReturnsWithAMemory` has not been executed. (d) Follow priority order 1–8 above.
