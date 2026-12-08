@@ -15,6 +15,9 @@ namespace DreamMachine.UnityBridge
         Text _title;
         RawImage _eye;
         RawImage _seg;
+        AspectRatioFitter _eyeAspect;
+        AspectRatioFitter _segAspect;
+        Text _eyeLabel;
         Slider _curiosity;
         Slider _frustration;
         Slider _satisfaction;
@@ -260,9 +263,20 @@ namespace DreamMachine.UnityBridge
 
         public void SetPreviews(Texture eye, Texture seg, string caption)
         {
-            _eye.texture = eye;
-            _seg.texture = seg;
-            _eye.transform.Find("EyeLabel").GetComponent<Text>().text = caption;
+            if (_eye != null)
+            {
+                _eye.texture = eye;
+                if (_eyeAspect != null && eye != null && eye.height > 0)
+                    _eyeAspect.aspectRatio = (float)eye.width / eye.height;
+            }
+            if (_seg != null)
+            {
+                _seg.texture = seg;
+                if (_segAspect != null && seg != null && seg.height > 0)
+                    _segAspect.aspectRatio = (float)seg.width / seg.height;
+            }
+            if (_eyeLabel != null)
+                _eyeLabel.text = caption;
         }
 
         public void SetEmotions(float curiosity, float frustration, float satisfaction, float fear, float fatigue, float valence, float arousal, float sleep)
@@ -353,10 +367,26 @@ namespace DreamMachine.UnityBridge
             go.transform.SetParent(parent, false);
             var rect = go.AddComponent<RectTransform>();
             _named[name] = rect;
-            var image = go.AddComponent<RawImage>();
+            go.AddComponent<Image>().color = new Color(0.05f, 0.06f, 0.08f, 1f);
+
+            var feed = new GameObject("Feed");
+            feed.transform.SetParent(go.transform, false);
+            var feedRect = feed.AddComponent<RectTransform>();
+            feedRect.anchorMin = Vector2.zero;
+            feedRect.anchorMax = Vector2.one;
+            feedRect.offsetMin = Vector2.zero;
+            feedRect.offsetMax = Vector2.zero;
+            var image = feed.AddComponent<RawImage>();
             image.color = Color.white;
+            var fitter = feed.AddComponent<AspectRatioFitter>();
+            fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fitter.aspectRatio = 16f / 9f;
+            if (name == "Eye") _eyeAspect = fitter;
+            else if (name == "Seg") _segAspect = fitter;
+
             var caption = Label(go.transform, name + "Label", 18, FontStyle.Bold, TextAnchor.UpperLeft);
             caption.text = name == "Eye" ? " Eye" : " IDs";
+            if (name == "Eye") _eyeLabel = caption;
             var cap = caption.rectTransform;
             cap.anchorMin = new Vector2(0f, 0.75f);
             cap.anchorMax = Vector2.one;

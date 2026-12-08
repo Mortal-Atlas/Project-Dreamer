@@ -101,6 +101,7 @@ namespace DreamMachine.Development
         public ExperienceBuffer ExperienceQueue;
         public ProgressiveDreamSession ActiveDreamSession;
         public DreamArchive Dreams;
+        public VisualKeyframeMemory VisualKeyframes;
         public VocalDevelopmentState VocalDevelopment;
         public PersonalLinguisticAtlas LinguisticAtlas;
         public List<VisualObservation> Observations = new List<VisualObservation>();
@@ -195,6 +196,12 @@ namespace DreamMachine.Development
         {
             if (Dreams == null) Dreams = new DreamArchive();
             return Dreams;
+        }
+
+        public VisualKeyframeMemory EnsureVisualKeyframes()
+        {
+            if (VisualKeyframes == null) VisualKeyframes = new VisualKeyframeMemory();
+            return VisualKeyframes;
         }
 
         public VocalDevelopmentState EnsureVocalDevelopment()
@@ -317,6 +324,7 @@ namespace DreamMachine.Development
             if (ExperienceQueue != null) snapshot["experienceQueue"] = ExperienceQueue.ToData();
             if (ActiveDreamSession != null) snapshot["activeDreamSession"] = ActiveDreamSession.ToData();
             if (Dreams != null && Dreams.Episodes.Count > 0) snapshot["dreams"] = Dreams.ToData();
+            if (VisualKeyframes != null && VisualKeyframes.Keyframes.Count > 0) snapshot["visualKeyframes"] = VisualKeyframes.ToData();
             if (VocalDevelopment != null) snapshot["vocalDevelopment"] = VocalDevelopment.ToData();
             if (LinguisticAtlas != null) snapshot["linguisticAtlas"] = LinguisticAtlas.ToData();
             return snapshot;
@@ -402,6 +410,8 @@ namespace DreamMachine.Development
                 state.ActiveDreamSession = ProgressiveDreamSession.FromData(MiniJson.AsObject(activeDreamObj));
             if (data.TryGetValue("dreams", out var dreamsObj) && dreamsObj != null)
                 state.Dreams = DreamArchive.FromData(MiniJson.AsObject(dreamsObj));
+            if (data.TryGetValue("visualKeyframes", out var vkfObj) && vkfObj != null)
+                state.VisualKeyframes = VisualKeyframeMemory.FromData(MiniJson.AsObject(vkfObj));
             if (data.TryGetValue("vocalDevelopment", out var vocalObj) && vocalObj != null)
                 state.VocalDevelopment = VocalDevelopmentState.FromData(MiniJson.AsObject(vocalObj));
             if (data.TryGetValue("linguisticAtlas", out var atlasObj) && atlasObj != null)

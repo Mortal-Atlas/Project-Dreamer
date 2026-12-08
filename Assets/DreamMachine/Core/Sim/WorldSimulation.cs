@@ -86,6 +86,8 @@ namespace DreamMachine.Sim
             new ParallelCognitiveExecutor();
         public readonly AdaptiveSimulationScheduler Scheduler =
             new AdaptiveSimulationScheduler();
+        public readonly DayNightPacingController DayNightPacing =
+            new DayNightPacingController();
         public readonly Dictionary<string, DreamMachine.Vision.MultimodalDreamSequence> LastDreamSequences =
             new Dictionary<string, DreamMachine.Vision.MultimodalDreamSequence>(StringComparer.Ordinal);
         public readonly DreamMachine.Universe.CulturalArchive CultureArchive = new DreamMachine.Universe.CulturalArchive();
@@ -121,14 +123,20 @@ namespace DreamMachine.Sim
             return true;
         }
 
+        public float ActiveAwakeLength => DayNightPacing.Enabled ? DayNightPacing.Config.SafeDaySeconds : AwakeLength;
+        public float ActiveDayLength => DayNightPacing.Enabled ? DayNightPacing.Config.SafeDaySeconds + DayNightPacing.Config.BaseNightSeconds() : DayLength;
+
+        public void ConfigureDayNightPacing(DayNightPacingConfig config, bool enableCustomCycle = true)
+            => DayNightPacing.Configure(config, enableCustomCycle);
+
         public bool IsNight
         {
-            get { return (SimSeconds % DayLength) >= AwakeLength; }
+            get { return DayNightPacing.Enabled ? DayNightPacing.IsNight : (SimSeconds % DayLength) >= AwakeLength; }
         }
 
         public int DayIndex
         {
-            get { return (int)(SimSeconds / DayLength); }
+            get { return DayNightPacing.Enabled ? DayNightPacing.DayIndex : (int)(SimSeconds / DayLength); }
         }
 
         public float MinAgeDays()
@@ -999,7 +1007,10 @@ namespace DreamMachine.Sim
                     SetCaregiverScentPosition(seat, act.X, act.Z);
                 }
             }
-            FamilyRoutine routine = PopulationConfig.RoutineAt(SimSeconds, DayLength, AwakeLength);
+            FamilyRoutine routine = PopulationConfig.RoutineAt(
+                DayNightPacing.Enabled ? DayNightPacing.CycleClockSeconds : SimSeconds,
+                ActiveDayLength,
+                ActiveAwakeLength);
             string parentClip = ClipFor(routine, night);
             PersonSpec father = Population.Find("father");
             PersonSpec mother = Population.Find("mother");
@@ -1018,6 +1029,7 @@ namespace DreamMachine.Sim
             }
             SimSeconds += Dt;
             TickCount++;
+            DayNightPacing.Step(Dt, this);
             int day = DayIndex;
             if (day != _lastLoggedDay)
             {
