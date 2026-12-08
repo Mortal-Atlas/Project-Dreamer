@@ -329,7 +329,7 @@ namespace DreamMachine.Vision
             if (!backendReachable)
                 return "Render status is unavailable because no playable file is archived. The backend has not been shown to accept a job.";
             if (queuedJobs == 0)
-                return "HTTP 200 only means the port answers. Sleep stored a procedural episode and nothing was submitted, so pending renders stayed 0. Changing the preset does not start a job by itself.";
+                return "HTTP 200 only means the port answers. No imagined frame was built from retained eye keyframes, so nothing was submitted and the archive stays unavailable.";
             return "A job is queued. Video status stays unavailable until the mp4 is validated and archived.";
         }
 
@@ -347,18 +347,25 @@ namespace DreamMachine.Vision
         public void Collect(AgentPersistentState state, IndividualMindView mind, string archiveRoot, bool diagnostic)
         {
             if (state?.Dreams == null || mind == null) return;
-            ContentImage scene = SensoryScene.Compose(mind);
+            GroundedDreamSequence grounded = MemoryGroundedDream.Build(state.VisualKeyframes, mind, null);
+            GroundedDreamFrame conditioning = null;
+            for (int f = 0; f < grounded.Imagined.Count; f++)
+                if (grounded.Imagined[f].Provenance == ImageProvenance.Imagined) { conditioning = grounded.Imagined[f]; break; }
             for (int i = 0; i < state.Dreams.Episodes.Count; i++)
             {
                 DreamEpisodeRecord episode = state.Dreams.Episodes[i];
                 if (episode == null || HasPlayable(episode) || Find(episode.EpisodeId) != null) continue;
                 if (!diagnostic && episode.RenderStatus == DreamRenderStatus.Failed) continue;
-                if (!scene.HasVisualFeatures || episode.SourceMemoryIds == null || episode.SourceMemoryIds.Count == 0)
+                bool sources = episode.SourceMemoryIds != null && episode.SourceMemoryIds.Count > 0;
+                if (conditioning == null || !sources)
                 {
                     if (diagnostic)
-                        FailNew(episode, "diagnostic found no grounded perceived frames or source records");
+                        FailNew(episode, grounded.Diagnosis.Length > 0 ? grounded.Diagnosis : "no imagined frame from retained keyframes");
                     continue;
                 }
+                episode.ImageProvenance = conditioning.Provenance.ToString().ToUpperInvariant();
+                if (episode.ImageProvenance == "IMAGINED")
+                    MemoryGroundedDream.Project(grounded, state.MentalCanvas);
                 var config = DreamRenderPresets.Create(string.IsNullOrEmpty(Preset) ? "lightweight" : Preset);
                 var job = new DreamRenderJob
                 {
@@ -372,9 +379,9 @@ namespace DreamMachine.Vision
                     Height = config.Height,
                     Fps = config.Fps,
                     Frames = LtxWorkflow.FrameCount(config),
-                    ConditioningRgba = scene.Rgba,
-                    ConditionWidth = scene.Width,
-                    ConditionHeight = scene.Height,
+                    ConditioningRgba = conditioning.Rgba,
+                    ConditionWidth = conditioning.Width,
+                    ConditionHeight = conditioning.Height,
                     Prompt = PromptFor(mind, episode, diagnostic)
                 };
                 Trim();

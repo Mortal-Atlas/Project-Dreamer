@@ -544,14 +544,13 @@ namespace DreamMachine.UnityBridge
                 originalRecordId: linkedId);
 
             VisualKeyframeMemory vkf = actor.State.EnsureVisualKeyframes();
-            if (vkf.TryRetainKeyframe(
-                rgba, w, h,
-                _sim.CoordinateMilliseconds,
-                _sim.DayIndex,
-                VisualGovernor.EffectiveProfile,
-                attention, emotion, episodic,
-                linkedId,
-                out VisualKeyframeRecord retained))
+            VisualKeyframeRecord retained;
+            bool retainedFrame = attention >= 0.75f
+                ? vkf.TryRetainSalientKeyframe(rgba, w, h, _sim.CoordinateMilliseconds, _sim.DayIndex,
+                    VisualGovernor.EffectiveProfile, attention, emotion, episodic, linkedId, out retained)
+                : vkf.TryRetainKeyframe(rgba, w, h, _sim.CoordinateMilliseconds, _sim.DayIndex,
+                    VisualGovernor.EffectiveProfile, attention, emotion, episodic, linkedId, out retained);
+            if (retainedFrame)
             {
                 actor.State.Library?.AppendExperience(
                     linkedId,

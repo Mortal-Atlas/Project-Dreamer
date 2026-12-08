@@ -27,4 +27,4 @@ Additive changes belong in this file first. Agent A implements them. Agent B doe
 
 The in-game research hub is only a consumer of `AgentInterfaceReader.Read`. Four-condition probe numbers are the outing director's recorded `ExperimentalProbeScore` and `ControlProbeScore`; a delta under 0.02 is labeled null transfer.
 
-`PerceivedPatchView` copies each stored `VisualObservation` color and bounds. The hub composes those patches and entity positions into one scene. It does not upscale `VisualFeatures` into that picture. `VisualFeatures` stay on the sensory and entity views for inspection. LTX conditioning uses the composed scene image only. A text prompt cannot start a job without it.
+`PerceivedPatchView` copies each stored `VisualObservation` color and bounds. Retained eye PNGs stay on `VisualKeyframeMemory`, linked to Library III ids. `MemoryGroundedDream` recombines those stored PNGs through `SharedMentalCanvas` and tags frames RECALLED, IMAGINED, or EXTERNAL. It does not read a live camera or the world scene graph. LTX is conditioned on an IMAGINED frame. Rectangle compositing is a low-fidelity fallback and is not the Dream page image.

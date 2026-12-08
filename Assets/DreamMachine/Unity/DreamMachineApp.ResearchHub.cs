@@ -134,7 +134,10 @@ namespace DreamMachine.UnityBridge
             if (_hubPerson >= _sim.Children.Count) _hubPerson = 0;
             SimChild child = _sim.Children[_hubPerson];
             IndividualMindView mind = AgentInterfaceReader.Read(child.State, _sim.CoordinateMilliseconds);
-            ContentImage image = SensoryScene.Compose(mind);
+            GroundedDreamSequence grounded = MemoryGroundedDream.Build(child.State.VisualKeyframes, mind, null);
+            ContentImage image = grounded.Imagined.Count > 0
+                ? new ContentImage { HasVisualFeatures = true, Width = grounded.Imagined[0].Width, Height = grounded.Imagined[0].Height, Rgba = grounded.Imagined[0].Rgba, Note = grounded.Diagnosis }
+                : new ContentImage { Note = grounded.Diagnosis + " Low-fidelity rectangles are not shown." };
             string preset = DreamRenderPresets.Names[_presetIndex];
             string page = string.IsNullOrEmpty(_hub.Page) ? "Dream" : _hub.Page;
             var outing = _sim.Skeleton != null ? _sim.Skeleton.Outing : null;
@@ -163,9 +166,19 @@ namespace DreamMachine.UnityBridge
                 }
                 return;
             }
-            if (!dreamPage) return;
-            if (image.HasVisualFeatures && string.IsNullOrEmpty(LatestClip(child)))
-                _hub.SetFeatureMap(image.Rgba, image.Width, image.Height);
+            if (!dreamPage)
+            {
+                _hub.SetFeatureMap(null, 0, 0);
+                return;
+            }
+            GroundedDreamFrame imagined = null;
+            for (int f = 0; f < grounded.Imagined.Count; f++)
+                if (grounded.Imagined[f].Provenance == ImageProvenance.Imagined) { imagined = grounded.Imagined[f]; break; }
+            _hub.SetProvenanceFrames(
+                grounded.Recalled == null ? null : grounded.Recalled.Rgba, grounded.Recalled == null ? 0 : grounded.Recalled.Width, grounded.Recalled == null ? 0 : grounded.Recalled.Height,
+                imagined == null ? null : imagined.Rgba, imagined == null ? 0 : imagined.Width, imagined == null ? 0 : imagined.Height);
+            if (imagined != null) _hub.SetFeatureMap(imagined.Rgba, imagined.Width, imagined.Height);
+            else if (grounded.Recalled != null) _hub.SetFeatureMap(grounded.Recalled.Rgba, grounded.Recalled.Width, grounded.Recalled.Height);
             else _hub.SetFeatureMap(null, 0, 0);
             _hub.LoadClip(LatestClip(child));
         }
@@ -266,10 +279,8 @@ namespace DreamMachine.UnityBridge
         {
             if (state == null) return "Recalled imagery: missing individual.";
             IndividualMindView mind = AgentInterfaceReader.Read(state, _sim != null ? _sim.CoordinateMilliseconds : 0L);
-            ContentImage image = SensoryScene.Compose(mind);
-            if (!image.HasVisualFeatures)
-                return "Recalled imagery: missing visual-features. No picture is drawn. " + image.Note;
-            return "Recalled imagery: " + image.Note + " Open Research hub to see the feature map.";
+            int frames = state.VisualKeyframes == null ? 0 : state.VisualKeyframes.Keyframes.Count;
+            return frames == 0 ? "No retained eye keyframes" : "RECALLED keyframes " + frames;
         }
     }
 }

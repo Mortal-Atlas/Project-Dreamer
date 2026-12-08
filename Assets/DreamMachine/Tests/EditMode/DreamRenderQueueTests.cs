@@ -160,6 +160,16 @@ namespace DreamMachine.Tests
             return null;
         }
 
+        static byte[] Solid(int w, int h, byte r, byte g, byte b)
+        {
+            var rgba = new byte[w * h * 4];
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = 255;
+            }
+            return rgba;
+        }
+
         static AgentPersistentState GroundedSquire()
         {
             var state = AgentPersistentState.CreateNew(new PersonSpec { Id = "son", DisplayName = "Arthur", BirthSeed = 9 });
@@ -175,6 +185,9 @@ namespace DreamMachine.Tests
                 BoundX = 0.55f, BoundY = 0.2f, BoundW = 0.35f, BoundH = 0.5f, WorldX = 2f, WorldZ = 1f
             });
             state.EnsureDreams().RecordSleepDreamEpisode(state, 1, 10, 40, 0.7f, new[] { "look at the lamp" }, new[] { "quiet" }, false);
+            var memory = state.EnsureVisualKeyframes();
+            memory.TryRetainKeyframe(Solid(160, 90, 220, 30, 30), 160, 90, 1000L, 1, VisualQualityProfile.Standard, 0.8f, 0.5f, 0.5f, "lived:room", out _);
+            memory.TryRetainKeyframe(Solid(160, 90, 30, 40, 200), 160, 90, 2000L, 1, VisualQualityProfile.Standard, 0.8f, 0.5f, 0.5f, "lived:room", out _);
             return state;
         }
 

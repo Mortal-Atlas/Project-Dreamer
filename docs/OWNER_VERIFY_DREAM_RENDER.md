@@ -2,6 +2,12 @@
 
 Start from main after this pull request. The household project is `D:\Games\Project Dreamer\Project Dreamer`. ComfyUI stays on port 8197. The lightweight preset is 320x180, 8 fps, 17 frames.
 
+## What the Dream page should show
+
+Three labeled views, only on the Dream tab: RECALLED (a stored eye keyframe), IMAGINED (a short composite of those keyframes), and EXTERNAL (the LTX mp4, when a job has finished). If no eye keyframe was retained, the page says so and does not paint colored rectangles. `Archive render status: unavailable` together with `Dream missing: active-dream` means no progressive dream session was opened and no imagined frame was queued. HTTP 200 does not by itself start a job.
+
+The long setup paragraph is not drawn across the world. The sleep caption stays a short line. Setup steps stay in this file. The hub body scrolls inside the panel.
+
 ## Why it used to stay unavailable
 
 HTTP 200 on `/system_stats` only means the port answers. Sleep wrote a procedural episode and never submitted a workflow, so pending renders stayed 0. Cycling the preset changed a label and did not enqueue a job. Video status stays unavailable until a validated mp4 is archived.

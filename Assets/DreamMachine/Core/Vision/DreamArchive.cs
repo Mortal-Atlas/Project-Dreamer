@@ -145,6 +145,7 @@ namespace DreamMachine.Vision
         public bool WakingVerificationRun;
         public bool WakingVerificationAgreed;
         public string WakingInfluenceSummary = "";
+        public string ImageProvenance = "";
 
         public DreamEpisodeRecord Clone()
         {
@@ -170,7 +171,8 @@ namespace DreamMachine.Vision
                 RenderError = RenderError ?? "",
                 WakingVerificationRun = WakingVerificationRun,
                 WakingVerificationAgreed = WakingVerificationAgreed,
-                WakingInfluenceSummary = WakingInfluenceSummary ?? ""
+                WakingInfluenceSummary = WakingInfluenceSummary ?? "",
+                ImageProvenance = ImageProvenance ?? ""
             };
             for (int i = 0; i < Media.Count; i++)
                 copy.Media.Add(Media[i].Clone());
@@ -179,7 +181,7 @@ namespace DreamMachine.Vision
 
         public Dictionary<string, object> ToData()
         {
-            return new Dictionary<string, object>
+            var data = new Dictionary<string, object>
             {
                 { "episodeId", EpisodeId ?? "" },
                 { "ownerAgentId", OwnerAgentId ?? "" },
@@ -204,6 +206,8 @@ namespace DreamMachine.Vision
                 { "wakingVerificationAgreed", WakingVerificationAgreed },
                 { "wakingInfluenceSummary", WakingInfluenceSummary ?? "" }
             };
+            if (!string.IsNullOrEmpty(ImageProvenance)) data["imageProvenance"] = ImageProvenance;
+            return data;
         }
 
         public static DreamEpisodeRecord FromData(Dictionary<string, object> d)
@@ -226,7 +230,8 @@ namespace DreamMachine.Vision
                 RenderError = d.TryGetValue("renderError", out object re) ? MiniJson.AsString(re) : "",
                 WakingVerificationRun = d.TryGetValue("wakingVerificationRun", out object wr) && Convert.ToBoolean(wr, CultureInfo.InvariantCulture),
                 WakingVerificationAgreed = d.TryGetValue("wakingVerificationAgreed", out object wa) && Convert.ToBoolean(wa, CultureInfo.InvariantCulture),
-                WakingInfluenceSummary = d.TryGetValue("wakingInfluenceSummary", out object wi) ? MiniJson.AsString(wi) : ""
+                WakingInfluenceSummary = d.TryGetValue("wakingInfluenceSummary", out object wi) ? MiniJson.AsString(wi) : "",
+                ImageProvenance = d.TryGetValue("imageProvenance", out object ipv) ? MiniJson.AsString(ipv) : ""
             };
 
             if (d.TryGetValue("sourceMemoryIds", out object sm) && sm != null)
