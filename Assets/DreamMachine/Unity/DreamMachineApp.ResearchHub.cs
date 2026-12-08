@@ -17,7 +17,12 @@ namespace DreamMachine.UnityBridge
         float _nextHubRefresh;
         int _presetIndex;
         bool _backendReachable;
+        bool _renderDiagnostic;
         string _backendNote = "not probed";
+        string _renderRoot;
+        float _nextRenderService;
+        readonly DreamRenderQueue _renders = new DreamRenderQueue();
+        readonly HttpComfyTransport _comfy = new HttpComfyTransport();
         const string RenderProbeUrl = "http://127.0.0.1:8197";
 
         void BuildResearchHub()
@@ -40,6 +45,11 @@ namespace DreamMachine.UnityBridge
             };
             _hub.PageSelected = _ => RefreshResearchHub();
             _hub.QueryChanged = RefreshResearchHub;
+            _hub.TestRender = () => _renderDiagnostic = true;
+            _hub.PlayClip = () => _hub.Play();
+            _hub.PauseClip = () => _hub.Pause();
+            _hub.ReplayClip = () => _hub.Replay();
+            _renders.FindArchive = id => _sim != null && _sim.Find(id) != null ? _sim.Find(id).State.Dreams : null;
         }
 
         void ToggleResearchHub()
@@ -69,15 +79,60 @@ namespace DreamMachine.UnityBridge
             if (_hubPerson >= _sim.Children.Count) _hubPerson = 0;
             SimChild child = _sim.Children[_hubPerson];
             IndividualMindView mind = AgentInterfaceReader.Read(child.State, _sim.CoordinateMilliseconds);
-            ContentImage image = DreamContentImage.From(mind);
+            ContentImage image = SensoryScene.Compose(mind);
             string preset = DreamRenderPresets.Names[_presetIndex];
             string page = string.IsNullOrEmpty(_hub.Page) ? "Dream" : _hub.Page;
             var outing = _sim.Skeleton != null ? _sim.Skeleton.Outing : null;
-            string body = ResearchHubReadout.Page(page, mind, image, _playRateReport, preset, _backendReachable, _backendNote, _hub.Query, outing);
+            ServiceDreamRenders();
+            string body = ResearchHubReadout.Page(page, mind, image, _playRateReport, preset, _backendReachable, _backendNote, _hub.Query, outing, _renders.Jobs);
             string name = child.Spec != null ? child.Spec.DisplayName : mind.AgentId;
             _hub.SetBody(name + "  ·  " + page + "  ·  preset " + preset, body);
-            if (image.HasVisualFeatures) _hub.SetFeatureMap(image.Rgba, image.Width, image.Height);
+            bool dreamPage = page == "Dream";
+            _hub.SetDreamVisible(dreamPage);
+            if (!dreamPage) return;
+            if (image.HasVisualFeatures && string.IsNullOrEmpty(LatestClip(child.State)))
+                _hub.SetFeatureMap(image.Rgba, image.Width, image.Height);
             else _hub.SetFeatureMap(null, 0, 0);
+            _hub.LoadClip(LatestClip(child.State));
+        }
+
+        void ServiceDreamRenders()
+        {
+            if (_sim == null) return;
+            if (string.IsNullOrEmpty(_renderRoot))
+                _renderRoot = System.IO.Path.Combine(Application.persistentDataPath, "dream-renders");
+            _renders.Preset = DreamRenderPresets.Names[Math.Abs(_presetIndex) % DreamRenderPresets.Names.Length];
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _renders.Pump(_renderRoot, now, null);
+            if (Time.unscaledTime < _nextRenderService && !_renderDiagnostic) return;
+            _nextRenderService = Time.unscaledTime + 0.4f;
+            for (int i = 0; i < _sim.Children.Count; i++)
+            {
+                SimChild person = _sim.Children[i];
+                if (person?.State == null) continue;
+                IndividualMindView seen = AgentInterfaceReader.Read(person.State, _sim.CoordinateMilliseconds);
+                _renders.Collect(person.State, seen, _renderRoot, _renderDiagnostic && i == _hubPerson);
+            }
+            _renderDiagnostic = false;
+            _renders.BeginStep(_comfy, RenderProbeUrl, now);
+        }
+
+        static string LatestClip(SimChild child)
+        {
+            DreamArchive dreams = child?.State?.Dreams;
+            if (dreams == null) return "";
+            for (int i = dreams.Episodes.Count - 1; i >= 0; i--)
+            {
+                var episode = dreams.Episodes[i];
+                for (int m = episode.Media.Count - 1; m >= 0; m--)
+                {
+                    string kind = episode.Media[m].MediaKind ?? "";
+                    string path = episode.Media[m].RelativePath ?? "";
+                    if (kind.IndexOf("video", StringComparison.OrdinalIgnoreCase) >= 0 && System.IO.File.Exists(path))
+                        return path;
+                }
+            }
+            return "";
         }
 
         void ObservePlayRate(int worldTicks, float wallSeconds, bool scriptClock, bool budgetHit)
@@ -123,7 +178,7 @@ namespace DreamMachine.UnityBridge
         {
             if (state == null) return "Recalled imagery: missing individual.";
             IndividualMindView mind = AgentInterfaceReader.Read(state, _sim != null ? _sim.CoordinateMilliseconds : 0L);
-            ContentImage image = DreamContentImage.From(mind);
+            ContentImage image = SensoryScene.Compose(mind);
             if (!image.HasVisualFeatures)
                 return "Recalled imagery: missing visual-features. No picture is drawn. " + image.Note;
             return "Recalled imagery: " + image.Note + " Open Research hub to see the feature map.";

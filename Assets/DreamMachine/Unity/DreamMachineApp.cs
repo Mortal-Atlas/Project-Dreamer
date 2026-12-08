@@ -323,6 +323,7 @@ namespace DreamMachine.UnityBridge
             float wall = scriptClock ? Time.unscaledDeltaTime : real;
             bool budgetHit = watch.Elapsed.TotalMilliseconds >= budgetMs - 0.05 || (scriptClock && _nativeFrameLimited);
             ObservePlayRate(ran, wall, scriptClock, budgetHit);
+            ServiceDreamRenders();
             float dt = Mathf.Min(.1f, ran * WorldSimulation.Dt);
             if (!scriptClock)
             {
@@ -946,10 +947,10 @@ namespace DreamMachine.UnityBridge
             Camera.main.clearFlags = CameraClearFlags.SolidColor;
             Camera.main.nearClipPlane = 0.05f;
             Camera.main.farClipPlane = 80f;
-            int w = _performance ? 96 : 176;
-            int h = _performance ? 64 : 120;
-            _eyeRt = new RenderTexture(w, h, 16);
-            _segRt = new RenderTexture(w, h, 16);
+            int w = _performance ? EyeRenderBudget.FastWidth : EyeRenderBudget.DetailWidth;
+            int h = _performance ? EyeRenderBudget.FastHeight : EyeRenderBudget.DetailHeight;
+            _eyeRt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
+            _segRt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
             _eye = new GameObject("Baby Eye").AddComponent<Camera>();
             _eye.clearFlags = CameraClearFlags.SolidColor;
             _eye.backgroundColor = new Color(0.62f, 0.78f, 0.90f);
@@ -1010,11 +1011,11 @@ namespace DreamMachine.UnityBridge
         void TogglePerformance()
         {
             _performance = !_performance;
-            int w = _performance ? 96 : 176;
-            int h = _performance ? 64 : 120;
+            int w = _performance ? EyeRenderBudget.FastWidth : EyeRenderBudget.DetailWidth;
+            int h = _performance ? EyeRenderBudget.FastHeight : EyeRenderBudget.DetailHeight;
             ReleasePreviewTextures();
-            _eyeRt = new RenderTexture(w, h, 16);
-            _segRt = new RenderTexture(w, h, 16);
+            _eyeRt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
+            _segRt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
             _eye.targetTexture = _eyeRt;
             _seg.targetTexture = _segRt;
             if (_sun != null) _sun.shadows = _performance ? LightShadows.None : LightShadows.Soft;
