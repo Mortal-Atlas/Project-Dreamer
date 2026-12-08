@@ -90,10 +90,10 @@ namespace DreamMachine.UnityBridge
             bool dreamPage = page == "Dream";
             _hub.SetDreamVisible(dreamPage);
             if (!dreamPage) return;
-            if (image.HasVisualFeatures && string.IsNullOrEmpty(LatestClip(child.State)))
+            if (image.HasVisualFeatures && string.IsNullOrEmpty(LatestClip(child)))
                 _hub.SetFeatureMap(image.Rgba, image.Width, image.Height);
             else _hub.SetFeatureMap(null, 0, 0);
-            _hub.LoadClip(LatestClip(child.State));
+            _hub.LoadClip(LatestClip(child));
         }
 
         void ServiceDreamRenders()
