@@ -46,7 +46,19 @@ namespace DreamMachine.UnityBridge
                 _presetIndex = (_presetIndex + 1) % DreamRenderPresets.Names.Length;
                 RefreshResearchHub();
             };
-            _hub.PageSelected = _ => RefreshResearchHub();
+            _hub.PageSelected = page =>
+            {
+                if (page == "Practice" && _workspace != null)
+                {
+                    TrayWorkspace.Layout layout = _workspace.ReadLayout(PracticeTray);
+                    if (!layout.Visible)
+                    {
+                        layout.Visible = true;
+                        _workspace.SetLayout(PracticeTray, layout);
+                    }
+                }
+                RefreshResearchHub();
+            };
             _hub.QueryChanged = RefreshResearchHub;
             _hub.TestRender = () => _renderDiagnostic = true;
             _hub.PlayClip = () => _hub.Play();
@@ -131,8 +143,19 @@ namespace DreamMachine.UnityBridge
                 _hub.SetFeatureMap(null, 0, 0);
                 return;
             }
-            if (_hubPerson >= _sim.Children.Count) _hubPerson = 0;
-            SimChild child = _sim.Children[_hubPerson];
+            string selectedId = ShellIds[_shellSeat];
+            var selectedSpec = _pop != null ? _pop.Find(selectedId) : null;
+            string selectedName = selectedSpec != null ? LivingName(selectedSpec) : selectedId;
+            SimChild child = _sim.Find(selectedId);
+            if (child == null)
+            {
+                _hub.SetBody("Research workstation\n" + HouseholdShellText.Heading(selectedName, "Workstation", 0, 0, _sim.TickCount, "view", "No data yet"),
+                    "Libraries, dreams, and practice follow the selected Squire.\nSelect Arthur or Alice. Opening this view does not start an experiment.");
+                _hub.SetFeatureMap(null, 0, 0, "No data yet");
+                return;
+            }
+            for (int i = 0; i < _sim.Children.Count; i++)
+                if (ReferenceEquals(_sim.Children[i], child)) _hubPerson = i;
             IndividualMindView mind = AgentInterfaceReader.Read(child.State, _sim.CoordinateMilliseconds);
             GroundedDreamSequence grounded = MemoryGroundedDream.Build(child.State.VisualKeyframes, mind, null);
             ContentImage image = grounded.Imagined.Count > 0
@@ -146,8 +169,15 @@ namespace DreamMachine.UnityBridge
                 page, mind, image, _playRateReport, preset, _backendReachable, _backendNote,
                 _hub.Query, outing, _renders.Jobs, GetNightTelemetry(), VisualSettings, VisualGovernor,
                 ActiveObservatoryChannel.ToString());
-            string name = child.Spec != null ? child.Spec.DisplayName : mind.AgentId;
-            _hub.SetBody(name + "  ·  " + page + "  ·  preset " + preset, body);
+            string name = selectedName;
+            string phase = "";
+            var jobs = _renders.Jobs;
+            for (int j = 0; j < jobs.Count; j++)
+                if (child.State != null && jobs[j].OwnerId == child.State.AgentId) { phase = jobs[j].Phase; break; }
+            bool hasFrame = image != null && image.HasVisualFeatures;
+            string status = HouseholdShellText.VisualStatus(hasFrame, _sim.IsNight, phase, _backendReachable);
+            string heading = HouseholdShellText.Heading(name, page, image != null ? image.Width : 0, image != null ? image.Height : 0, _sim.TickCount, page == "Dream" ? "IMAGINED" : "view", status);
+            _hub.SetBody("Research workstation\n" + heading, body);
             bool dreamPage = page == "Dream";
             bool visionPage = page == "Vision";
             _hub.SetDreamVisible(dreamPage || visionPage);
@@ -162,7 +192,9 @@ namespace DreamMachine.UnityBridge
                 else
                 {
                     if (_leftNaturalRt == null) CaptureVision();
-                    _hub.SetExternalTexture(GetObservatoryChannelTexture(ActiveObservatoryChannel));
+                    var channel = GetObservatoryChannelTexture(ActiveObservatoryChannel);
+                    _hub.SetExternalTexture(channel);
+                    _hub.SetEmpty(channel == null ? status : "");
                 }
                 return;
             }
@@ -179,7 +211,7 @@ namespace DreamMachine.UnityBridge
                 imagined == null ? null : imagined.Rgba, imagined == null ? 0 : imagined.Width, imagined == null ? 0 : imagined.Height);
             if (imagined != null) _hub.SetFeatureMap(imagined.Rgba, imagined.Width, imagined.Height);
             else if (grounded.Recalled != null) _hub.SetFeatureMap(grounded.Recalled.Rgba, grounded.Recalled.Width, grounded.Recalled.Height);
-            else _hub.SetFeatureMap(null, 0, 0);
+            else _hub.SetFeatureMap(null, 0, 0, status);
             _hub.LoadClip(LatestClip(child));
         }
 

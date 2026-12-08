@@ -16,6 +16,10 @@ namespace DreamMachine.UnityBridge
         bool _shellMap;
         bool _shellSettings;
         bool _inspectorHidden;
+        bool _inspectorCollapsed;
+        Vector3 _shellLook;
+        Vector3 _freeLook;
+        string _shellLastPlace = "";
         Text _shellClock;
         Text _shellPlace;
         Text _shellBody;
@@ -59,10 +63,11 @@ namespace DreamMachine.UnityBridge
             SpeedButton(bar.transform, "2x", 0.48f, () => SetSimulationSpeed(2f));
             SpeedButton(bar.transform, "5x", 0.54f, () => SetSimulationSpeed(5f));
             SpeedButton(bar.transform, "Pause", 0.34f, ToggleShellPause);
-            TextButton(bar.transform, "Map", 0.62f, 0.72f, () => _shellMap = !_shellMap);
-            TextButton(bar.transform, "Research", 0.72f, 0.84f, ToggleResearchHub);
-            TextButton(bar.transform, "Settings", 0.84f, 0.93f, () => _shellSettings = !_shellSettings);
-            TextButton(bar.transform, "Save", 0.93f, 1f, () => { SaveAll(); EndFamilyRun(); });
+            TextButton(bar.transform, "Cam", 0.605f, 0.655f, CycleShellCamera);
+            TextButton(bar.transform, "Map", 0.66f, 0.72f, () => _shellMap = !_shellMap);
+            TextButton(bar.transform, "Research", 0.725f, 0.83f, ToggleResearchHub);
+            TextButton(bar.transform, "Settings", 0.835f, 0.92f, () => _shellSettings = !_shellSettings);
+            TextButton(bar.transform, "Save", 0.925f, 1f, () => { SaveAll(); EndFamilyRun(); });
 
             _shellCards = new Image[4];
             _shellNames = new Text[4];
@@ -89,11 +94,20 @@ namespace DreamMachine.UnityBridge
 
             _shellInspector = Panel(canvasGo.transform, "Inspector", UiTheme.Bar);
             var insp = _shellInspector.GetComponent<RectTransform>();
-            insp.anchorMin = new Vector2(1f, 0.08f);
-            insp.anchorMax = new Vector2(1f, 0.92f);
-            insp.pivot = new Vector2(1f, 0.5f);
-            insp.sizeDelta = new Vector2(UiTheme.InspectorWidth, 0f);
-            insp.anchoredPosition = new Vector2(-12f, 0f);
+            insp.anchorMin = insp.anchorMax = new Vector2(1f, 1f);
+            insp.pivot = new Vector2(1f, 1f);
+            insp.sizeDelta = new Vector2(UiTheme.InspectorWidth, 640f);
+            insp.anchoredPosition = new Vector2(-16f, -64f);
+            var grip = new GameObject("TitleBar");
+            grip.transform.SetParent(_shellInspector.transform, false);
+            var gripRect = grip.AddComponent<RectTransform>();
+            gripRect.anchorMin = new Vector2(0f, 0.90f);
+            gripRect.anchorMax = new Vector2(0.56f, 1f);
+            gripRect.offsetMin = Vector2.zero;
+            gripRect.offsetMax = Vector2.zero;
+            grip.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f);
+            var titleDrag = grip.AddComponent<ShellWindowHandle>();
+            titleDrag.Target = insp;
             _shellTitle = UiText(_shellInspector.transform, "Who", UiTheme.Title, FontStyle.Bold);
             Place(_shellTitle.rectTransform, 0.04f, 0.90f, 0.75f, 0.98f);
             _shellSub = UiText(_shellInspector.transform, "Role", UiTheme.Body, FontStyle.Normal);
@@ -110,6 +124,33 @@ namespace DreamMachine.UnityBridge
             var hideButton = hide.AddComponent<Button>();
             hideButton.targetGraphic = hideImage;
             hideButton.onClick.AddListener(() => { _inspectorHidden = !_inspectorHidden; RefreshHouseholdShell(); });
+            var collapse = new GameObject("Collapse");
+            collapse.transform.SetParent(_shellInspector.transform, false);
+            var collapseRect = collapse.AddComponent<RectTransform>();
+            collapseRect.anchorMin = new Vector2(0.58f, 0.92f);
+            collapseRect.anchorMax = new Vector2(0.76f, 0.99f);
+            collapseRect.offsetMin = Vector2.zero;
+            collapseRect.offsetMax = Vector2.zero;
+            var collapseImage = collapse.AddComponent<Image>();
+            collapseImage.color = UiTheme.TabOff;
+            var collapseButton = collapse.AddComponent<Button>();
+            collapseButton.targetGraphic = collapseImage;
+            collapseButton.onClick.AddListener(() => { _inspectorCollapsed = !_inspectorCollapsed; RefreshHouseholdShell(); });
+            var collapseLabel = UiText(collapse.transform, "C", UiTheme.Button, FontStyle.Bold);
+            collapseLabel.alignment = TextAnchor.MiddleCenter;
+            collapseLabel.text = "Fold";
+            Place(collapseLabel.rectTransform, 0f, 0f, 1f, 1f);
+            var resize = new GameObject("Resize");
+            resize.transform.SetParent(_shellInspector.transform, false);
+            var resizeRect = resize.AddComponent<RectTransform>();
+            resizeRect.anchorMin = new Vector2(0f, 0f);
+            resizeRect.anchorMax = new Vector2(0f, 0f);
+            resizeRect.pivot = new Vector2(0f, 0f);
+            resizeRect.sizeDelta = new Vector2(22f, 22f);
+            resize.AddComponent<Image>().color = UiTheme.TabOn;
+            var resizeHandle = resize.AddComponent<ShellWindowHandle>();
+            resizeHandle.Target = insp;
+            resizeHandle.Resize = true;
             var hideLabel = UiText(hide.transform, "H", UiTheme.Button, FontStyle.Bold);
             hideLabel.alignment = TextAnchor.MiddleCenter;
             hideLabel.text = "Hide";
@@ -173,11 +214,11 @@ namespace DreamMachine.UnityBridge
             mapText.name = "MapBody";
             var settings = UiText(_shellSettingsPanel.transform, "SettingsText", UiTheme.Body, FontStyle.Normal);
             settings.alignment = TextAnchor.UpperLeft;
-            settings.text = "Audio, the simulation clock, and practice stay available.\nOpening them does not start an experiment.";
+            settings.text = "Audio and the simulation clock stay here.\nPractice is in the research workstation and does not start by itself.";
             Place(settings.rectTransform, 0.05f, 0.45f, 0.95f, 0.95f);
             TextButton(_shellSettingsPanel.transform, "Audio", 0.05f, 0.35f, ToggleAudioTray);
             TextButton(_shellSettingsPanel.transform, "Clock", 0.36f, 0.66f, ToggleSimulationTray);
-            TextButton(_shellSettingsPanel.transform, "Practice", 0.67f, 0.95f, OpenPracticeTray);
+            TextButton(_shellSettingsPanel.transform, "Cam", 0.67f, 0.95f, CycleShellCamera);
 
             var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             ring.name = "Selection ring";
@@ -207,7 +248,7 @@ namespace DreamMachine.UnityBridge
         void RefreshHouseholdShell()
         {
             if (_shellClock == null || _sim == null || _sim.Home == null) return;
-            _shellClock.text = "DREAMER\n" + HouseholdShellText.Clock(_sim.DayIndex, _sim.SimSeconds, _sim.IsNight);
+            _shellClock.text = "DREAMER\n" + HouseholdShellText.Clock(_sim.DayIndex, _sim.SimSeconds, _sim.ActiveDayLength) + "  " + (_sim.IsNight ? "Night" : "Day");
             string place = _sim.Skeleton != null ? _sim.Skeleton.Travel.Place : "";
             _shellPlace.text = string.IsNullOrEmpty(place) ? "Location: No data yet" : place;
             var home = _sim.Home;
@@ -230,7 +271,15 @@ namespace DreamMachine.UnityBridge
             _shellTitle.text = selectedName;
             _shellSub.text = (_shellSeat < 2 ? "Mentor" : "Squire") + " · " + selected.Activity;
             _shellBody.text = ShellTab(selectedName, selected, child);
-            if (_shellInspector != null) _shellInspector.SetActive(!_inspectorHidden);
+            if (_shellInspector != null)
+            {
+                _shellInspector.SetActive(!_inspectorHidden);
+                var inspRect = _shellInspector.GetComponent<RectTransform>();
+                if (_inspectorCollapsed) inspRect.sizeDelta = new Vector2(inspRect.sizeDelta.x, 56f);
+                else if (inspRect.sizeDelta.y < 80f) inspRect.sizeDelta = new Vector2(inspRect.sizeDelta.x, 640f);
+                var scroll = _shellInspector.transform.Find("BodyScroll");
+                if (scroll != null) scroll.gameObject.SetActive(!_inspectorCollapsed);
+            }
             if (_shellMapPanel != null)
             {
                 _shellMapPanel.SetActive(_shellMap);
@@ -241,7 +290,11 @@ namespace DreamMachine.UnityBridge
             for (int i = 0; i < ShellTabs.Length; i++)
             {
                 var tab = _shellInspector.transform.Find(ShellTabs[i]);
-                if (tab != null) tab.GetComponent<Image>().color = i == _shellTab ? UiTheme.TabOn : UiTheme.TabOff;
+                if (tab != null)
+                {
+                    tab.gameObject.SetActive(!_inspectorCollapsed);
+                    tab.GetComponent<Image>().color = i == _shellTab ? UiTheme.TabOn : UiTheme.TabOff;
+                }
             }
             if (_shellRing != null && _livingActors != null && _shellSeat < _livingActors.Length && _livingActors[_shellSeat] != null)
             {
@@ -280,7 +333,7 @@ namespace DreamMachine.UnityBridge
                 case 3:
                     return name + "\nPhysical development for this person.\n" +
                         (child?.State?.Infant != null ? "Posture " + child.State.Infant.PostureMode : "No data yet") +
-                        "\nPractice stations stay in Settings and do not run until opened.";
+                        "\nPractice stations are in the research workstation and do not run until a station button is pressed.";
                 default:
                     return HouseholdShellText.MissingTab(ShellTabs[_shellTab]);
             }
@@ -302,14 +355,54 @@ namespace DreamMachine.UnityBridge
             if (seat >= 0) SelectShellSeat(seat);
         }
 
+        void CycleShellCamera()
+        {
+            if (_shellCamera == "Follow") _shellCamera = "Orbit";
+            else if (_shellCamera == "Orbit") _shellCamera = "Free";
+            else if (_shellCamera == "Free") _shellCamera = "Eyes";
+            else _shellCamera = "Follow";
+            if (Camera.main != null && _shellCamera == "Free") _freeLook = Camera.main.transform.position;
+        }
+
         void ApplyShellCamera()
         {
-            if (_shellCamera != "Follow" || Camera.main == null || _sim == null || _sim.Home == null) return;
+            if (Camera.main == null || _sim == null || _sim.Home == null || _shellClock == null) return;
             if (_shellSeat < 0 || _shellSeat >= _livingActors.Length || _livingActors[_shellSeat] == null) return;
-            Vector3 look = _livingActors[_shellSeat].Pos + Vector3.up * 0.9f;
+            Vector3 actor = _livingActors[_shellSeat].Pos;
+            if (_shellCamera == "Orbit")
+            {
+                Vector3 orbitLook = actor + Vector3.up * 0.9f;
+                Quaternion spin = Quaternion.Euler(_orbitPitch, _orbitYaw, 0f);
+                Camera.main.transform.position = orbitLook + spin * (Vector3.back * _zoom);
+                Camera.main.transform.LookAt(orbitLook);
+                return;
+            }
+            string place = _sim.Skeleton != null ? _sim.Skeleton.Travel.Place : "";
+            bool movedPlace = place != _shellLastPlace;
+            _shellLastPlace = place;
+            if (_shellCamera == "Eyes")
+            {
+                Camera.main.transform.position = actor + Vector3.up * 1.35f;
+                Camera.main.transform.rotation = Quaternion.Euler(8f, _livingActors[_shellSeat].Yaw, 0f);
+                return;
+            }
+            if (_shellCamera == "Free")
+            {
+                if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject())
+                {
+                    if (DreamInput.PointerHeld)
+                        _freeLook += new Vector3(DreamInput.PointerDelta.x, 0f, DreamInput.PointerDelta.y) * 0.02f;
+                }
+                Camera.main.transform.position = Vector3.Lerp(Camera.main.transform.position, _freeLook + Vector3.up * 1.6f, 0.2f);
+                Camera.main.transform.LookAt(_freeLook);
+                return;
+            }
+            Vector3 target = actor + Vector3.up * 0.9f;
+            if (_shellLook == Vector3.zero || movedPlace) _shellLook = target;
+            _shellLook = Vector3.Lerp(_shellLook, target, 1f - Mathf.Exp(-3f * Time.unscaledDeltaTime));
             Quaternion orbit = Quaternion.Euler(_orbitPitch, _orbitYaw, 0f);
-            Camera.main.transform.position = look + orbit * (Vector3.back * _zoom);
-            Camera.main.transform.LookAt(look);
+            Camera.main.transform.position = _shellLook + orbit * (Vector3.back * _zoom);
+            Camera.main.transform.LookAt(_shellLook);
         }
 
         static GameObject Panel(Transform parent, string name, Color color)

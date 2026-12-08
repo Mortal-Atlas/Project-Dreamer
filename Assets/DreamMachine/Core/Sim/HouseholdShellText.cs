@@ -9,9 +9,59 @@ namespace DreamMachine.Sim
     /// </summary>
     public static class HouseholdShellText
     {
-        public static string Clock(int dayIndex, float simSeconds, bool night)
+        public static string Clock(int dayIndex, float simSeconds, float dayLength)
         {
-            return "Day " + (dayIndex + 1) + " · " + simSeconds.ToString("0.0") + "s · " + (night ? "Night" : "Day");
+            float span = dayLength > 1f ? dayLength : 52f;
+            float into = simSeconds % span;
+            if (into < 0f) into += span;
+            int minutes = (int)(into / span * 24f * 60f);
+            if (minutes < 0) minutes = 0;
+            if (minutes > 1439) minutes = 1439;
+            return "Day " + (dayIndex + 1) + " · " + (minutes / 60).ToString("00") + ":" + (minutes % 60).ToString("00");
+        }
+
+        public static void Move(float x, float y, float dx, float dy, float minX, float maxX, float minY, float maxY, out float ox, out float oy)
+        {
+            ox = x + dx;
+            oy = y + dy;
+            if (ox < minX) ox = minX;
+            if (ox > maxX) ox = maxX;
+            if (oy < minY) oy = minY;
+            if (oy > maxY) oy = maxY;
+        }
+
+        public static void Resize(float w, float h, float dw, float dh, float minW, float minH, float maxW, float maxH, out float ow, out float oh)
+        {
+            ow = w + dw;
+            oh = h + dh;
+            if (ow < minW) ow = minW;
+            if (oh < minH) oh = minH;
+            if (ow > maxW) ow = maxW;
+            if (oh > maxH) oh = maxH;
+        }
+
+        public static string Heading(string who, string what, int width, int height, long tick, string provenance, string status)
+        {
+            string whoText = string.IsNullOrEmpty(who) ? "No one selected" : who;
+            string res = width > 0 && height > 0 ? width + "×" + height : "no frame";
+            string state = string.IsNullOrEmpty(status) ? "No data yet" : status;
+            return whoText + " — " + what + "\n" + res + "  tick " + tick + "  " + provenance + "  " + state;
+        }
+
+        public static string VisualStatus(bool hasFrame, bool asleep, string phase, bool backendReachable)
+        {
+            if (phase == "failed") return "Rendering failed";
+            if (phase == "queued" || phase == "submitted") return "Dream generation queued";
+            if (phase == "progress" || phase == "retry-wait") return "Rendering in progress";
+            if (!hasFrame && !backendReachable) return "External renderer disconnected";
+            if (!hasFrame && asleep) return "Awaiting sleep";
+            if (!hasFrame) return "No retained memory available";
+            return "frame";
+        }
+
+        public static string Workstation(string section)
+        {
+            return section + "\nView only. Opening this section does not start an experiment or change the simulation.";
         }
 
         public static string Map(string currentPlace)

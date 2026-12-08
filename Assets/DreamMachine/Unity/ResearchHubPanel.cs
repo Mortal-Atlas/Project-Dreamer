@@ -27,6 +27,7 @@ namespace DreamMachine.UnityBridge
 
         Text _body;
         Text _title;
+        Text _empty;
         RawImage _map;
         AspectRatioFitter _mapAspect;
         InputField _query;
@@ -58,7 +59,8 @@ namespace DreamMachine.UnityBridge
             rect.offsetMax = new Vector2(-8f, -8f);
             panel.AddComponent<Image>().color = new Color(0.06f, 0.07f, 0.09f, 0.94f);
 
-            _title = Label(panel.transform, font, "Title", 22, FontStyle.Bold);
+            _title = Label(panel.transform, font, "Title", 18, FontStyle.Bold);
+            _title.text = "Research workstation";
             var titleRect = _title.rectTransform;
             titleRect.anchorMin = new Vector2(0.03f, 0.93f);
             titleRect.anchorMax = new Vector2(0.97f, 0.99f);
@@ -73,6 +75,11 @@ namespace DreamMachine.UnityBridge
             AddButton(pages, font, "Canvas", () => Choose("Canvas"));
             AddButton(pages, font, "Bridge", () => Choose("Bridge"));
             AddButton(pages, font, "Performance", () => Choose("Performance"));
+            AddButton(pages, font, "Atlas", () => Choose("Atlas"));
+            AddButton(pages, font, "Practice", () => Choose("Practice"));
+            AddButton(pages, font, "Diagnostics", () => Choose("Diagnostics"));
+            AddButton(pages, font, "Experiments", () => Choose("Experiments"));
+            AddButton(pages, font, "Wetware", () => Choose("Wetware"));
             Spread(pages);
 
             var tools = Row(panel.transform, 0.79f, 0.86f);
@@ -393,16 +400,36 @@ namespace DreamMachine.UnityBridge
             rect.offsetMax = new Vector2(-4f, -4f);
             view = go.AddComponent<RawImage>();
             view.color = new Color(0.15f, 0.16f, 0.18f, 1f);
+            var labelGo = new GameObject("Caption");
+            labelGo.transform.SetParent(go.transform, false);
+            var labelRect = labelGo.AddComponent<RectTransform>();
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = new Vector2(4f, 4f);
+            labelRect.offsetMax = new Vector2(-4f, -4f);
+            var label = labelGo.AddComponent<Text>();
+            label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            label.fontSize = 12;
+            label.alignment = TextAnchor.UpperLeft;
+            label.color = new Color(0.92f, 0.93f, 0.94f, 1f);
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
+            label.raycastTarget = false;
+            label.text = caption;
         }
 
         static void ShowColumn(RawImage view, ref Texture2D tex, byte[] rgba, int width, int height)
         {
             if (view == null) return;
+            var caption = view.transform.Find("Caption");
+            var captionText = caption != null ? caption.GetComponent<Text>() : null;
             if (rgba == null || width <= 0 || height <= 0 || rgba.Length < width * height * 4)
             {
                 view.texture = null;
+                if (captionText != null) captionText.text = view.gameObject.name + "\nNo retained memory available";
                 return;
             }
+            if (captionText != null) captionText.text = view.gameObject.name + "\n" + width + "×" + height;
             if (tex == null || tex.width != width || tex.height != height)
             {
                 if (tex != null) UnityEngine.Object.Destroy(tex);
@@ -414,14 +441,15 @@ namespace DreamMachine.UnityBridge
             view.color = Color.white;
         }
 
-        public void SetFeatureMap(byte[] rgba, int width, int height)
+        public void SetFeatureMap(byte[] rgba, int width, int height, string empty = "No retained memory available")
         {
             if (_map == null) return;
             if (_player != null && (_player.isPlaying || !string.IsNullOrEmpty(_player.url))) return;
             if (rgba == null || width <= 0 || height <= 0 || rgba.Length < width * height * 4)
             {
                 _map.texture = null;
-                _map.color = new Color(0.2f, 0.2f, 0.22f, 1f);
+                _map.color = new Color(0.12f, 0.13f, 0.15f, 1f);
+                SetEmpty(string.IsNullOrEmpty(empty) ? "No retained memory available" : empty);
                 return;
             }
             if (_texture == null || _texture.width != width || _texture.height != height)
@@ -435,6 +463,32 @@ namespace DreamMachine.UnityBridge
             _texture.Apply(false, false);
             _map.texture = _texture;
             _map.color = Color.white;
+            SetEmpty("");
+        }
+
+        public void SetEmpty(string message)
+        {
+            if (_empty == null && _map != null)
+            {
+                var go = new GameObject("Empty");
+                go.transform.SetParent(_map.transform, false);
+                var rect = go.AddComponent<RectTransform>();
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = new Vector2(8f, 8f);
+                rect.offsetMax = new Vector2(-8f, -8f);
+                _empty = go.AddComponent<Text>();
+                _empty.font = _title != null ? _title.font : null;
+                _empty.fontSize = 14;
+                _empty.alignment = TextAnchor.MiddleCenter;
+                _empty.color = new Color(0.9f, 0.91f, 0.93f, 1f);
+                _empty.horizontalOverflow = HorizontalWrapMode.Wrap;
+                _empty.verticalOverflow = VerticalWrapMode.Overflow;
+                _empty.raycastTarget = false;
+            }
+            if (_empty == null) return;
+            _empty.text = message ?? "";
+            _empty.gameObject.SetActive(!string.IsNullOrEmpty(message));
         }
 
         void OnDestroy()
