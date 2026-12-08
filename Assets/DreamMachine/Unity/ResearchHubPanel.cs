@@ -21,10 +21,14 @@ namespace DreamMachine.UnityBridge
         public Action PlayClip;
         public Action PauseClip;
         public Action ReplayClip;
+        public Action NextVisualProfile;
+        public Action NextObservatoryChannel;
+        public Action NextNightMode;
 
         Text _body;
         Text _title;
         RawImage _map;
+        AspectRatioFitter _mapAspect;
         InputField _query;
         Slider _scrub;
         Texture2D _texture;
@@ -63,6 +67,7 @@ namespace DreamMachine.UnityBridge
 
             var pages = Row(panel.transform, 0.86f, 0.93f);
             AddButton(pages, font, "Dream", () => Choose("Dream"));
+            AddButton(pages, font, "Vision", () => Choose("Vision"));
             AddButton(pages, font, "Chain", () => Choose("Chain"));
             AddButton(pages, font, "Libraries", () => Choose("Libraries"));
             AddButton(pages, font, "Canvas", () => Choose("Canvas"));
@@ -81,6 +86,9 @@ namespace DreamMachine.UnityBridge
             AddButton(play, font, "Play", () => PlayClip?.Invoke());
             AddButton(play, font, "Pause", () => PauseClip?.Invoke());
             AddButton(play, font, "Replay", () => ReplayClip?.Invoke());
+            AddButton(play, font, "Eye Profile", () => NextVisualProfile?.Invoke());
+            AddButton(play, font, "Channel", () => NextObservatoryChannel?.Invoke());
+            AddButton(play, font, "Night Mode", () => NextNightMode?.Invoke());
             Spread(play);
 
             var queryGo = new GameObject("Query");
@@ -108,9 +116,20 @@ namespace DreamMachine.UnityBridge
             mapRect.anchorMax = new Vector2(0.96f, 0.65f);
             mapRect.offsetMin = Vector2.zero;
             mapRect.offsetMax = Vector2.zero;
-            _map = mapGo.AddComponent<RawImage>();
+            mapGo.AddComponent<Image>().color = new Color(0.09f, 0.10f, 0.12f, 1f);
+            var feedGo = new GameObject("Display");
+            feedGo.transform.SetParent(mapGo.transform, false);
+            var feedRect = feedGo.AddComponent<RectTransform>();
+            feedRect.anchorMin = Vector2.zero;
+            feedRect.anchorMax = Vector2.one;
+            feedRect.offsetMin = Vector2.zero;
+            feedRect.offsetMax = Vector2.zero;
+            _map = feedGo.AddComponent<RawImage>();
             _map.color = new Color(0.2f, 0.2f, 0.22f, 1f);
             _map.texture = null;
+            _mapAspect = feedGo.AddComponent<AspectRatioFitter>();
+            _mapAspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            _mapAspect.aspectRatio = 16f / 9f;
             var scrubGo = new GameObject("Scrub");
             scrubGo.transform.SetParent(panel.transform, false);
             var scrubRect = scrubGo.AddComponent<RectTransform>();
@@ -204,8 +223,21 @@ namespace DreamMachine.UnityBridge
 
         public void SetDreamVisible(bool visible)
         {
-            if (_map != null) _map.gameObject.SetActive(visible);
+            if (_map != null && _map.transform.parent != null)
+                _map.transform.parent.gameObject.SetActive(visible);
             if (_scrub != null) _scrub.gameObject.SetActive(visible);
+        }
+
+        public void SetExternalTexture(Texture tex)
+        {
+            if (_map == null) return;
+            _wantsPlay = false;
+            _playWhenPrepared = false;
+            if (_player != null && _player.isPlaying) _player.Pause();
+            _map.texture = tex;
+            _map.color = tex != null ? Color.white : new Color(0.2f, 0.2f, 0.22f, 1f);
+            if (_mapAspect != null && tex != null && tex.height > 0)
+                _mapAspect.aspectRatio = (float)tex.width / tex.height;
         }
 
         public void LoadClip(string path)
@@ -238,6 +270,7 @@ namespace DreamMachine.UnityBridge
                     {
                         _map.texture = _videoRt;
                         _map.color = Color.white;
+                        if (_mapAspect != null && h > 0) _mapAspect.aspectRatio = (float)w / h;
                     }
                     if (_playWhenPrepared)
                     {

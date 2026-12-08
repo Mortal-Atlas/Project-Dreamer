@@ -14,13 +14,16 @@ namespace DreamMachine.Vision
     {
         public static string Page(string page, IndividualMindView mind, ContentImage image, PlayRateReport rate,
             string preset, bool backendReachable, string backendNote, string query, HouseholdOutingDirector outing,
-            System.Collections.Generic.IReadOnlyList<DreamRenderJob> jobs = null)
+            System.Collections.Generic.IReadOnlyList<DreamRenderJob> jobs = null,
+            NightProcessingTelemetry night = null, VisualPerceptionSettings visualSettings = null,
+            VisualPerformanceGovernor visualGovernor = null, string observatoryLabel = "")
         {
-            var sb = new StringBuilder(1400);
+            var sb = new StringBuilder(1600);
             sb.Append(mind == null ? "(no individual)" : mind.AgentId);
             sb.Append("  sim ms ").Append(mind == null ? 0 : mind.SimMs).Append('\n');
             switch (page)
             {
+                case "Vision": Vision(sb, mind, visualSettings, visualGovernor, observatoryLabel, night); break;
                 case "Libraries": Libraries(sb, mind, query); break;
                 case "Canvas": Canvas(sb, mind); break;
                 case "Bridge": Bridge(sb, mind); break;
@@ -28,10 +31,80 @@ namespace DreamMachine.Vision
                 case "Chain": Chain(sb, mind, image, outing); break;
                 default: Dream(sb, mind, image, preset, backendReachable, backendNote); break;
             }
+            if (page == "Dream" || page == "Vision" || page == "Performance")
+                AppendNightTelemetry(sb, night);
             if (page == "Dream" || page == "Performance")
                 AppendJobs(sb, jobs, backendReachable);
             if (page == "Performance") sb.AppendLine(EyeRenderBudget.CostNote);
             return sb.ToString();
+        }
+
+        static void AppendNightTelemetry(StringBuilder sb, NightProcessingTelemetry night)
+        {
+            if (night == null) return;
+            sb.Append("Day/Night pacing: mode=").Append(night.Mode)
+              .Append(" day#").Append(night.DayIndex + 1)
+              .Append(night.IsNight ? " [NIGHT/SLEEP]" : " [DAY/AWAKE]")
+              .Append(" dayDur=").Append(night.ConfiguredDaySeconds.ToString("0"))
+              .Append("s nightDur=").Append(night.ConfiguredNightSeconds.ToString("0"))
+              .Append("s");
+            if (night.MaxNightSeconds > night.ConfiguredNightSeconds + 0.5f)
+                sb.Append(" (max adaptive ").Append(night.MaxNightSeconds.ToString("0")).Append("s)");
+            sb.Append('\n');
+            if (night.IsNight)
+            {
+                sb.Append("Sleep elapsed ").Append(night.ElapsedNightSeconds.ToString("0.0"))
+                  .Append("s  remaining ").Append(night.RemainingNightSeconds.ToString("0.0"))
+                  .Append("s  cognition ").Append((night.CognitiveProgress * 100f).ToString("0"))
+                  .Append("%  internalComplete=").Append(night.InternalProcessingComplete)
+                  .Append("  reducedWorldRender=").Append(night.ReducedWorldRenderingActive)
+                  .Append('\n');
+                sb.Append("Night work: consolidation=").Append(night.ConsolidationCompletedThisNight)
+                  .Append("  plasticitySteps=").Append(night.ActivePlasticitySteps)
+                  .Append("  replaySteps=").Append(night.ExperienceReplaySteps)
+                  .Append("  dreamFrames=").Append(night.DreamFramesCompleted).Append('/').Append(night.DreamFramesTarget)
+                  .Append('\n');
+            }
+            else
+            {
+                sb.Append("Day remaining ").Append(night.RemainingDaySeconds.ToString("0.0"))
+                  .Append("s  external render queue active=").Append(night.ExternalRenderQueueActive)
+                  .Append(" (continues asynchronously after wake; never blocks waking)\n");
+            }
+        }
+
+        static void Vision(StringBuilder sb, IndividualMindView mind, VisualPerceptionSettings visualSettings,
+            VisualPerformanceGovernor visualGovernor, string observatoryLabel, NightProcessingTelemetry night)
+        {
+            sb.AppendLine("Visual Perception Observatory — channels are strictly separated by provenance:");
+            sb.Append("Active channel: ").Append(string.IsNullOrEmpty(observatoryLabel) ? "LeftEye" : observatoryLabel).Append('\n');
+            if (visualSettings != null)
+            {
+                VisualQualityProfiles.Dimensions(visualSettings.RequestedProfile, out int rw, out int rh);
+                sb.Append("Requested profile: ").Append(visualSettings.RequestedProfile).Append(" (").Append(rw).Append('x').Append(rh).Append(')')
+                  .Append("  interval=").Append(visualSettings.RequestedSamplingIntervalSeconds.ToString("0.00")).Append("s\n");
+            }
+            if (visualGovernor != null)
+            {
+                VisualQualityProfiles.Dimensions(visualGovernor.EffectiveProfile, out int ew, out int eh);
+                sb.Append("Effective profile: ").Append(visualGovernor.EffectiveProfile).Append(" (").Append(ew).Append('x').Append(eh).Append(')')
+                  .Append("  interval=").Append(visualGovernor.EffectiveSamplingIntervalSeconds.ToString("0.00")).Append("s")
+                  .Append("  degraded=").Append(visualGovernor.AdaptiveDegraded)
+                  .Append("  sleepConserve=").Append(visualGovernor.SleepReducedRendering)
+                  .Append('\n');
+                sb.Append("Governor status: ").Append(visualGovernor.DegradationReason)
+                  .Append("  camMs=").Append(visualGovernor.LastCameraRenderMs.ToString("0.00"))
+                  .Append("  wallMs=").Append(visualGovernor.LastWallFrameMs.ToString("0.0"))
+                  .Append('\n');
+            }
+            if (mind != null)
+            {
+                sb.Append("Canvas entities=").Append(mind.Entities.Count)
+                  .Append("  frames=").Append(mind.SensoryFrames.Count)
+                  .Append("  LibraryIII rows=").Append(mind.Memories.Count)
+                  .Append('\n');
+            }
+            sb.AppendLine("Note: Object-ID camera is FilterMode.Point diagnostic only and never enters learner cognition.");
         }
 
         static void AppendJobs(StringBuilder sb, System.Collections.Generic.IReadOnlyList<DreamRenderJob> jobs, bool backendReachable)

@@ -29,6 +29,11 @@ namespace DreamMachine.UnityBridge
             WorldSimulation sim = WorldSimulation.Create(freshPop, _preset, 7, restore: null);
             if (!LegacyHouseholdPresentation) sim.EnableHouseholdLife();
             if (sim.Skeleton != null) sim.Skeleton.Outing.ReciprocalVisitEnabled = true;
+            if (!Application.isBatchMode &&
+                !UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.StartsWith("InitTestScene", StringComparison.Ordinal))
+            {
+                sim.ConfigureDayNightPacing(DayNightPacingConfig.StandardFiveMinuteNight());
+            }
             return sim;
         }
 

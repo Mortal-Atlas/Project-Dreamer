@@ -341,11 +341,14 @@ namespace DreamMachine.UnityBridge
             OrbitCamera();
             BillboardLabels();
             _visionTimer += dt;
-            float visionEvery = _performance ? 0.8f : 0.45f;
-            if ((_sim.Home == null || _researchPresentation) && _achieved < 12f && _visionTimer >= visionEvery)
+            EvaluateVisualGovernor(Time.smoothDeltaTime);
+            float visionEvery = VisualGovernor.EffectiveSamplingIntervalSeconds;
+            if ((_sim.Home == null || _researchPresentation || (_hub != null && _hub.Visible)) &&
+                _achieved < 12f && _visionTimer >= visionEvery)
             {
                 _visionTimer = 0f;
-                CaptureVision();
+                if (!VisualGovernor.SleepReducedRendering)
+                    CaptureVision();
             }
             if (_achieved < 20f || (_markFrame++ % 5) == 0) RefreshElementMarks();
             RefreshHud();
@@ -358,6 +361,8 @@ namespace DreamMachine.UnityBridge
             {
                 _sun.intensity = _night ? 0.12f : 1.05f;
                 _sun.color = _night ? new Color(0.55f, 0.65f, 0.95f) : new Color(1f, 0.96f, 0.88f);
+                bool sleepReduce = _night && _sim.DayNightPacing.Enabled && _sim.DayNightPacing.Config.ReduceWorldRenderingDuringSleep;
+                _sun.shadows = (_performance || sleepReduce) ? LightShadows.None : LightShadows.Soft;
             }
             var camera = Camera.main;
             if (camera != null)
@@ -373,7 +378,9 @@ namespace DreamMachine.UnityBridge
             int prevDay = _day;
             _night = _sim.IsNight;
             _day = _sim.DayIndex;
-            _clock = _sim.SimSeconds % WorldSimulation.DayLength;
+            _clock = _sim.DayNightPacing.Enabled
+                ? _sim.DayNightPacing.CycleClockSeconds
+                : (_sim.SimSeconds % WorldSimulation.DayLength);
             if (_day > prevDay && !_night && !wasNight)
             {
                 BeginNight();
@@ -693,28 +700,38 @@ namespace DreamMachine.UnityBridge
             if (_babies.Count == 0) return;
             Actor learner = _babies[_focus];
             if (!RenderEye(learner)) return;
-            Texture preview = CaptureBinocular(learner, remember: false) ? OcularPreview(learner) : _eyeRt;
-            _hud.SetPreviews(preview, _segRt, VisionCaption());
+            CaptureBinocular(learner, remember: false, recordWaking: false, reuseExistingNaturalRender: true);
+            OcularPreview(learner);
+            if (_hud != null)
+                _hud.SetPreviews(NaturalPreviewForHud(learner), _segRt, VisionCaption());
         }
 
-        bool RenderEye(Actor baby)
+        bool RenderEye(Actor baby, bool renderObjectIds = true)
         {
-            if (_eye == null || _seg == null) return false;
+            if (_eye == null || _rightEye == null || _seg == null) return false;
             if (!TryEyeRig(baby, out Transform head, out Transform left, out Transform right)) return false;
-            ApplyEyes(baby.State?.Ocular, left, right);
+            EnsureNaturalVisualTargets();
+            OcularState state = baby.State?.Ocular;
+            ApplyEyes(state, left, right);
             AimEye(_eye, left, head);
+            AimEye(_rightEye, right, head);
             _seg.transform.SetPositionAndRotation(_eye.transform.position, _eye.transform.rotation);
             // Hide ONLY the viewer's own head/hair meshes AND all debug/UI markers ("Intent", "Element", "Dream")
             // during first-person capture so Squires never perceive debug geometry while keeping world occlusion intact.
             var hidden = HideSelfHeadRenderers(baby);
             var hiddenDebug = HideDebugMarkersForSquireVision();
+            var camSw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                _eye.Render();
-                if (_idShader != null) _seg.Render();
+                RenderEyeCameraOrClear(_eye, _leftNaturalRt, state?.LeftOpen ?? true);
+                RenderEyeCameraOrClear(_rightEye, _rightNaturalRt, state?.RightOpen ?? true);
+                BlitSideBySideStereo(_leftNaturalRt, _rightNaturalRt, _binocularCompareRt);
+                if (renderObjectIds && _idShader != null) _seg.Render();
             }
             finally
             {
+                camSw.Stop();
+                _lastEyeCameraRenderMs = camSw.Elapsed.TotalMilliseconds;
                 RestoreDebugMarkers(hiddenDebug);
                 RestoreRenderers(hidden, baby);
             }
@@ -947,17 +964,12 @@ namespace DreamMachine.UnityBridge
             Camera.main.clearFlags = CameraClearFlags.SolidColor;
             Camera.main.nearClipPlane = 0.05f;
             Camera.main.farClipPlane = 80f;
-            int w = _performance ? EyeRenderBudget.FastWidth : EyeRenderBudget.DetailWidth;
-            int h = _performance ? EyeRenderBudget.FastHeight : EyeRenderBudget.DetailHeight;
-            _eyeRt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
-            _segRt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
             _eye = new GameObject("Baby Eye").AddComponent<Camera>();
             _eye.clearFlags = CameraClearFlags.SolidColor;
             _eye.backgroundColor = new Color(0.62f, 0.78f, 0.90f);
             _eye.nearClipPlane = 0.02f;
             _eye.farClipPlane = 50f;
             _eye.fieldOfView = 72f;
-            _eye.targetTexture = _eyeRt;
             _eye.enabled = false;
             _rightEye = new GameObject("Baby Right Eye").AddComponent<Camera>();
             _rightEye.transform.SetParent(transform, false);
@@ -970,9 +982,9 @@ namespace DreamMachine.UnityBridge
             _seg.nearClipPlane = 0.02f;
             _seg.farClipPlane = 50f;
             _seg.fieldOfView = 72f;
-            _seg.targetTexture = _segRt;
             _seg.enabled = false;
             if (_idShader != null) _seg.SetReplacementShader(_idShader, "");
+            EnsureNaturalVisualTargets();
         }
 
         void BuildHud()
@@ -1011,13 +1023,9 @@ namespace DreamMachine.UnityBridge
         void TogglePerformance()
         {
             _performance = !_performance;
-            int w = _performance ? EyeRenderBudget.FastWidth : EyeRenderBudget.DetailWidth;
-            int h = _performance ? EyeRenderBudget.FastHeight : EyeRenderBudget.DetailHeight;
-            ReleasePreviewTextures();
-            _eyeRt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
-            _segRt = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear };
-            _eye.targetTexture = _eyeRt;
-            _seg.targetTexture = _segRt;
+            VisualSettings.RequestedProfile = _performance ? VisualQualityProfile.Standard : VisualQualityProfile.High;
+            EvaluateVisualGovernor(Time.unscaledDeltaTime);
+            EnsureNaturalVisualTargets();
             if (_sun != null) _sun.shadows = _performance ? LightShadows.None : LightShadows.Soft;
         }
 
@@ -1611,19 +1619,26 @@ namespace DreamMachine.UnityBridge
         void ReleasePreviewTextures()
         {
             if (_eye != null) _eye.targetTexture = null;
+            if (_rightEye != null) _rightEye.targetTexture = null;
             if (_seg != null) _seg.targetTexture = null;
-            if (_eyeRt != null)
-            {
-                _eyeRt.Release();
-                Destroy(_eyeRt);
-                _eyeRt = null;
-            }
-            if (_segRt != null)
-            {
-                _segRt.Release();
-                Destroy(_segRt);
-                _segRt = null;
-            }
+            ReleaseRt(ref _leftNaturalRt);
+            ReleaseRt(ref _rightNaturalRt);
+            ReleaseRt(ref _binocularCompareRt);
+            ReleaseRt(ref _segRt);
+            ReleaseRt(ref _stereoBlitRt);
+            ReleaseRt(ref _cognitiveThumbRt);
+            _eyeRt = null;
+            if (_cognitiveThumbTex != null) { Destroy(_cognitiveThumbTex); _cognitiveThumbTex = null; }
+            if (_recalledKeyframeTex != null) { Destroy(_recalledKeyframeTex); _recalledKeyframeTex = null; }
+            if (_imaginedPreviewTex != null) { Destroy(_imaginedPreviewTex); _imaginedPreviewTex = null; }
+        }
+
+        static void ReleaseRt(ref RenderTexture rt)
+        {
+            if (rt == null) return;
+            rt.Release();
+            Destroy(rt);
+            rt = null;
         }
 
         void ToggleSimulationTray() => _workspace?.Toggle(SimulationTrayId);

@@ -52,6 +52,25 @@ namespace DreamMachine.UnityBridge
             _hub.PlayClip = () => _hub.Play();
             _hub.PauseClip = () => _hub.Pause();
             _hub.ReplayClip = () => _hub.Replay();
+            _hub.NextVisualProfile = () =>
+            {
+                int next = ((int)VisualSettings.RequestedProfile + 1) % 4;
+                SetVisualQualityProfile((VisualQualityProfile)next);
+                RefreshResearchHub();
+            };
+            _hub.NextObservatoryChannel = () =>
+            {
+                int next = ((int)_observatoryChannel + 1) % 9;
+                SelectObservatoryChannel((ObservatoryChannel)next);
+                RefreshResearchHub();
+            };
+            _hub.NextNightMode = () =>
+            {
+                NightPacingMode cur = _sim != null ? _sim.DayNightPacing.Config.NightMode : NightPacingMode.Standard;
+                int next = ((int)cur + 1) % 5; // Accelerated -> Standard -> Extended -> Research -> Adaptive
+                SetNightPacingMode((NightPacingMode)next);
+                RefreshResearchHub();
+            };
             _renders.FindArchive = id => _sim != null && _sim.Find(id) != null ? _sim.Find(id).State.Dreams : null;
         }
 
@@ -120,16 +139,48 @@ namespace DreamMachine.UnityBridge
             string page = string.IsNullOrEmpty(_hub.Page) ? "Dream" : _hub.Page;
             var outing = _sim.Skeleton != null ? _sim.Skeleton.Outing : null;
             ServiceDreamRenders();
-            string body = ResearchHubReadout.Page(page, mind, image, _playRateReport, preset, _backendReachable, _backendNote, _hub.Query, outing, _renders.Jobs);
+            string body = ResearchHubReadout.Page(
+                page, mind, image, _playRateReport, preset, _backendReachable, _backendNote,
+                _hub.Query, outing, _renders.Jobs, GetNightTelemetry(), VisualSettings, VisualGovernor,
+                ActiveObservatoryChannel.ToString());
             string name = child.Spec != null ? child.Spec.DisplayName : mind.AgentId;
             _hub.SetBody(name + "  ·  " + page + "  ·  preset " + preset, body);
             bool dreamPage = page == "Dream";
-            _hub.SetDreamVisible(dreamPage);
+            bool visionPage = page == "Vision";
+            _hub.SetDreamVisible(dreamPage || visionPage);
+            if (visionPage)
+            {
+                if (ActiveObservatoryChannel == ObservatoryChannel.ExternalLtxDream)
+                {
+                    string clip = LatestClip(child);
+                    if (!string.IsNullOrEmpty(clip)) _hub.LoadClip(clip);
+                    else _hub.SetExternalTexture(null);
+                }
+                else
+                {
+                    if (_leftNaturalRt == null) CaptureVision();
+                    _hub.SetExternalTexture(GetObservatoryChannelTexture(ActiveObservatoryChannel));
+                }
+                return;
+            }
             if (!dreamPage) return;
             if (image.HasVisualFeatures && string.IsNullOrEmpty(LatestClip(child)))
                 _hub.SetFeatureMap(image.Rgba, image.Width, image.Height);
             else _hub.SetFeatureMap(null, 0, 0);
             _hub.LoadClip(LatestClip(child));
+        }
+
+        int CountActiveExternalRenders()
+        {
+            int active = 0;
+            var jobs = _renders.Jobs;
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                string ph = jobs[i].Phase;
+                if (ph == "queued" || ph == "submitted" || ph == "progress" || ph == "retry-wait")
+                    active++;
+            }
+            return active;
         }
 
         void ServiceDreamRenders()
