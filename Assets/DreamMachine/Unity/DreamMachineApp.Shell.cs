@@ -226,7 +226,7 @@ namespace DreamMachine.UnityBridge
             if (col != null) Destroy(col);
             ring.transform.localScale = new Vector3(0.7f, 0.02f, 0.7f);
             var rend = ring.GetComponent<Renderer>();
-            rend.material = new Material(_unlit != null ? _unlit : Shader.Find("Universal Render Pipeline/Unlit"));
+            rend.material = _unlit != null ? new Material(_unlit) : new Material(Shader.Find("Universal Render Pipeline/Unlit"));
             rend.material.color = Color.white;
             _shellRing = ring.transform;
             RefreshHouseholdShell();
