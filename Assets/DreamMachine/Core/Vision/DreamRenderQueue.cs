@@ -25,7 +25,7 @@ namespace DreamMachine.Vision
         public string Path = "/";
         public byte[] Body;
         public string ContentType = "application/json";
-        public int TimeoutMs = 800;
+        public int TimeoutMs = 4000;
     }
 
     public interface IComfyTransport
@@ -44,7 +44,7 @@ namespace DreamMachine.Vision
                 var req = (HttpWebRequest)WebRequest.Create(url);
 #pragma warning restore SYSLIB0014
                 req.Method = call.Method ?? "GET";
-                req.Timeout = Math.Clamp(call.TimeoutMs, 200, 8000);
+                req.Timeout = Math.Clamp(call.TimeoutMs, 200, 15000);
                 req.ReadWriteTimeout = req.Timeout;
                 if (call.Body != null && call.Body.Length > 0)
                 {
@@ -98,6 +98,8 @@ namespace DreamMachine.Vision
         public int ConditionWidth;
         public int ConditionHeight;
         public string Prompt = "";
+        public string OutputSubfolder = "";
+        public string OutputType = "output";
         public string UploadedName = "";
     }
 
@@ -266,7 +268,18 @@ namespace DreamMachine.Vision
                     ["sampler"] = Link("8", 0), ["sigmas"] = Link("9", 0), ["latent_image"] = Link("7", 2)
                 }),
                 ["11"] = Node("VAEDecode", new Dictionary<string, object> { ["samples"] = Link("10", 0), ["vae"] = Link("1", 2) }),
-                ["12"] = Node("SaveImage", new Dictionary<string, object> { ["images"] = Link("11", 0), ["filename_prefix"] = "dreamer/" + Safe(job.EpisodeId) })
+                ["12"] = Node("CreateVideo", new Dictionary<string, object>
+                {
+                    ["images"] = Link("11", 0),
+                    ["fps"] = job.Fps > 0f ? job.Fps : 8f
+                }),
+                ["13"] = Node("SaveVideo", new Dictionary<string, object>
+                {
+                    ["video"] = Link("12", 0),
+                    ["filename_prefix"] = "dreamer/" + Safe(job.EpisodeId),
+                    ["format"] = "mp4",
+                    ["codec"] = "h264"
+                })
             };
             return MiniJson.Stringify(new Dictionary<string, object> { ["prompt"] = prompt });
         }
@@ -448,7 +461,15 @@ namespace DreamMachine.Vision
                 case "upload": return Post("/upload/image", Multipart(job), "multipart/form-data; boundary=dreamer");
                 case "prompt": return Post("/prompt", Encoding.UTF8.GetBytes(LtxWorkflow.BuildPromptJson(job)), "application/json");
                 case "history": return Get("/history/" + job.PromptId);
-                case "download": return Get("/view?filename=" + Uri.EscapeDataString(job.UploadedName));
+                case "download":
+                {
+                    string dl = "/view?filename=" + Uri.EscapeDataString(job.UploadedName);
+                    if (!string.IsNullOrEmpty(job.OutputSubfolder))
+                        dl += "&subfolder=" + Uri.EscapeDataString(job.OutputSubfolder);
+                    if (!string.IsNullOrEmpty(job.OutputType))
+                        dl += "&type=" + Uri.EscapeDataString(job.OutputType);
+                    return new ComfyHttpCall { Method = "GET", Path = dl, TimeoutMs = 15000 };
+                }
                 default: return Get("/system_stats");
             }
         }
@@ -536,7 +557,7 @@ namespace DreamMachine.Vision
             }
             if (job.Stage == "history")
             {
-                if (text.IndexOf(job.PromptId, StringComparison.Ordinal) < 0 || text.IndexOf("success", StringComparison.Ordinal) < 0)
+                if (!TryReadHistoryResult(text, job.PromptId, out bool completed, out bool failedInBackend, out string file, out string subfolder, out string outType, out string backendError))
                 {
                     job.Progress = Math.Min(0.8f, job.Progress + 0.05f);
                     job.Phase = "progress";
@@ -545,14 +566,28 @@ namespace DreamMachine.Vision
                     else if (job.NextAttemptUnixMs == 0) job.NextAttemptUnixMs = nowMs;
                     return;
                 }
-                int nameAt = text.IndexOf("filename", StringComparison.Ordinal);
-                string file = nameAt >= 0 ? ReadJsonStringAfter(text, nameAt) : "";
+                if (failedInBackend)
+                {
+                    Fail(job, string.IsNullOrEmpty(backendError) ? "backend execution failed" : backendError);
+                    return;
+                }
+                if (!completed)
+                {
+                    job.Progress = Math.Min(0.8f, job.Progress + 0.05f);
+                    job.Phase = "progress";
+                    if (nowMs - job.NextAttemptUnixMs > 240000 && job.NextAttemptUnixMs > 0)
+                        Fail(job, "timed out after 240s");
+                    else if (job.NextAttemptUnixMs == 0) job.NextAttemptUnixMs = nowMs;
+                    return;
+                }
                 if (file.Length == 0)
                 {
                     Fail(job, "history had no output filename");
                     return;
                 }
                 job.UploadedName = file;
+                job.OutputSubfolder = subfolder;
+                job.OutputType = outType;
                 job.Stage = "download";
                 job.Progress = 0.9f;
                 return;
@@ -566,7 +601,16 @@ namespace DreamMachine.Vision
             string dir = Path.Combine(archiveRoot ?? "", LtxWorkflow.Safe(job.OwnerId));
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, LtxWorkflow.Safe(job.EpisodeId) + ".mp4");
-            File.WriteAllBytes(path, response.Body);
+            try
+            {
+                File.WriteAllBytes(path, response.Body);
+            }
+            catch (IOException)
+            {
+                string shortSha = sha.Length >= 8 ? sha.Substring(0, 8) : sha;
+                path = Path.Combine(dir, LtxWorkflow.Safe(job.EpisodeId) + "_" + shortSha + ".mp4");
+                File.WriteAllBytes(path, response.Body);
+            }
             var media = new DreamMediaReference
             {
                 ContentSha256 = sha,
@@ -689,7 +733,84 @@ namespace DreamMachine.Vision
             return false;
         }
 
-        static ComfyHttpCall Get(string path) => new ComfyHttpCall { Method = "GET", Path = path };
+        static bool TryReadHistoryResult(
+            string json, string promptId,
+            out bool completed, out bool failedInBackend,
+            out string filename, out string subfolder, out string outputType, out string backendError)
+        {
+            completed = false;
+            failedInBackend = false;
+            filename = "";
+            subfolder = "";
+            outputType = "output";
+            backendError = "";
+            if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(promptId)) return false;
+
+            object parsed = MiniJson.Parse(json);
+            if (!(parsed is Dictionary<string, object> root)) return false;
+            if (!root.TryGetValue(promptId, out object entryObj) || !(entryObj is Dictionary<string, object> entry))
+                return false;
+
+            if (entry.TryGetValue("status", out object statusObj) && statusObj is Dictionary<string, object> statusMap)
+            {
+                string statusStr = statusMap.TryGetValue("status_str", out object ss) ? MiniJson.AsString(ss) : "";
+                if (string.Equals(statusStr, "error", StringComparison.OrdinalIgnoreCase))
+                {
+                    failedInBackend = true;
+                    backendError = "comfyui status_str=error";
+                    return true;
+                }
+                bool isCompletedFlag = statusMap.TryGetValue("completed", out object compObj) && compObj is bool cb && cb;
+                if (!string.Equals(statusStr, "success", StringComparison.OrdinalIgnoreCase) && !isCompletedFlag)
+                    return false;
+            }
+            else if (json.IndexOf("success", StringComparison.Ordinal) < 0)
+            {
+                return false;
+            }
+
+            completed = true;
+            if (!entry.TryGetValue("outputs", out object outputsObj) || !(outputsObj is Dictionary<string, object> outputs))
+                return true;
+
+            string fallbackFile = "", fallbackSub = "", fallbackType = "output";
+            foreach (var nodeKv in outputs)
+            {
+                if (!(nodeKv.Value is Dictionary<string, object> nodeMap)) continue;
+                foreach (string bucket in new[] { "videos", "gifs", "images" })
+                {
+                    if (!nodeMap.TryGetValue(bucket, out object listObj) || !(listObj is List<object> items)) continue;
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        if (!(items[i] is Dictionary<string, object> itemMap)) continue;
+                        string f = itemMap.TryGetValue("filename", out object fo) ? MiniJson.AsString(fo) : "";
+                        if (string.IsNullOrEmpty(f)) continue;
+                        string sub = itemMap.TryGetValue("subfolder", out object so) ? MiniJson.AsString(so) : "";
+                        string tp = itemMap.TryGetValue("type", out object to) ? MiniJson.AsString(to) : "";
+                        if (string.IsNullOrEmpty(tp)) tp = "output";
+                        if (f.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+                        {
+                            filename = f;
+                            subfolder = sub ?? "";
+                            outputType = tp;
+                            return true;
+                        }
+                        if (string.IsNullOrEmpty(fallbackFile))
+                        {
+                            fallbackFile = f;
+                            fallbackSub = sub ?? "";
+                            fallbackType = tp;
+                        }
+                    }
+                }
+            }
+            filename = fallbackFile;
+            subfolder = fallbackSub;
+            outputType = fallbackType;
+            return true;
+        }
+
+        static ComfyHttpCall Get(string path) => new ComfyHttpCall { Method = "GET", Path = path, TimeoutMs = 4000 };
 
         static ComfyHttpCall Post(string path, byte[] body, string type) =>
             new ComfyHttpCall { Method = "POST", Path = path, Body = body, ContentType = type, TimeoutMs = 4000 };

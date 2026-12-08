@@ -58,6 +58,8 @@ namespace DreamMachine.UnityBridge
             var titleRect = _title.rectTransform;
             titleRect.anchorMin = new Vector2(0.03f, 0.93f);
             titleRect.anchorMax = new Vector2(0.97f, 0.99f);
+            titleRect.offsetMin = new Vector2(8f, 0f);
+            titleRect.offsetMax = new Vector2(-8f, 0f);
 
             var pages = Row(panel.transform, 0.86f, 0.93f);
             AddButton(pages, font, "Dream", () => Choose("Dream"));
@@ -93,6 +95,8 @@ namespace DreamMachine.UnityBridge
             var queryText = Label(queryGo.transform, font, "QueryText", 18, FontStyle.Normal);
             queryText.rectTransform.anchorMin = Vector2.zero;
             queryText.rectTransform.anchorMax = Vector2.one;
+            queryText.rectTransform.offsetMin = new Vector2(12f, 2f);
+            queryText.rectTransform.offsetMax = new Vector2(-12f, -2f);
             queryText.supportRichText = false;
             _query.textComponent = queryText;
             _query.onValueChanged.AddListener(_ => QueryChanged?.Invoke());
@@ -137,14 +141,28 @@ namespace DreamMachine.UnityBridge
             viewRect.anchorMax = Vector2.one;
             viewRect.offsetMin = Vector2.zero;
             viewRect.offsetMax = Vector2.zero;
-            viewport.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f);
-            viewport.AddComponent<Mask>().showMaskGraphic = false;
+            viewport.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
+            viewport.AddComponent<RectMask2D>();
             var content = new GameObject("Content");
             content.transform.SetParent(viewport.transform, false);
             var contentRect = content.AddComponent<RectTransform>();
             contentRect.anchorMin = new Vector2(0f, 1f);
             contentRect.anchorMax = new Vector2(1f, 1f);
-            contentRect.pivot = new Vector2(0.5f, 1f);
+            contentRect.pivot = new Vector2(0f, 1f);
+            contentRect.offsetMin = Vector2.zero;
+            contentRect.offsetMax = Vector2.zero;
+            contentRect.anchoredPosition = Vector2.zero;
+            var layout = content.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(18, 16, 8, 12);
+            layout.childAlignment = TextAnchor.UpperLeft;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            var fitter = content.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+
             _body = Label(content.transform, font, "Body", 16, FontStyle.Normal);
             _body.alignment = TextAnchor.UpperLeft;
             _body.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -153,26 +171,36 @@ namespace DreamMachine.UnityBridge
             var bodyRect = _body.rectTransform;
             bodyRect.anchorMin = new Vector2(0f, 1f);
             bodyRect.anchorMax = new Vector2(1f, 1f);
-            bodyRect.pivot = new Vector2(0.5f, 1f);
-            var fitter = _body.gameObject.AddComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            bodyRect.pivot = new Vector2(0f, 1f);
+            bodyRect.offsetMin = Vector2.zero;
+            bodyRect.offsetMax = Vector2.zero;
             scroll.viewport = viewRect;
-            scroll.content = bodyRect;
+            scroll.content = contentRect;
             gameObject.SetActive(false);
         }
 
         public void SetVisible(bool visible) => gameObject.SetActive(visible);
 
+        const int MaxBodyChars = 12000;
+
         public void SetBody(string title, string body)
         {
             if (_title != null) _title.text = title ?? "";
-            if (_body != null) _body.text = body ?? "";
+            if (_body != null)
+            {
+                string safe = body ?? "";
+                if (safe.Length > MaxBodyChars)
+                    safe = safe.Substring(0, MaxBodyChars) + "\n...[truncated to fit Unity UI.Text vertex limit]";
+                _body.text = safe;
+            }
         }
 
         public string PlaybackError = "";
         VideoPlayer _player;
         RenderTexture _videoRt;
+        bool _playWhenPrepared;
+        bool _wantsPlay;
+        float _stepTimer;
 
         public void SetDreamVisible(bool visible)
         {
@@ -188,34 +216,116 @@ namespace DreamMachine.UnityBridge
                 _player = _map.gameObject.AddComponent<VideoPlayer>();
                 _player.playOnAwake = false;
                 _player.isLooping = false;
+                _player.audioOutputMode = VideoAudioOutputMode.None;
                 _player.renderMode = VideoRenderMode.RenderTexture;
+                _player.waitForFirstFrame = true;
                 _player.errorReceived += (_, message) => PlaybackError = message;
-                _videoRt = new RenderTexture(320, 180, 0);
+                _player.prepareCompleted += vp =>
+                {
+                    int w = (int)vp.width > 0 ? (int)vp.width : 320;
+                    int h = (int)vp.height > 0 ? (int)vp.height : 180;
+                    if (_videoRt == null || _videoRt.width != w || _videoRt.height != h)
+                    {
+                        if (_videoRt != null)
+                        {
+                            _videoRt.Release();
+                            Destroy(_videoRt);
+                        }
+                        _videoRt = new RenderTexture(w, h, 0) { filterMode = FilterMode.Bilinear };
+                    }
+                    vp.targetTexture = _videoRt;
+                    if (_map != null)
+                    {
+                        _map.texture = _videoRt;
+                        _map.color = Color.white;
+                    }
+                    if (_playWhenPrepared)
+                    {
+                        _playWhenPrepared = false;
+                        _wantsPlay = true;
+                        _stepTimer = 0f;
+                        vp.Play();
+                        if (!vp.isPlaying && vp.frame < 0) vp.StepForward();
+                    }
+                };
+                _videoRt = new RenderTexture(320, 180, 0) { filterMode = FilterMode.Bilinear };
                 _player.targetTexture = _videoRt;
             }
-            if (_player.url == path) return;
-            _player.url = path;
-            _player.Prepare();
             _map.texture = _videoRt;
             _map.color = Color.white;
+            if (_player.url == path) return;
+            _playWhenPrepared = false;
+            _wantsPlay = false;
+            _player.url = path;
+            _player.Prepare();
         }
 
         public void Play()
         {
             if (_player == null) return;
+            if (_map != null && _videoRt != null)
+            {
+                _map.texture = _videoRt;
+                _map.color = Color.white;
+            }
+            if (!_player.isPrepared)
+            {
+                _playWhenPrepared = true;
+                _wantsPlay = true;
+                _player.Prepare();
+                return;
+            }
+            _playWhenPrepared = false;
+            _wantsPlay = true;
+            _stepTimer = 0f;
             _player.Play();
+            if (!_player.isPlaying && _player.frame < 0) _player.StepForward();
         }
 
         public void Pause()
         {
+            _playWhenPrepared = false;
+            _wantsPlay = false;
             if (_player != null) _player.Pause();
         }
 
         public void Replay()
         {
             if (_player == null) return;
+            if (!_player.isPrepared)
+            {
+                _playWhenPrepared = true;
+                _wantsPlay = true;
+                _player.Prepare();
+                return;
+            }
+            _wantsPlay = true;
+            _stepTimer = 0f;
             _player.time = 0;
             _player.Play();
+            if (!_player.isPlaying && _player.frame < 0) _player.StepForward();
+        }
+
+        void Update()
+        {
+            if (_player == null || !_player.isPrepared) return;
+            if (_scrub != null && _player.frameCount > 1 && _player.frame >= 0)
+                _scrub.SetValueWithoutNotify(Mathf.Clamp01((float)_player.frame / (_player.frameCount - 1)));
+            if (_wantsPlay && !_player.isPlaying && _player.frameCount > 0)
+            {
+                float interval = 1f / Mathf.Max(1f, _player.frameRate);
+                _stepTimer += Time.unscaledDeltaTime;
+                if (_stepTimer >= interval)
+                {
+                    _stepTimer -= interval;
+                    if (_player.frame >= (long)_player.frameCount - 1)
+                    {
+                        if (_player.isLooping) _player.time = 0;
+                        else { _wantsPlay = false; return; }
+                    }
+                    _player.StepForward();
+                }
+            }
         }
 
         public void Scrub(float unit)
@@ -227,7 +337,7 @@ namespace DreamMachine.UnityBridge
         public void SetFeatureMap(byte[] rgba, int width, int height)
         {
             if (_map == null) return;
-            if (_player != null && _player.isPlaying) return;
+            if (_player != null && (_player.isPlaying || !string.IsNullOrEmpty(_player.url))) return;
             if (rgba == null || width <= 0 || height <= 0 || rgba.Length < width * height * 4)
             {
                 _map.texture = null;
@@ -250,6 +360,11 @@ namespace DreamMachine.UnityBridge
         void OnDestroy()
         {
             if (_texture != null) Destroy(_texture);
+            if (_videoRt != null)
+            {
+                _videoRt.Release();
+                Destroy(_videoRt);
+            }
         }
 
         void Choose(string page)

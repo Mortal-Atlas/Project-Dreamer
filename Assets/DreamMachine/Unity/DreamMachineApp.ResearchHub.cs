@@ -23,6 +23,9 @@ namespace DreamMachine.UnityBridge
         float _nextRenderService;
         readonly DreamRenderQueue _renders = new DreamRenderQueue();
         readonly HttpComfyTransport _comfy = new HttpComfyTransport();
+        readonly object _probeLock = new object();
+        bool _probeInFlight;
+        ComfyUiProbeResult _pendingProbeResult;
         const string RenderProbeUrl = "http://127.0.0.1:8197";
 
         void BuildResearchHub()
@@ -56,20 +59,53 @@ namespace DreamMachine.UnityBridge
         {
             if (_hub == null) return;
             _hub.SetVisible(!_hub.Visible);
-            if (_hub.Visible) RefreshResearchHub();
+            if (_hub.Visible)
+            {
+                if (string.Equals(_backendNote, "not probed", StringComparison.Ordinal))
+                    ProbeRenderBackend();
+                else RefreshResearchHub();
+            }
         }
 
         void ProbeRenderBackend()
         {
-            ComfyUiProbeResult probe = DreamMediaVerifier.ProbeLocalComfyUiStatus(RenderProbeUrl, 250);
-            _backendReachable = probe.Reachable;
-            _backendNote = probe.Reachable ? probe.DiagnosticMessage : "unavailable. " + probe.DiagnosticMessage;
+            lock (_probeLock)
+            {
+                if (_probeInFlight) return;
+                _probeInFlight = true;
+            }
+            _backendNote = "probing...";
+            string probeUrl = RenderProbeUrl;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                ComfyUiProbeResult res = DreamMediaVerifier.ProbeLocalComfyUiStatus(probeUrl, 3000);
+                lock (_probeLock)
+                {
+                    _pendingProbeResult = res;
+                    _probeInFlight = false;
+                }
+            });
             RefreshResearchHub();
+        }
+
+        bool PumpBackendProbe()
+        {
+            ComfyUiProbeResult res;
+            lock (_probeLock)
+            {
+                res = _pendingProbeResult;
+                _pendingProbeResult = null;
+            }
+            if (res == null) return false;
+            _backendReachable = res.Reachable;
+            _backendNote = res.Reachable ? res.DiagnosticMessage : "unavailable. " + res.DiagnosticMessage;
+            return true;
         }
 
         void RefreshResearchHub()
         {
             if (_hub == null || !_hub.Visible || _sim == null) return;
+            PumpBackendProbe();
             if (_sim.Children.Count == 0)
             {
                 _hub.SetBody("Research hub", "No individuals in this world.");
@@ -99,6 +135,7 @@ namespace DreamMachine.UnityBridge
         void ServiceDreamRenders()
         {
             if (_sim == null) return;
+            PumpBackendProbe();
             if (string.IsNullOrEmpty(_renderRoot))
                 _renderRoot = System.IO.Path.Combine(Application.persistentDataPath, "dream-renders");
             _renders.Preset = DreamRenderPresets.Names[Math.Abs(_presetIndex) % DreamRenderPresets.Names.Length];
