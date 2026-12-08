@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using DreamMachine.Util;
 
 namespace DreamMachine.Vision
@@ -274,13 +275,14 @@ namespace DreamMachine.Vision
         public float RetentionScore;
         public string LinkedMemoryId = "";
         public string PngBase64 = "";
+        public string DiskPath = "";
         public float[] VisualFeatures = new float[16];
 
         public Dictionary<string, object> ToData()
         {
             var featList = new List<object>(VisualFeatures.Length);
             for (int i = 0; i < VisualFeatures.Length; i++) featList.Add(VisualFeatures[i]);
-            return new Dictionary<string, object>
+            var data = new Dictionary<string, object>
             {
                 { "id", KeyframeId ?? "" },
                 { "simMs", SimMs },
@@ -299,6 +301,8 @@ namespace DreamMachine.Vision
                 { "png", PngBase64 ?? "" },
                 { "feat", featList }
             };
+            if (!string.IsNullOrEmpty(DiskPath)) data["disk"] = DiskPath;
+            return data;
         }
 
         public static VisualKeyframeRecord FromData(Dictionary<string, object> d)
@@ -320,7 +324,8 @@ namespace DreamMachine.Vision
                 EpisodicSignificance = d.TryGetValue("epi", out object ep) ? MiniJson.AsFloat(ep) : 0f,
                 RetentionScore = d.TryGetValue("ret", out object rt) ? MiniJson.AsFloat(rt) : 0f,
                 LinkedMemoryId = d.TryGetValue("memId", out object mid) ? MiniJson.AsString(mid) : "",
-                PngBase64 = d.TryGetValue("png", out object pn) ? MiniJson.AsString(pn) : ""
+                PngBase64 = d.TryGetValue("png", out object pn) ? MiniJson.AsString(pn) : "",
+                DiskPath = d.TryGetValue("disk", out object dk) ? MiniJson.AsString(dk) : ""
             };
             if (d.TryGetValue("feat", out object fo) && fo is List<object> fl)
             {
@@ -341,6 +346,9 @@ namespace DreamMachine.Vision
         public const int MaxCapacity = 24;
         public const int StoredThumbWidth = 160;
         public const int StoredThumbHeight = 90;
+        public const int SalientWidth = 320;
+        public const int SalientHeight = 180;
+        public const int DefaultByteBudget = 8 * 1024 * 1024;
         public const float MinRetentionScore = 0.28f;
 
         public readonly List<VisualKeyframeRecord> Keyframes = new List<VisualKeyframeRecord>();
@@ -435,6 +443,96 @@ namespace DreamMachine.Vision
             Keyframes.Add(retained);
             TotalRetainedCount++;
             return true;
+        }
+
+        public bool TryRetainSalientKeyframe(
+            byte[] naturalRgba, int srcWidth, int srcHeight, long simMs, int day,
+            VisualQualityProfile profile, float attentionSalience, float emotionalRelevance,
+            float episodicSignificance, string linkedMemoryId, out VisualKeyframeRecord retained)
+        {
+            retained = null;
+            int before = Keyframes.Count;
+            if (!TryRetainKeyframe(naturalRgba, srcWidth, srcHeight, simMs, day, profile,
+                attentionSalience, emotionalRelevance, episodicSignificance, linkedMemoryId, out retained))
+                return false;
+            if (retained == null || retained.RetentionScore < 0.75f) return true;
+            byte[] wide = NaturalVisionExtractor.DownsampleRgba(naturalRgba, srcWidth, srcHeight, SalientWidth, SalientHeight);
+            byte[] png = DreamMediaVerifier.EncodeValidRgbaPng(SalientWidth, SalientHeight, wide);
+            retained.StoredWidth = SalientWidth;
+            retained.StoredHeight = SalientHeight;
+            retained.PngBase64 = Convert.ToBase64String(png);
+            retained.ProfileUsed = profile + "+salient";
+            return Keyframes.Count >= before;
+        }
+
+        public int EstimatedBytes()
+        {
+            int bytes = 0;
+            for (int i = 0; i < Keyframes.Count; i++)
+            {
+                string png = Keyframes[i].PngBase64;
+                if (!string.IsNullOrEmpty(png)) bytes += (png.Length * 3) / 4;
+            }
+            return bytes;
+        }
+
+        public int EvictForByteBudget(int maxBytes)
+        {
+            int removed = 0;
+            while (Keyframes.Count > 1 && EstimatedBytes() > maxBytes)
+            {
+                int evict = 0;
+                float lowest = float.MaxValue;
+                for (int i = 0; i < Keyframes.Count - 1; i++)
+                {
+                    if (Keyframes[i].RetentionScore < lowest)
+                    {
+                        lowest = Keyframes[i].RetentionScore;
+                        evict = i;
+                    }
+                }
+                Keyframes.RemoveAt(evict);
+                removed++;
+            }
+            return removed;
+        }
+
+        public void SpillToDirectoryAsync(string directory, Action<int> onDone)
+        {
+            var copies = new List<KeyValuePair<string, byte[]>>();
+            for (int i = 0; i < Keyframes.Count; i++)
+            {
+                VisualKeyframeRecord rec = Keyframes[i];
+                if (string.IsNullOrEmpty(rec.PngBase64)) continue;
+                try { copies.Add(new KeyValuePair<string, byte[]>(rec.KeyframeId, Convert.FromBase64String(rec.PngBase64))); }
+                catch (FormatException) { }
+            }
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                int written = 0;
+                try
+                {
+                    if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                    for (int i = 0; i < copies.Count; i++)
+                    {
+                        string path = Path.Combine(directory, SafeFile(copies[i].Key) + ".png");
+                        File.WriteAllBytes(path, copies[i].Value);
+                        written++;
+                    }
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                onDone?.Invoke(written);
+            });
+        }
+
+        static string SafeFile(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "frame";
+            var chars = value.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+                if (!char.IsLetterOrDigit(chars[i]) && chars[i] != '-' && chars[i] != '_') chars[i] = '_';
+            return new string(chars);
         }
 
         public Dictionary<string, object> ToData()

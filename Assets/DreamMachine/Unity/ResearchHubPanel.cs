@@ -367,6 +367,53 @@ namespace DreamMachine.UnityBridge
             _player.time = Mathf.Clamp01(unit) * _player.length;
         }
 
+        RawImage _recalledView;
+        RawImage _imaginedView;
+        Texture2D _recalledTex;
+        Texture2D _imaginedTex;
+
+        public void SetProvenanceFrames(byte[] recalled, int rw, int rh, byte[] imagined, int iw, int ih)
+        {
+            if (_map == null) return;
+            EnsureColumn(_map.transform.parent, ref _recalledView, 0f, "RECALLED");
+            EnsureColumn(_map.transform.parent, ref _imaginedView, 0.34f, "IMAGINED");
+            ShowColumn(_recalledView, ref _recalledTex, recalled, rw, rh);
+            ShowColumn(_imaginedView, ref _imaginedTex, imagined, iw, ih);
+        }
+
+        static void EnsureColumn(Transform parent, ref RawImage view, float x, string caption)
+        {
+            if (view != null || parent == null) return;
+            var go = new GameObject(caption);
+            go.transform.SetParent(parent, false);
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = new Vector2(x, 0f);
+            rect.anchorMax = new Vector2(x + 0.32f, 1f);
+            rect.offsetMin = new Vector2(4f, 4f);
+            rect.offsetMax = new Vector2(-4f, -4f);
+            view = go.AddComponent<RawImage>();
+            view.color = new Color(0.15f, 0.16f, 0.18f, 1f);
+        }
+
+        static void ShowColumn(RawImage view, ref Texture2D tex, byte[] rgba, int width, int height)
+        {
+            if (view == null) return;
+            if (rgba == null || width <= 0 || height <= 0 || rgba.Length < width * height * 4)
+            {
+                view.texture = null;
+                return;
+            }
+            if (tex == null || tex.width != width || tex.height != height)
+            {
+                if (tex != null) UnityEngine.Object.Destroy(tex);
+                tex = new Texture2D(width, height, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            }
+            tex.LoadRawTextureData(rgba);
+            tex.Apply(false, false);
+            view.texture = tex;
+            view.color = Color.white;
+        }
+
         public void SetFeatureMap(byte[] rgba, int width, int height)
         {
             if (_map == null) return;

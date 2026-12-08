@@ -146,9 +146,8 @@ namespace DreamMachine.Vision
             DreamRenderQualityConfig cfg = Create(preset);
             string size = cfg.Width + "x" + cfg.Height + " @" + cfg.Fps + "fps " + cfg.DurationSeconds.ToString("0.0") + "s preset " + cfg.QualityPreset + ". ";
             if (!hasImage)
-                return size + "Not queued. A text prompt cannot condition LTX without VisualFeatures. Status: unavailable. " + OwnerSteps;
-            return size + "The external job may use the VisualFeatures map as the image condition. The preset does not change the Squire's frames. "
-                + "This note is not a completed video. " + OwnerSteps;
+                return size + "Not queued. LTX is not started without an imagined frame. Status: unavailable.";
+            return size + "Conditioning image is the imagined composite. The text prompt does not replace it. This note is not a completed video.";
         }
     }
 }
