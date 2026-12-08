@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Video;
 
 namespace DreamMachine.UnityBridge
 {
@@ -16,11 +17,16 @@ namespace DreamMachine.UnityBridge
         public Action Probe;
         public Action NextPreset;
         public Action QueryChanged;
+        public Action TestRender;
+        public Action PlayClip;
+        public Action PauseClip;
+        public Action ReplayClip;
 
         Text _body;
         Text _title;
         RawImage _map;
         InputField _query;
+        Slider _scrub;
         Texture2D _texture;
 
         public string Query => _query != null ? _query.text : "";
@@ -42,10 +48,10 @@ namespace DreamMachine.UnityBridge
             var panel = new GameObject("Panel");
             panel.transform.SetParent(canvasGo.transform, false);
             var rect = panel.AddComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0.012f, 0.04f);
-            rect.anchorMax = new Vector2(0.40f, 0.78f);
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
+            rect.anchorMin = new Vector2(0.02f, 0.04f);
+            rect.anchorMax = new Vector2(0.42f, 0.78f);
+            rect.offsetMin = new Vector2(8f, 8f);
+            rect.offsetMax = new Vector2(-8f, -8f);
             panel.AddComponent<Image>().color = new Color(0.06f, 0.07f, 0.09f, 0.94f);
 
             _title = Label(panel.transform, font, "Title", 22, FontStyle.Bold);
@@ -66,14 +72,20 @@ namespace DreamMachine.UnityBridge
             AddButton(tools, font, "Next person", () => NextPerson?.Invoke());
             AddButton(tools, font, "Probe render", () => Probe?.Invoke());
             AddButton(tools, font, "Preset", () => NextPreset?.Invoke());
+            AddButton(tools, font, "Test render", () => TestRender?.Invoke());
             AddButton(tools, font, "Close", () => Closed?.Invoke());
             Spread(tools);
+            var play = Row(panel.transform, 0.72f, 0.79f);
+            AddButton(play, font, "Play", () => PlayClip?.Invoke());
+            AddButton(play, font, "Pause", () => PauseClip?.Invoke());
+            AddButton(play, font, "Replay", () => ReplayClip?.Invoke());
+            Spread(play);
 
             var queryGo = new GameObject("Query");
             queryGo.transform.SetParent(panel.transform, false);
             var queryRect = queryGo.AddComponent<RectTransform>();
-            queryRect.anchorMin = new Vector2(0.03f, 0.73f);
-            queryRect.anchorMax = new Vector2(0.97f, 0.79f);
+            queryRect.anchorMin = new Vector2(0.03f, 0.66f);
+            queryRect.anchorMax = new Vector2(0.97f, 0.72f);
             queryRect.offsetMin = Vector2.zero;
             queryRect.offsetMax = Vector2.zero;
             queryGo.AddComponent<Image>().color = new Color(0.12f, 0.13f, 0.16f, 1f);
@@ -88,19 +100,31 @@ namespace DreamMachine.UnityBridge
             var mapGo = new GameObject("FeatureMap");
             mapGo.transform.SetParent(panel.transform, false);
             var mapRect = mapGo.AddComponent<RectTransform>();
-            mapRect.anchorMin = new Vector2(0.03f, 0.58f);
-            mapRect.anchorMax = new Vector2(0.97f, 0.72f);
+            mapRect.anchorMin = new Vector2(0.04f, 0.46f);
+            mapRect.anchorMax = new Vector2(0.96f, 0.65f);
             mapRect.offsetMin = Vector2.zero;
             mapRect.offsetMax = Vector2.zero;
             _map = mapGo.AddComponent<RawImage>();
             _map.color = new Color(0.2f, 0.2f, 0.22f, 1f);
             _map.texture = null;
+            var scrubGo = new GameObject("Scrub");
+            scrubGo.transform.SetParent(panel.transform, false);
+            var scrubRect = scrubGo.AddComponent<RectTransform>();
+            scrubRect.anchorMin = new Vector2(0.04f, 0.42f);
+            scrubRect.anchorMax = new Vector2(0.96f, 0.46f);
+            scrubRect.offsetMin = Vector2.zero;
+            scrubRect.offsetMax = Vector2.zero;
+            scrubGo.AddComponent<Image>().color = new Color(0.15f, 0.16f, 0.18f, 1f);
+            _scrub = scrubGo.AddComponent<Slider>();
+            _scrub.targetGraphic = scrubGo.GetComponent<Image>();
+            _scrub.onValueChanged.AddListener(Scrub);
+            _scrub.gameObject.SetActive(false);
 
             var scrollGo = new GameObject("Scroll");
             scrollGo.transform.SetParent(panel.transform, false);
             var scrollRect = scrollGo.AddComponent<RectTransform>();
-            scrollRect.anchorMin = new Vector2(0.03f, 0.02f);
-            scrollRect.anchorMax = new Vector2(0.97f, 0.57f);
+            scrollRect.anchorMin = new Vector2(0.04f, 0.02f);
+            scrollRect.anchorMax = new Vector2(0.96f, 0.41f);
             scrollRect.offsetMin = Vector2.zero;
             scrollRect.offsetMax = Vector2.zero;
             var scroll = scrollGo.AddComponent<ScrollRect>();
@@ -146,9 +170,64 @@ namespace DreamMachine.UnityBridge
             if (_body != null) _body.text = body ?? "";
         }
 
+        public string PlaybackError = "";
+        VideoPlayer _player;
+        RenderTexture _videoRt;
+
+        public void SetDreamVisible(bool visible)
+        {
+            if (_map != null) _map.gameObject.SetActive(visible);
+            if (_scrub != null) _scrub.gameObject.SetActive(visible);
+        }
+
+        public void LoadClip(string path)
+        {
+            if (_map == null || string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return;
+            if (_player == null)
+            {
+                _player = _map.gameObject.AddComponent<VideoPlayer>();
+                _player.playOnAwake = false;
+                _player.isLooping = false;
+                _player.renderMode = VideoRenderMode.RenderTexture;
+                _player.errorReceived += (_, message) => PlaybackError = message;
+                _videoRt = new RenderTexture(320, 180, 0);
+                _player.targetTexture = _videoRt;
+            }
+            if (_player.url == path) return;
+            _player.url = path;
+            _player.Prepare();
+            _map.texture = _videoRt;
+            _map.color = Color.white;
+        }
+
+        public void Play()
+        {
+            if (_player == null) return;
+            _player.Play();
+        }
+
+        public void Pause()
+        {
+            if (_player != null) _player.Pause();
+        }
+
+        public void Replay()
+        {
+            if (_player == null) return;
+            _player.time = 0;
+            _player.Play();
+        }
+
+        public void Scrub(float unit)
+        {
+            if (_player == null || _player.length <= 0.01) return;
+            _player.time = Mathf.Clamp01(unit) * _player.length;
+        }
+
         public void SetFeatureMap(byte[] rgba, int width, int height)
         {
             if (_map == null) return;
+            if (_player != null && _player.isPlaying) return;
             if (rgba == null || width <= 0 || height <= 0 || rgba.Length < width * height * 4)
             {
                 _map.texture = null;
@@ -159,7 +238,7 @@ namespace DreamMachine.UnityBridge
             {
                 if (_texture != null) Destroy(_texture);
                 _texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
-                _texture.filterMode = FilterMode.Point;
+                _texture.filterMode = FilterMode.Bilinear;
                 _texture.wrapMode = TextureWrapMode.Clamp;
             }
             _texture.LoadRawTextureData(rgba);
@@ -230,8 +309,8 @@ namespace DreamMachine.UnityBridge
             var rect = go.AddComponent<RectTransform>();
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(6f, 0f);
-            rect.offsetMax = new Vector2(-6f, 0f);
+            rect.offsetMin = new Vector2(16f, 2f);
+            rect.offsetMax = new Vector2(-12f, -2f);
             var text = go.AddComponent<Text>();
             text.font = font;
             text.fontSize = size;

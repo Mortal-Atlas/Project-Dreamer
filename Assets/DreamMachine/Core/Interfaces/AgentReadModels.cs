@@ -156,10 +156,29 @@ namespace DreamMachine.Interfaces
         public bool LibraryThree;
     }
 
+    public sealed class PerceivedPatchView
+    {
+        public string ObjectId = "";
+        public string Source = "";
+        public float BoundX;
+        public float BoundY;
+        public float BoundW;
+        public float BoundH;
+        public float WorldX;
+        public float WorldY;
+        public float WorldZ;
+        public bool HasColor;
+        public byte R;
+        public byte G;
+        public byte B;
+        public readonly List<string> Missing = new List<string>();
+    }
+
     public sealed class IndividualMindView
     {
         public string AgentId = "";
         public long SimMs;
+        public readonly List<PerceivedPatchView> PerceivedPatches = new List<PerceivedPatchView>();
         public readonly List<SensoryFrameView> SensoryFrames = new List<SensoryFrameView>();
         public readonly List<EntityIdentityView> Entities = new List<EntityIdentityView>();
         public readonly List<SpatialRelationView> SpatialRelations = new List<SpatialRelationView>();
@@ -394,6 +413,38 @@ namespace DreamMachine.Interfaces
                 }
             }
 
+            if (state.Observations != null)
+            {
+                for (int i = 0; i < state.Observations.Count && view.PerceivedPatches.Count < 24; i++)
+                {
+                    VisualObservation obs = state.Observations[i];
+                    if (obs == null) continue;
+                    var patch = new PerceivedPatchView
+                    {
+                        ObjectId = obs.ObjectId ?? "",
+                        Source = obs.Source ?? "",
+                        BoundX = obs.BoundX,
+                        BoundY = obs.BoundY,
+                        BoundW = obs.BoundW,
+                        BoundH = obs.BoundH,
+                        WorldX = obs.WorldX,
+                        WorldY = obs.WorldY,
+                        WorldZ = obs.WorldZ
+                    };
+                    if (TryRgb(obs.Color, out byte rr, out byte gg, out byte bb))
+                    {
+                        patch.HasColor = true;
+                        patch.R = rr;
+                        patch.G = gg;
+                        patch.B = bb;
+                    }
+                    else patch.Missing.Add("perceived-color");
+                    if (patch.BoundW <= 0f || patch.BoundH <= 0f) patch.Missing.Add("perceived-bounds");
+                    view.PerceivedPatches.Add(patch);
+                }
+            }
+            else view.Dream.Missing.Add("perceived-frames");
+
             view.Checkpoint = new CheckpointCognitiveView
             {
                 Callosum = state.Callosum != null,
@@ -468,6 +519,18 @@ namespace DreamMachine.Interfaces
             var copy = new float[src.Length];
             System.Array.Copy(src, copy, src.Length);
             return copy;
+        }
+
+        static bool TryRgb(string hex, out byte r, out byte g, out byte b)
+        {
+            r = g = b = 0;
+            if (hex == null || hex.Length != 7 || hex[0] != '#') return false;
+            if (!int.TryParse(hex.Substring(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int rgb))
+                return false;
+            r = (byte)(rgb >> 16);
+            g = (byte)(rgb >> 8);
+            b = (byte)rgb;
+            return true;
         }
 
         public static string MapRender(DreamRenderStatus status)

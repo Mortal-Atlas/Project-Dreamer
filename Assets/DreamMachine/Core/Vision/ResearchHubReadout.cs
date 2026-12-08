@@ -13,7 +13,8 @@ namespace DreamMachine.Vision
     public static class ResearchHubReadout
     {
         public static string Page(string page, IndividualMindView mind, ContentImage image, PlayRateReport rate,
-            string preset, bool backendReachable, string backendNote, string query, HouseholdOutingDirector outing)
+            string preset, bool backendReachable, string backendNote, string query, HouseholdOutingDirector outing,
+            System.Collections.Generic.IReadOnlyList<DreamRenderJob> jobs = null)
         {
             var sb = new StringBuilder(1400);
             sb.Append(mind == null ? "(no individual)" : mind.AgentId);
@@ -27,7 +28,32 @@ namespace DreamMachine.Vision
                 case "Chain": Chain(sb, mind, image, outing); break;
                 default: Dream(sb, mind, image, preset, backendReachable, backendNote); break;
             }
+            if (page == "Dream" || page == "Performance")
+                AppendJobs(sb, jobs, backendReachable);
+            if (page == "Performance") sb.AppendLine(EyeRenderBudget.CostNote);
             return sb.ToString();
+        }
+
+        static void AppendJobs(StringBuilder sb, System.Collections.Generic.IReadOnlyList<DreamRenderJob> jobs, bool backendReachable)
+        {
+            int queued = 0;
+            int playable = 0;
+            if (jobs != null)
+            {
+                for (int i = 0; i < jobs.Count; i++)
+                {
+                    DreamRenderJob job = jobs[i];
+                    if (job.Phase == "queued" || job.Phase == "submitted" || job.Phase == "progress" || job.Phase == "retry-wait") queued++;
+                    if (job.Phase == "complete") playable++;
+                    sb.Append(job.Phase).Append(' ').Append((job.Progress * 100f).ToString("0")).Append("% ");
+                    sb.Append(job.EpisodeId).Append(" retries=").Append(job.Retries);
+                    if (job.Diagnostic) sb.Append(" diagnostic");
+                    if (!string.IsNullOrEmpty(job.Error)) sb.Append(" ").Append(job.Error);
+                    sb.Append('\n');
+                }
+            }
+            string cause = DreamRenderQueue.UnavailableCause(backendReachable, queued, playable);
+            if (cause.Length > 0) sb.AppendLine(cause);
         }
 
         public static string FormatTransfer(float experimental, float control)
