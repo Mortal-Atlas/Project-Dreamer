@@ -312,7 +312,7 @@ namespace DreamMachine.Vision
                 var req = (HttpWebRequest)WebRequest.Create(url);
 #pragma warning restore SYSLIB0014
                 req.Method = "GET";
-                req.Timeout = Math.Clamp(timeoutMs, 100, 3000);
+                req.Timeout = Math.Clamp(timeoutMs, 100, 5000);
                 req.ReadWriteTimeout = req.Timeout;
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 {

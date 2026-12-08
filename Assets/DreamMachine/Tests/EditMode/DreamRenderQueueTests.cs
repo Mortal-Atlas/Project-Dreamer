@@ -106,6 +106,11 @@ namespace DreamMachine.Tests
             StringAssert.Contains("320", json);
             StringAssert.Contains(LtxWorkflow.KnownCheckpoint, json);
             StringAssert.Contains("LoadImage", json);
+            StringAssert.Contains("CreateVideo", json);
+            StringAssert.Contains("SaveVideo", json);
+            StringAssert.Contains("\"mp4\"", json);
+            StringAssert.Contains("\"h264\"", json);
+            StringAssert.DoesNotContain("SaveImage", json);
             Assert.AreEqual("deferred: vram free below 1.5GB on an 8GB GPU", LtxWorkflow.ResourceBlock(512L * 1024L * 1024L, 8L * 1024L * 1024L * 1024L));
             Assert.AreEqual(256 * 144, EyeRenderBudget.Pixels(true));
             Assert.Greater(EyeRenderBudget.Pixels(true), EyeRenderBudget.PreviousFastPixels);
@@ -143,6 +148,8 @@ namespace DreamMachine.Tests
                 Assert.IsTrue(DreamPlaybackCatalog.TryLoad(reloaded, out loadedFrames, out _, out loadError), loadError);
                 Assert.AreEqual(16, loadedFrames);
                 Assert.AreEqual("ltx-video", restored.Episodes[0].Media[restored.Episodes[0].Media.Count - 1].MediaKind);
+                StringAssert.Contains("subfolder=dreamer", server.LastViewQuery);
+                StringAssert.Contains("type=output", server.LastViewQuery);
             }
         }
 
@@ -183,6 +190,7 @@ namespace DreamMachine.Tests
             readonly HttpListener _listener = new HttpListener();
             readonly byte[] _mp4;
             Thread _thread;
+            public string LastViewQuery = "";
             public MockComfy(int port, byte[] mp4)
             {
                 _mp4 = mp4;
@@ -216,9 +224,10 @@ namespace DreamMachine.Tests
                     else if (path == "/prompt")
                         body = Encoding.UTF8.GetBytes("{\"prompt_id\":\"job1\"}");
                     else if (path.StartsWith("/history"))
-                        body = Encoding.UTF8.GetBytes("{\"job1\":{\"status\":{\"status_str\":\"success\"},\"outputs\":{\"12\":{\"images\":[{\"filename\":\"clip.mp4\"}]}}}}");
+                        body = Encoding.UTF8.GetBytes("{\"job1\":{\"status\":{\"status_str\":\"success\",\"completed\":true},\"outputs\":{\"13\":{\"images\":[{\"filename\":\"son_dream_1_1_00001_.mp4\",\"subfolder\":\"dreamer\",\"type\":\"output\"}]}}}}");
                     else
                     {
+                        LastViewQuery = context.Request.Url.Query ?? "";
                         body = _mp4;
                         type = "video/mp4";
                     }
@@ -231,8 +240,8 @@ namespace DreamMachine.Tests
             }
             public void Dispose()
             {
-                _listener.Stop();
-                _listener.Close();
+                try { _listener.Stop(); } catch { }
+                try { _listener.Close(); } catch { }
             }
         }
     }
