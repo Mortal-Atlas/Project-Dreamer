@@ -1,4 +1,6 @@
+using DreamMachine.Sim;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace DreamMachine.UnityBridge
 {
@@ -16,5 +18,32 @@ namespace DreamMachine.UnityBridge
         public const int Title = 18;
         public const int Body = 15;
         public const int Button = 14;
+    }
+
+    public sealed class ShellWindowHandle : MonoBehaviour, IBeginDragHandler, IDragHandler
+    {
+        public RectTransform Target;
+        public bool Resize;
+
+        public void OnBeginDrag(PointerEventData eventData) { }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (Target == null) return;
+            float scale = 1f;
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null && canvas.scaleFactor > 0.01f) scale = canvas.scaleFactor;
+            Vector2 delta = eventData.delta / scale;
+            if (Resize)
+            {
+                HouseholdShellText.Resize(Target.sizeDelta.x, Target.sizeDelta.y, delta.x, -delta.y, 220f, 180f, 720f, 900f, out float w, out float h);
+                Target.sizeDelta = new Vector2(w, h);
+            }
+            else
+            {
+                HouseholdShellText.Move(Target.anchoredPosition.x, Target.anchoredPosition.y, delta.x, delta.y, -1600f, 40f, -900f, 40f, out float x, out float y);
+                Target.anchoredPosition = new Vector2(x, y);
+            }
+        }
     }
 }

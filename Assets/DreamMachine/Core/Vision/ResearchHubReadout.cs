@@ -28,6 +28,13 @@ namespace DreamMachine.Vision
                 case "Canvas": Canvas(sb, mind); break;
                 case "Bridge": Bridge(sb, mind); break;
                 case "Performance": Performance(sb, rate); break;
+                case "Atlas":
+                case "Experiments":
+                case "Practice":
+                case "Diagnostics":
+                case "Wetware":
+                    sb.AppendLine(HouseholdShellText.Workstation(page));
+                    break;
                 case "Chain": Chain(sb, mind, image, outing); break;
                 default: Dream(sb, mind, image, preset, backendReachable, backendNote); break;
             }

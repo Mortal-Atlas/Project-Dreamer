@@ -1365,6 +1365,7 @@ namespace DreamMachine.UnityBridge
         {
             if (Camera.main == null || _babies.Count == 0) return;
             DreamInput.Sample();
+            if (_shellClock != null && (_shellCamera == "Free" || _shellCamera == "Eyes")) return;
             bool overUi = false;
             if (EventSystem.current != null)
             {
