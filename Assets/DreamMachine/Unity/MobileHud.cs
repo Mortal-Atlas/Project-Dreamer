@@ -144,6 +144,12 @@ namespace DreamMachine.UnityBridge
 
         public void ShowResearch(bool visible) => _board.gameObject.SetActive(visible);
 
+        public void UseUnifiedShell()
+        {
+            ShowResearch(false);
+            if (_persistentActions != null) _persistentActions.gameObject.SetActive(false);
+        }
+
         public Button AddActionButton(string name, UnityEngine.Events.UnityAction onClick)
         {
             if (!_named.ContainsKey("Actions"))

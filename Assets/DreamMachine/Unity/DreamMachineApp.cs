@@ -214,6 +214,7 @@ namespace DreamMachine.UnityBridge
             {
                 RestoreHouseholdBodies();
                 DrawLiving(0.1f);
+                BuildHouseholdShell();
             }
             if (_awaitingLifeChoice) BuildLifeChoiceOverlay();
             var arguments = System.Environment.GetCommandLineArgs();
@@ -339,6 +340,10 @@ namespace DreamMachine.UnityBridge
                     CaptureDreamKeyframe();
             }
             OrbitCamera();
+            ApplyShellCamera();
+            ShellClick();
+            if (_shellClock != null && Time.unscaledTime >= _nextHubRefresh)
+                RefreshHouseholdShell();
             BillboardLabels();
             _visionTimer += dt;
             EvaluateVisualGovernor(Time.smoothDeltaTime);
@@ -1410,7 +1415,7 @@ namespace DreamMachine.UnityBridge
                 if (label == null) continue;
                 var text = label.GetComponent<TextMesh>();
                 string name = text != null ? text.text : actor.Spec.Id;
-                if (!seen.Add(name))
+                if (_shellClock != null || !seen.Add(name))
                 {
                     label.gameObject.SetActive(false);
                     continue;
