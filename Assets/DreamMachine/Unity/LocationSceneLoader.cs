@@ -19,11 +19,17 @@ namespace DreamMachine.UnityBridge
         public LocationLoader Loader = new LocationLoader();
 
         SetPreviewWalker _walker;
+        Transform[] _householdActors;
         Image _fade;
         bool _busy;
         bool _loadDone;
         float _elapsed;
         float _fadeSeconds;
+
+        public void BindHouseholdActors(Transform[] actors)
+        {
+            _householdActors = actors;
+        }
 
         void Awake()
         {
@@ -35,6 +41,9 @@ namespace DreamMachine.UnityBridge
         {
             if (!LocationSets.IsId(Loader.LoadedScene))
                 Loader.LoadedScene = locationId;
+            // Integrate real household actors when DreamMachineApp is active; never substitute SetPreviewWalker.
+            if (DreamMachineApp.Active != null || (_householdActors != null && _householdActors.Length > 0))
+                return;
             if (_walker == null)
                 _walker = SetPreviewWalker.Create(SpawnPoint(LocationSets.DefaultSpawn(locationId)));
         }
@@ -90,9 +99,29 @@ namespace DreamMachine.UnityBridge
                 {
                     AsyncOperation op = SceneManager.LoadSceneAsync(target, LoadSceneMode.Additive);
                     while (op != null && !op.isDone) yield return null;
+                    loaded = SceneManager.GetSceneByName(target);
                 }
+                if (loaded.isLoaded && DreamMachineApp.Active != null)
+                    StripDuplicateSceneManagers(loaded);
             }
             _loadDone = true;
+        }
+
+        static void StripDuplicateSceneManagers(Scene scene)
+        {
+            var roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                var cams = roots[i].GetComponentsInChildren<Camera>(true);
+                for (int c = 0; c < cams.Length; c++)
+                    if (cams[c] != Camera.main) cams[c].gameObject.SetActive(false);
+                var listeners = roots[i].GetComponentsInChildren<AudioListener>(true);
+                for (int l = 0; l < listeners.Length; l++)
+                    listeners[l].enabled = false;
+                var events = roots[i].GetComponentsInChildren<UnityEngine.EventSystems.EventSystem>(true);
+                for (int e = 0; e < events.Length; e++)
+                    events[e].gameObject.SetActive(false);
+            }
         }
 
         void Update()

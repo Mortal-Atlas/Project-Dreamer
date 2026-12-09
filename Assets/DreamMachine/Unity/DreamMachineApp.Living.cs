@@ -103,6 +103,14 @@ namespace DreamMachine.UnityBridge
             SolidPiece(root, PrimitiveType.Cube, "North wall", new Vector3(0f, 0.10f, 4.85f), new Vector3(8.4f, 0.20f, 0.1f), "#E8D4BE");
             SolidPiece(root, PrimitiveType.Cube, "South wall left", new Vector3(-2.5f, 1.25f, -2.4f), new Vector3(3.3f, 2.5f, 0.1f), "#F4E7D6");
             SolidPiece(root, PrimitiveType.Cube, "South wall right", new Vector3(2.7f, 1.25f, -2.4f), new Vector3(2.9f, 2.5f, 0.1f), "#F4E7D6");
+            // Hinged front door (visual only, swings open smoothly when any character approaches — never traps mentors).
+            var doorPivot = new GameObject("FrontDoorPivot").transform;
+            doorPivot.SetParent(root, false);
+            doorPivot.localPosition = new Vector3(-0.85f, 0f, -2.4f);
+            Piece(doorPivot, PrimitiveType.Cube, "Front door leaf", new Vector3(1.05f, 1.05f, 0f), new Vector3(2.06f, 2.10f, 0.07f), "#8B5E3C");
+            Piece(doorPivot, PrimitiveType.Sphere, "Front door handle", new Vector3(1.88f, 1.00f, -0.06f), new Vector3(0.08f, 0.08f, 0.08f), "#D4AF37");
+            _frontDoorPivot = doorPivot;
+            _frontDoorAngle = 0f;
             SolidPiece(root, PrimitiveType.Cube, "West wall", new Vector3(-4.15f, 1.25f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
             SolidPiece(root, PrimitiveType.Cube, "East wall", new Vector3(4.15f, 1.25f, 1.2f), new Vector3(0.1f, 2.5f, 7.4f), "#E8D4BE");
             Piece(root, PrimitiveType.Cylinder, "Rug", new Vector3(0.15f, 0.006f, 1.45f), new Vector3(2.8f, 0.005f, 2.8f), "#C47B62");
@@ -496,6 +504,7 @@ namespace DreamMachine.UnityBridge
             if (!FamilyOutingActive) UpdateLearnerBedTransitions(ballActor);
             UpdateInfantRegulationAndCareAssignments(dt);
             AdvanceFamilyOuting(motionDt);
+            UpdateFrontDoor(motionDt);
             if (!FamilyOutingActive) StepActiveTeaching(dt);
             for (int i = 0; i < _livingActors.Length; i++)
             {
@@ -626,8 +635,8 @@ namespace DreamMachine.UnityBridge
                     else
                         mentorCtrl.ClearCaregivingPose();
                     if (mentorCtrl.IsHoldingInfant) seatedNow = false;
-                    mentorCtrl.AllowSouthDoorPassage = FamilyOutingActive;
-                    mentorCtrl.SouthDoorTravelLimit = -5.6f;
+                    mentorCtrl.AllowSouthDoorPassage = FamilyOutingActive || mentorCtrl.IsOutsideHousehold || goal.z < -2.2f;
+                    mentorCtrl.SouthDoorTravelLimit = HouseholdNavigationMath.WorldMinZ;
                     int zoneCount = BuildSafetyZonesForParent(i, out InfantSafetyZone[] safetyZones);
                     bool effectiveSleep = sleeping && !finishingHoldBeforeBed;
                     mentorCtrl.StepMentor(goal, attention, contact, teaching, seatedNow, effectiveSleep, bed, _sim.SimSeconds, motionDt,
@@ -784,6 +793,38 @@ namespace DreamMachine.UnityBridge
             DrawPractice();
         }
 
+        public readonly WorldLocationRegistry WorldLocations = new WorldLocationRegistry();
+        Transform _frontDoorPivot;
+        float _frontDoorAngle;
+
+        void UpdateFrontDoor(float dt)
+        {
+            if (_frontDoorPivot == null) return;
+            Vector3 doorCenter = new Vector3(HouseholdNavigationMath.DoorCenterX, 0f, HouseholdNavigationMath.DoorWallZ);
+            bool nearDoor = FamilyOutingActive;
+            if (!nearDoor && _livingActors != null)
+            {
+                for (int i = 0; i < _livingActors.Length; i++)
+                {
+                    if (_livingActors[i] == null) continue;
+                    Vector3 p = _livingActors[i].Pos;
+                    float dx = p.x - doorCenter.x;
+                    float dz = p.z - doorCenter.z;
+                    if (dx * dx + dz * dz < 2.3f * 2.3f) { nearDoor = true; break; }
+                }
+            }
+            if (!nearDoor && _neighbor != null)
+            {
+                Vector3 np = _neighbor.WorldPosition;
+                float dx = np.x - doorCenter.x;
+                float dz = np.z - doorCenter.z;
+                if (dx * dx + dz * dz < 2.5f * 2.5f) nearDoor = true;
+            }
+            float targetAngle = nearDoor ? 95f : 0f;
+            _frontDoorAngle = Mathf.MoveTowards(_frontDoorAngle, targetAngle, 180f * Mathf.Max(0.01f, dt));
+            _frontDoorPivot.localRotation = Quaternion.Euler(0f, _frontDoorAngle, 0f);
+        }
+
         enum CarryOutingPhase { Idle, Boarding, Foyer, Outbound, Outdoors, Returning, Unloading }
         CarryOutingPhase _familyOuting;
         float _outingDwell;
@@ -822,20 +863,24 @@ namespace DreamMachine.UnityBridge
 
         Vector3 FamilyOutingGoal(int parent, Vector3 position)
         {
-            float lane = parent == FamilySeats.Father ? -.4f : .8f;
+            float lane = parent == FamilySeats.Father ? -.5f : .9f;
             if (_kernelEmbodied && _familyOuting != CarryOutingPhase.Returning &&
                 _familyOuting != CarryOutingPhase.Unloading && _familyOuting != CarryOutingPhase.Foyer)
             {
                 string place = _sim.Skeleton.Travel.Place;
-                if (place == "store") return new Vector3(2.2f, 0f, -7.2f);
-                if (place == "playground") return new Vector3(-2.4f, 0f, -8.0f);
-                return new Vector3(lane, 0f, -5.2f);
+                WorldLocationInfo loc = WorldLocations.Find(place);
+                if (loc != null && loc.Id != "home")
+                {
+                    float offsetX = parent == FamilySeats.Father ? -0.7f : 0.7f;
+                    return new Vector3(loc.SpawnX + offsetX, 0f, loc.SpawnZ);
+                }
+                return new Vector3(lane, 0f, -8.5f);
             }
             return _familyOuting switch
             {
-                CarryOutingPhase.Foyer => new Vector3(lane, 0f, -.9f),
-                CarryOutingPhase.Outbound or CarryOutingPhase.Outdoors => new Vector3(lane, 0f, -5.0f),
-                CarryOutingPhase.Returning => new Vector3(lane, 0f, -.9f),
+                CarryOutingPhase.Foyer => new Vector3(HouseholdNavigationMath.DoorCenterX + (parent == FamilySeats.Father ? -0.35f : 0.35f), 0f, -1.2f),
+                CarryOutingPhase.Outbound or CarryOutingPhase.Outdoors => new Vector3(lane, 0f, -8.5f),
+                CarryOutingPhase.Returning => new Vector3(HouseholdNavigationMath.DoorCenterX + (parent == FamilySeats.Father ? -0.35f : 0.35f), 0f, -1.2f),
                 _ => position
             };
         }
