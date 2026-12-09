@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using DreamMachine.Body;
+using DreamMachine.Development;
 using DreamMachine.Sim;
 using DreamMachine.Social;
 using UnityEngine;
@@ -433,6 +435,117 @@ namespace DreamMachine.UnityBridge
                     bool show = (go.transform.position - camPos).sqrMagnitude <= maxDistSq;
                     if (go.activeSelf != show) go.SetActive(show);
                 }
+            }
+        }
+
+        string OutingStatePath() => System.IO.Path.Combine(Application.persistentDataPath, "outing_world_state.json");
+
+        public void SaveWorldOutingState()
+        {
+            try
+            {
+                var visited = new List<object>();
+                for (int i = 0; i < WorldLocations.All.Count; i++)
+                    if (WorldLocations.All[i].VisitedInGameplay) visited.Add(WorldLocations.All[i].Id);
+
+                var actors = new List<object>();
+                if (_livingActors != null)
+                {
+                    for (int i = 0; i < _livingActors.Length; i++)
+                    {
+                        var a = _livingActors[i];
+                        if (a == null) continue;
+                        actors.Add(new Dictionary<string, object>
+                        {
+                            { "seat", i },
+                            { "x", a.Pos.x },
+                            { "y", a.Pos.y },
+                            { "z", a.Pos.z },
+                            { "yaw", a.Yaw }
+                        });
+                    }
+                }
+
+                var data = new Dictionary<string, object>
+                {
+                    { "dest", ActiveOutingDestinationId ?? "home" },
+                    { "phase", (int)_familyOuting },
+                    { "kernel", _kernelEmbodied },
+                    { "dwell", _outingDwell },
+                    { "inventory", TownActivities.Inventory.ToData() },
+                    { "visited", visited },
+                    { "actors", actors }
+                };
+                System.IO.File.WriteAllText(OutingStatePath(), DreamMachine.Util.MiniJson.Stringify(data));
+            }
+            catch
+            {
+                // Non-fatal sidecar persistence guard.
+            }
+        }
+
+        public bool RestoreWorldOutingState()
+        {
+            string path = OutingStatePath();
+            if (!System.IO.File.Exists(path)) return false;
+            try
+            {
+                var root = DreamMachine.Util.MiniJson.AsObject(DreamMachine.Util.MiniJson.Parse(System.IO.File.ReadAllText(path)));
+                if (root == null) return false;
+                if (root.TryGetValue("dest", out var d)) ActiveOutingDestinationId = DreamMachine.Util.MiniJson.AsString(d);
+                if (root.TryGetValue("phase", out var ph)) _familyOuting = (CarryOutingPhase)DreamMachine.Util.MiniJson.AsInt(ph);
+                if (root.TryGetValue("kernel", out var kn)) _kernelEmbodied = DreamMachine.Util.MiniJson.AsBool(kn);
+                if (root.TryGetValue("dwell", out var dw)) _outingDwell = DreamMachine.Util.MiniJson.AsFloat(dw);
+                if (root.TryGetValue("inventory", out var inv))
+                    TownActivities.Inventory.LoadData(DreamMachine.Util.MiniJson.AsObject(inv));
+                if (root.TryGetValue("visited", out var vis) && vis is List<object> vList)
+                {
+                    for (int i = 0; i < vList.Count; i++)
+                        WorldLocations.MarkVisited(DreamMachine.Util.MiniJson.AsString(vList[i]));
+                }
+                if (root.TryGetValue("actors", out var acts) && acts is List<object> aList && _livingActors != null)
+                {
+                    for (int i = 0; i < aList.Count; i++)
+                    {
+                        var row = DreamMachine.Util.MiniJson.AsObject(aList[i]);
+                        int seat = DreamMachine.Util.MiniJson.AsInt(row["seat"]);
+                        if (seat < 0 || seat >= _livingActors.Length || _livingActors[seat] == null) continue;
+                        var pos = new Vector3(
+                            DreamMachine.Util.MiniJson.AsFloat(row["x"]),
+                            DreamMachine.Util.MiniJson.AsFloat(row["y"]),
+                            DreamMachine.Util.MiniJson.AsFloat(row["z"]));
+                        float yaw = DreamMachine.Util.MiniJson.AsFloat(row["yaw"]);
+                        _livingActors[seat].Pos = pos;
+                        _livingActors[seat].Yaw = yaw;
+                        if (seat < 2)
+                        {
+                            var mc = _livingActors[seat].Body?.GetComponent<MentorEmbodiment>();
+                            if (mc != null) mc.ResetState(pos, yaw);
+                        }
+                    }
+                }
+                if (FamilyOutingActive)
+                {
+                    bool holdingNow = _familyOuting != CarryOutingPhase.Boarding && _familyOuting != CarryOutingPhase.Unloading;
+                    for (int p = 0; p < 2; p++)
+                    {
+                        int childSeat = FamilySeats.Son + p;
+                        _careAssignments[p] = new CareAssignment
+                        {
+                            Outing = true,
+                            InfantSeat = childSeat,
+                            Phase = holdingNow ? CaregivingPhase.HoldingCradling : CaregivingPhase.Approaching,
+                            ReturnSpot = new Vector3(p == 0 ? -0.45f : 0.65f, 0f, 1.45f)
+                        };
+                        var inf = _sim?.GetInfantStateBySeat(childSeat);
+                        if (inf != null) inf.BeingHeld = holdingNow;
+                    }
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
     }

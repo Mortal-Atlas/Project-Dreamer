@@ -87,11 +87,9 @@ namespace DreamMachine.UnityBridge
                 dynamicFriction = HouseholdLife.BallFriction, staticFriction = HouseholdLife.BallFriction,
                 bounciness = .58f, bounceCombine = PhysicsMaterialCombine.Maximum
             };
-            // The yard's visible perimeter keeps ordinary rolls and rebounds on the physical terrain.
-            SolidPiece(root, PrimitiveType.Cube, "West yard boundary", new Vector3(-15.85f, .75f, 0f), new Vector3(.18f, 1.5f, 32f), "#8F8A72");
-            SolidPiece(root, PrimitiveType.Cube, "East yard boundary", new Vector3(15.85f, .75f, 0f), new Vector3(.18f, 1.5f, 32f), "#8F8A72");
-            SolidPiece(root, PrimitiveType.Cube, "South yard boundary", new Vector3(0f, .75f, -15.85f), new Vector3(31.52f, 1.5f, .18f), "#8F8A72");
-            SolidPiece(root, PrimitiveType.Cube, "North yard boundary", new Vector3(0f, .75f, 15.85f), new Vector3(31.52f, 1.5f, .18f), "#8F8A72");
+            // Open the south, east, and west lot edges directly into the connected BattleSummoner neighborhood & town;
+            // keep only the back north perimeter curb behind the home.
+            SolidPiece(root, PrimitiveType.Cube, "North yard boundary", new Vector3(0f, .55f, 15.85f), new Vector3(31.52f, 1.1f, .18f), "#8F8A72");
 
             // A small outdoor stop on the same terrain, clear of the doorway route.
             Piece(root, PrimitiveType.Cube, "Town green path", new Vector3(.15f, -.025f, -4.10f),
@@ -831,9 +829,70 @@ namespace DreamMachine.UnityBridge
         CarryOutingPhase _familyOuting;
         float _outingDwell;
         bool _kernelEmbodied;
+        public string ActiveOutingDestinationId { get; private set; } = "home";
         public bool FamilyOutingActive => _familyOuting != CarryOutingPhase.Idle;
         public bool FamilyAtTownGreen => _familyOuting == CarryOutingPhase.Outdoors ||
             (_kernelEmbodied && _sim != null && _sim.Skeleton.Travel.Place != "home");
+
+        public bool RequestOutingToLocation(string locationId)
+        {
+            WorldLocationInfo loc = WorldLocations.Find(locationId);
+            if (loc == null || !loc.HasFunctionalEnvironment) return false;
+            if (loc.Id == "home")
+            {
+                if (FamilyOutingActive) _familyOuting = CarryOutingPhase.Returning;
+                ActiveOutingDestinationId = "home";
+                if (_sim?.Skeleton?.Travel != null) _sim.Skeleton.Travel.ReturnHomeNow = true;
+                return true;
+            }
+            ActiveOutingDestinationId = loc.Id;
+            if (_sim?.Skeleton?.Outing != null) _sim.Skeleton.Outing.RequestForce();
+            return StartEmbodiedOutingTo(loc.Id, forcedResearch: false);
+        }
+
+        public bool ResearchForceOutingToLocation(string locationId)
+        {
+            WorldLocationInfo loc = WorldLocations.Find(locationId);
+            if (loc == null || !loc.HasFunctionalEnvironment) return false;
+            if (loc.Id == "home")
+            {
+                ActiveOutingDestinationId = "home";
+                if (FamilyOutingActive) _familyOuting = CarryOutingPhase.Returning;
+                if (_sim?.Skeleton?.Travel != null) _sim.Skeleton.Travel.Place = "home";
+                return true;
+            }
+            ActiveOutingDestinationId = loc.Id;
+            if (_sim?.Skeleton?.Travel != null) _sim.Skeleton.Travel.Place = loc.Id;
+            return StartEmbodiedOutingTo(loc.Id, forcedResearch: true);
+        }
+
+        bool StartEmbodiedOutingTo(string destinationId, bool forcedResearch)
+        {
+            if (!_ready || _sim?.Home == null || _awaitingLifeChoice) return false;
+            if (!forcedResearch && (_sim.IsNight || Paused)) return false;
+            if (FamilyOutingActive)
+            {
+                ActiveOutingDestinationId = destinationId;
+                if (_familyOuting == CarryOutingPhase.Outdoors || _familyOuting == CarryOutingPhase.Returning)
+                    _familyOuting = CarryOutingPhase.Outbound;
+                return true;
+            }
+            for (int p = 0; p < 2; p++)
+            {
+                int seat = FamilySeats.Son + p;
+                if (_livingActors[seat] == null) return false;
+                _careAssignments[p] = new CareAssignment
+                {
+                    Outing = true, InfantSeat = seat, Phase = CaregivingPhase.Approaching,
+                    ReturnSpot = _livingActors[seat].Pos
+                };
+            }
+            _kernelEmbodied = false;
+            ActiveOutingDestinationId = destinationId;
+            _familyOuting = CarryOutingPhase.Boarding;
+            _outingDwell = 3.0f;
+            return true;
+        }
 
         public bool TryStartFamilyOuting()
         {
@@ -866,10 +925,11 @@ namespace DreamMachine.UnityBridge
         Vector3 FamilyOutingGoal(int parent, Vector3 position)
         {
             float lane = parent == FamilySeats.Father ? -.5f : .9f;
-            if (_kernelEmbodied && _familyOuting != CarryOutingPhase.Returning &&
-                _familyOuting != CarryOutingPhase.Unloading && _familyOuting != CarryOutingPhase.Foyer)
+            if (_familyOuting == CarryOutingPhase.Outbound || _familyOuting == CarryOutingPhase.Outdoors)
             {
-                string place = _sim.Skeleton.Travel.Place;
+                string place = _kernelEmbodied && _sim?.Skeleton?.Travel != null
+                    ? _sim.Skeleton.Travel.Place
+                    : ActiveOutingDestinationId;
                 WorldLocationInfo loc = WorldLocations.Find(place);
                 if (loc != null && loc.Id != "home")
                 {
@@ -881,7 +941,6 @@ namespace DreamMachine.UnityBridge
             return _familyOuting switch
             {
                 CarryOutingPhase.Foyer => new Vector3(HouseholdNavigationMath.DoorCenterX + (parent == FamilySeats.Father ? -0.35f : 0.35f), 0f, -1.2f),
-                CarryOutingPhase.Outbound or CarryOutingPhase.Outdoors => new Vector3(lane, 0f, -8.5f),
                 CarryOutingPhase.Returning => new Vector3(HouseholdNavigationMath.DoorCenterX + (parent == FamilySeats.Father ? -0.35f : 0.35f), 0f, -1.2f),
                 _ => position
             };
@@ -937,11 +996,12 @@ namespace DreamMachine.UnityBridge
 
             bool BothAtGoal()
             {
+                float tol = _familyOuting == CarryOutingPhase.Outbound ? 1.85f : 0.85f;
                 for (int p = 0; p < 2; p++)
                 {
                     Vector3 pos = _livingActors[p].Pos;
                     Vector3 goal = FamilyOutingGoal(p, pos);
-                    if ((new Vector2(pos.x - goal.x, pos.z - goal.z)).sqrMagnitude > .23f * .23f)
+                    if ((new Vector2(pos.x - goal.x, pos.z - goal.z)).sqrMagnitude > tol * tol)
                         return false;
                 }
                 return true;
@@ -950,7 +1010,7 @@ namespace DreamMachine.UnityBridge
             if (_familyOuting == CarryOutingPhase.Boarding &&
                 _careAssignments[0].Phase == CaregivingPhase.HoldingCradling &&
                 _careAssignments[1].Phase == CaregivingPhase.HoldingCradling)
-                _familyOuting = CarryOutingPhase.Foyer;
+                _familyOuting = CarryOutingPhase.Outbound;
             else if (_familyOuting == CarryOutingPhase.Foyer && BothAtGoal())
                 _familyOuting = CarryOutingPhase.Outbound;
             else if (_familyOuting == CarryOutingPhase.Outbound && BothAtGoal())

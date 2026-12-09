@@ -1038,8 +1038,16 @@ namespace DreamMachine.UnityBridge
                 }
 
                 Vector2 cand2 = bc + offsetDir * bypassR;
-                cand2.x = Mathf.Clamp(cand2.x, -3.4f, 3.4f);
-                cand2.y = Mathf.Clamp(cand2.y, -1.8f, 4.2f);
+                if (!IsOutsideHousehold)
+                {
+                    cand2.x = Mathf.Clamp(cand2.x, -3.4f, 3.4f);
+                    cand2.y = Mathf.Clamp(cand2.y, -1.8f, 4.2f);
+                }
+                else
+                {
+                    cand2.x = Mathf.Clamp(cand2.x, DreamMachine.Social.HouseholdNavigationMath.WorldMinX, DreamMachine.Social.HouseholdNavigationMath.WorldMaxX);
+                    cand2.y = Mathf.Clamp(cand2.y, DreamMachine.Social.HouseholdNavigationMath.WorldMinZ, DreamMachine.Social.HouseholdNavigationMath.WorldMaxZ);
+                }
                 Vector3 cand3 = new Vector3(cand2.x, cur.y, cand2.y);
 
                 bool blocked = false;

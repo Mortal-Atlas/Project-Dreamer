@@ -113,6 +113,7 @@ namespace DreamMachine.UnityBridge
                 _governor = new TimeGovernor { Paused = false, TargetScale = 1f };
 
                 RebindSceneToCurrentSimulation(resetBodiesToNewborn: false);
+                RestoreWorldOutingState();
                 ShowFamilyRigs();
                 HideLifeChoiceOverlay();
                 _practiceStatus = $"Continued saved life at Day {_sim.DayIndex + 1}, tick {_sim.TickCount}.";
