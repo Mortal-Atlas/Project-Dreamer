@@ -15,7 +15,9 @@ namespace DreamMachine.UnityBridge
     {
         Transform _townRoot;
         Material _bsSkyboxMaterial;
+        public readonly TownActivityDirector TownActivities = new TownActivityDirector();
         readonly Dictionary<string, Transform> _townSectors = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, Transform> _townResidentVisuals = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         readonly List<GameObject> _townLodDecor = new List<GameObject>();
         float _nextTownLodCheck;
 
@@ -35,6 +37,7 @@ namespace DreamMachine.UnityBridge
             BuildLibrarySector(_townRoot);
             BuildSchoolSector(_townRoot);
             PopulateBattleSummonerTreesAndRocks(_townRoot);
+            BuildTownResidents(_townRoot);
 
             WorldLocations.SetLoaded("neighborhood", true);
             WorldLocations.SetLoaded("town_center", true);
@@ -335,8 +338,38 @@ namespace DreamMachine.UnityBridge
             tm.color = Color.white;
         }
 
+        void BuildTownResidents(Transform root)
+        {
+            var resRoot = new GameObject("TownResidents").transform;
+            resRoot.SetParent(root, false);
+            string[] colors = { "#2E7D5B", "#4C6A92", "#B55D4C", "#8C7355" };
+            for (int i = 0; i < TownActivities.Residents.Count; i++)
+            {
+                var r = TownActivities.Residents[i];
+                var go = new GameObject("TownResident_" + r.DisplayName);
+                go.transform.SetParent(resRoot, false);
+                go.transform.position = new Vector3(r.X, 0f, r.Z);
+                Piece(go.transform, PrimitiveType.Capsule, "Body", new Vector3(0f, 0.85f, 0f), new Vector3(0.42f, 0.82f, 0.42f), colors[i % colors.Length]);
+                Piece(go.transform, PrimitiveType.Sphere, "Head", new Vector3(0f, 1.58f, 0f), new Vector3(0.30f, 0.30f, 0.30f), "#F3D3B8");
+                AddWorldSign(go.transform, $"{r.DisplayName} ({r.Role})", new Vector3(r.X, 2.05f, r.Z), Quaternion.identity);
+                _townResidentVisuals[r.Id] = go.transform;
+            }
+        }
+
         void UpdateTownWorld(float dt)
         {
+            // Step persistent town residents and move their visual figures.
+            if (_sim != null)
+            {
+                TownActivities.StepResidents(_sim.SimSeconds, _sim.IsNight);
+                for (int i = 0; i < TownActivities.Residents.Count; i++)
+                {
+                    var r = TownActivities.Residents[i];
+                    if (_townResidentVisuals.TryGetValue(r.Id, out Transform tr) && tr != null)
+                        tr.position = new Vector3(r.X, 0f, r.Z);
+                }
+            }
+
             // Sync BattleSummoner skybox with day/night cycle.
             if (_bsSkyboxMaterial != null)
             {
@@ -353,6 +386,14 @@ namespace DreamMachine.UnityBridge
                 for (int i = 0; i < WorldLocations.All.Count; i++)
                     WorldLocations.All[i].CurrentOccupants.Clear();
 
+                // Populate persistent town residents into location occupancy lists.
+                for (int i = 0; i < TownActivities.Residents.Count; i++)
+                {
+                    var r = TownActivities.Residents[i];
+                    var rLoc = WorldLocations.Find(r.LocationId);
+                    if (rLoc != null) rLoc.CurrentOccupants.Add($"{r.DisplayName} ({r.Role})");
+                }
+
                 for (int i = 0; i < _livingActors.Length; i++)
                 {
                     Actor a = _livingActors[i];
@@ -366,6 +407,14 @@ namespace DreamMachine.UnityBridge
                         float dz = a.Pos.z - loc.WorldZ;
                         if (loc.Id != "home" && dx * dx + dz * dz <= 6.5f * 6.5f)
                             WorldLocations.MarkVisited(loc.Id);
+
+                        // Trigger meaningful destination activity when a household Squire (carried or walking) is at a destination.
+                        if (i >= FamilySeats.Son && _sim != null && dx * dx + dz * dz <= 6.5f * 6.5f)
+                        {
+                            SimChild child = _sim.Find(a.Spec.Id);
+                            string mentorName = i == FamilySeats.Son ? "Merlin" : "Marie";
+                            TownActivities.TryPerformDestinationActivity(_sim, loc.Id, mentorName, child);
+                        }
                     }
                 }
             }

@@ -78,5 +78,31 @@ namespace DreamMachine.Tests.EditMode
             Assert.IsTrue(store.VisitedInGameplay);
             Assert.AreEqual(LocationAvailability.Loaded, store.Status);
         }
+
+        [Test]
+        public void TownActivityDirector_ExecutesGroceryPlaygroundLibrarySchoolAndReturnHomeWithLibraryIIIMemories()
+        {
+            var sim = DreamMachine.Sim.WorldSimulation.Create(PopulationConfig.CreateDefault(), DreamMachine.Sim.QualityPreset.Laptop, 7);
+            var child = sim.Children[0];
+            float initialWalkDist = child.State.Walker.BestDistance;
+            var dir = new TownActivityDirector();
+
+            Assert.IsTrue(dir.TryPerformDestinationActivity(sim, "store", "Merlin", child, minTickInterval: 0));
+            Assert.AreEqual(3, dir.Inventory.GroceriesCarried);
+            Assert.IsTrue(dir.TryPerformDestinationActivity(sim, "playground", "Merlin", child, minTickInterval: 0));
+            Assert.IsTrue(dir.TryPerformDestinationActivity(sim, "library", "Merlin", child, minTickInterval: 0));
+            Assert.IsTrue(dir.TryPerformDestinationActivity(sim, "school", "Merlin", child, minTickInterval: 0));
+            Assert.IsTrue(dir.TryPerformDestinationActivity(sim, "town_center", "Merlin", child, minTickInterval: 0));
+
+            int beforePantry = dir.Inventory.HomePantryStock;
+            Assert.IsTrue(dir.TryPerformDestinationActivity(sim, "home", "Merlin", child, minTickInterval: 0));
+            Assert.AreEqual(0, dir.Inventory.GroceriesCarried);
+            Assert.AreEqual(beforePantry + 3, dir.Inventory.HomePantryStock);
+            Assert.AreEqual(1, dir.Inventory.TotalGroceryTripsCompleted);
+
+            // Verify memories entered Library III with proper provenance and zero unearned motor competence.
+            Assert.GreaterOrEqual(child.State.Library.Count, 6);
+            Assert.AreEqual(initialWalkDist, child.State.Walker.BestDistance, 1e-6f);
+        }
     }
 }
