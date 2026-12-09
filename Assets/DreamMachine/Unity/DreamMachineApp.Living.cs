@@ -280,6 +280,7 @@ namespace DreamMachine.UnityBridge
                 SeatItem = -1
             });
             _walkingEquipmentRoom = root;
+            BuildBattleSummonerTownWorld();
             var sort = _livingItems[HouseholdLife.SortingBoard];
             SolidPiece(sort, PrimitiveType.Cube, "Shape board", new Vector3(0, .05f, 0), new Vector3(.60f, .10f, .35f), "#6A858F");
             _socketMarks[0] = Piece(sort, PrimitiveType.Cylinder, "Round socket", SocketPositions[0], new Vector3(.12f,.002f,.12f), "#F0D491");
@@ -505,6 +506,7 @@ namespace DreamMachine.UnityBridge
             UpdateInfantRegulationAndCareAssignments(dt);
             AdvanceFamilyOuting(motionDt);
             UpdateFrontDoor(motionDt);
+            UpdateTownWorld(motionDt);
             if (!FamilyOutingActive) StepActiveTeaching(dt);
             for (int i = 0; i < _livingActors.Length; i++)
             {
