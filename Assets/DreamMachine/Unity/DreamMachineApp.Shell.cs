@@ -29,6 +29,9 @@ namespace DreamMachine.UnityBridge
         Text[] _shellNames;
         Text[] _shellActs;
         Transform _shellRing;
+        Mesh _shellRingMesh;
+        Material _shellRingMaterial;
+        readonly RaycastHit[] _shellGroundHits = new RaycastHit[32];
         GameObject _shellInspector;
         GameObject _shellMapPanel;
         GameObject _shellSettingsPanel;
@@ -220,14 +223,17 @@ namespace DreamMachine.UnityBridge
             TextButton(_shellSettingsPanel.transform, "Clock", 0.36f, 0.66f, ToggleSimulationTray);
             TextButton(_shellSettingsPanel.transform, "Cam", 0.67f, 0.95f, CycleShellCamera);
 
-            var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            ring.name = "Selection ring";
-            var col = ring.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            ring.transform.localScale = new Vector3(0.7f, 0.02f, 0.7f);
-            var rend = ring.GetComponent<Renderer>();
-            rend.material = _unlit != null ? new Material(_unlit) : new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-            rend.material.color = Color.white;
+            var ring = new GameObject("Selection ring");
+            var mf = ring.AddComponent<MeshFilter>();
+            _shellRingMesh = BuildSelectionRingMesh(0.27f, 0.34f, 48);
+            mf.sharedMesh = _shellRingMesh;
+            var rend = ring.AddComponent<MeshRenderer>();
+            _shellRingMaterial = _unlit != null ? new Material(_unlit) : new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            _shellRingMaterial.color = new Color(1f, 1f, 1f, 0.92f);
+            rend.sharedMaterial = _shellRingMaterial;
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+            ring.SetActive(false);
             _shellRing = ring.transform;
             RefreshHouseholdShell();
         }
@@ -296,12 +302,115 @@ namespace DreamMachine.UnityBridge
                     tab.GetComponent<Image>().color = i == _shellTab ? UiTheme.TabOn : UiTheme.TabOff;
                 }
             }
-            if (_shellRing != null && _livingActors != null && _shellSeat < _livingActors.Length && _livingActors[_shellSeat] != null)
+            UpdateSelectionRing();
+        }
+
+        void UpdateSelectionRing()
+        {
+            if (_shellRing == null) return;
+            if (_livingActors == null || _shellSeat < 0 || _shellSeat >= _livingActors.Length || _livingActors[_shellSeat] == null)
             {
-                Vector3 feet = _livingActors[_shellSeat].Pos;
-                _shellRing.position = feet + Vector3.up * 0.03f;
-                _shellRing.gameObject.SetActive(true);
+                if (_shellRing.gameObject.activeSelf) _shellRing.gameObject.SetActive(false);
+                return;
             }
+            Actor selectedActor = _livingActors[_shellSeat];
+            Vector3 anchor = selectedActor.Pos;
+            if (selectedActor.Body != null)
+            {
+                Transform pelvis = selectedActor.Body.RigPivot("pelvis");
+                anchor = pelvis != null ? pelvis.position : selectedActor.Body.transform.position;
+            }
+            if (TryProjectSelectionGround(anchor, out RaycastHit groundHit))
+            {
+                _shellRing.position = groundHit.point + groundHit.normal * 0.015f;
+                _shellRing.rotation = Quaternion.FromToRotation(Vector3.up, groundHit.normal);
+                if (!_shellRing.gameObject.activeSelf) _shellRing.gameObject.SetActive(true);
+            }
+            else if (_shellRing.gameObject.activeSelf)
+            {
+                _shellRing.gameObject.SetActive(false);
+            }
+        }
+
+        bool TryProjectSelectionGround(Vector3 characterPosition, out RaycastHit bestHit)
+        {
+            bestHit = default;
+            Vector3 origin = new Vector3(characterPosition.x, characterPosition.y + 0.15f, characterPosition.z);
+            int hitCount = Physics.RaycastNonAlloc(origin, Vector3.down, _shellGroundHits, 12f, ~0, QueryTriggerInteraction.Ignore);
+            float bestDist = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < hitCount; i++)
+            {
+                RaycastHit hit = _shellGroundHits[i];
+                Collider col = hit.collider;
+                if (col == null || col.isTrigger) continue;
+                if (hit.normal.y < 0.45f) continue;
+                if (IsIgnoredSelectionCollider(col)) continue;
+                if (hit.distance < bestDist)
+                {
+                    bestDist = hit.distance;
+                    bestHit = hit;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        bool IsIgnoredSelectionCollider(Collider col)
+        {
+            Transform tr = col.transform;
+            if (_peopleRoot != null && tr.IsChildOf(_peopleRoot)) return true;
+            if (col.GetComponentInParent<SegmentedBody>() != null) return true;
+            if (col.GetComponentInParent<ArticulationBody>() != null) return true;
+            if (col.GetComponentInParent<Animator>() != null) return true;
+            if (col.attachedRigidbody != null && !col.attachedRigidbody.isKinematic) return true;
+            if (_livingActors != null)
+            {
+                for (int i = 0; i < _livingActors.Length; i++)
+                {
+                    Actor a = _livingActors[i];
+                    if (a?.Body != null && tr.IsChildOf(a.Body.transform)) return true;
+                }
+            }
+            foreach (Transform prop in _props.Values)
+            {
+                if (prop != null && (tr == prop || tr.IsChildOf(prop))) return true;
+            }
+            return false;
+        }
+
+        static Mesh BuildSelectionRingMesh(float innerRadius, float outerRadius, int segments)
+        {
+            int count = Mathf.Max(12, segments);
+            var verts = new Vector3[count * 2];
+            var normals = new Vector3[count * 2];
+            var tris = new int[count * 6];
+            for (int i = 0; i < count; i++)
+            {
+                float angle = (i / (float)count) * Mathf.PI * 2f;
+                float cos = Mathf.Cos(angle);
+                float sin = Mathf.Sin(angle);
+                int v = i * 2;
+                verts[v] = new Vector3(cos * innerRadius, 0f, sin * innerRadius);
+                verts[v + 1] = new Vector3(cos * outerRadius, 0f, sin * outerRadius);
+                normals[v] = Vector3.up;
+                normals[v + 1] = Vector3.up;
+
+                int next = ((i + 1) % count) * 2;
+                int t = i * 6;
+                tris[t] = v;
+                tris[t + 1] = next + 1;
+                tris[t + 2] = v + 1;
+                tris[t + 3] = v;
+                tris[t + 4] = next;
+                tris[t + 5] = next + 1;
+            }
+            var mesh = new Mesh { name = "SelectionRingMesh" };
+            mesh.vertices = verts;
+            mesh.normals = normals;
+            mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         string ShellTab(string name, HomePersonView person, SimChild child)
