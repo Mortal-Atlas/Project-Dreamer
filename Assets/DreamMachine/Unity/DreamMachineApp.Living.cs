@@ -588,6 +588,9 @@ namespace DreamMachine.UnityBridge
                     mentorCtrl = actor.Body.GetComponent<MentorEmbodiment>();
                     if (mentorCtrl == null) mentorCtrl = actor.Body.gameObject.AddComponent<MentorEmbodiment>();
                     actor.Body.ApplyDevelopmentAge(HumanoidAnatomy.AdultAgeDays);
+                    mentorCtrl.TownNavigation = _townRoot != null ? _pedestrianWorld : null;
+                    mentorCtrl.TravelEnergy = 1f - state.SleepPressure;
+                    mentorCtrl.Speaking = _mentorSpeech?.ActiveSpeakerSeat == i;
                     bool finishingHoldBeforeBed = goingToBed && mentorCtrl.IsHoldingInfant;
                     bool teaching = state.Reason == HomeReason.Teach || (acting && state.Item >= 0);
                     float seatSurfaceY = 0.40f;
@@ -956,34 +959,6 @@ namespace DreamMachine.UnityBridge
                 CarryOutingPhase.Returning => new Vector3(HouseholdNavigationMath.DoorCenterX + (parent == FamilySeats.Father ? -0.35f : 0.35f), 0f, -1.2f),
                 _ => position
             };
-        }
-
-        Vector3 FamilyOutingGoal(int parent, Vector3 position)
-        {
-            if (_familyOuting == CarryOutingPhase.Outbound || _familyOuting == CarryOutingPhase.Outdoors)
-            {
-                string place = _kernelEmbodied && _sim?.Skeleton?.Travel != null
-                    ? _sim.Skeleton.Travel.Place
-                    : ActiveOutingDestinationId;
-                WorldLocationInfo loc = WorldLocations.Find(place);
-                if (loc != null && loc.Id != "home" && Mathf.Abs(loc.EntranceX - loc.SpawnX) > 1.0f)
-                {
-                    // Approach open entrance from avenue/boulevard side before stepping past exterior side walls.
-                    if (Mathf.Abs(position.z - loc.EntranceZ) > 2.2f)
-                    {
-                        float approachX = loc.EntranceX - Mathf.Sign(loc.EntranceX) * 1.2f;
-                        float laneZ = loc.EntranceZ + (parent == FamilySeats.Father ? -0.55f : 0.55f);
-                        return new Vector3(approachX, 0f, laneZ);
-                    }
-                }
-            }
-            else if (_familyOuting == CarryOutingPhase.Returning)
-            {
-                // Exit open pavilion entrance onto the main avenue before turning north toward Family Home.
-                if (Mathf.Abs(position.x) > 10.8f && position.z < -18.0f)
-                    return new Vector3(Mathf.Sign(position.x) * 9.5f, 0f, position.z);
-            }
-            return FamilyOutingFinalGoal(parent, position);
         }
 
         void ConsiderKernelOuting()

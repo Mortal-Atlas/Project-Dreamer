@@ -63,6 +63,8 @@ namespace DreamMachine.UnityBridge
         bool _camMoved;
         bool _openedHubInStage;
         float _subTimer;
+        bool _townRestored;
+        float _townPeakSpeed;
 
         static readonly BindingFlags AnyField = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
@@ -206,6 +208,16 @@ namespace DreamMachine.UnityBridge
                         ExpectedBehavior = "Mentors carry Squires through front door to Grocery Store, complete activity, and return indoors.",
                         CompletionCondition = "Outing activated, store VisitedInGameplay == true, FamilyOutingActive returns false indoors.",
                         TimeoutSeconds = 150.0
+                    };
+                case "PD5_PedestrianRoute":
+                    return new SupervisorStageSpec
+                    {
+                        Id = id,
+                        Name = "Physical pedestrian route to the grocery store",
+                        EntryCondition = "Fresh household in daytime.",
+                        ExpectedBehavior = "Mentors follow pedestrian surfaces, carry through the doorway and return after an outing checkpoint is restored.",
+                        CompletionCondition = "Trip and restore complete, measured walkway and crossing use exceed the minimums, and unmarked road travel is bounded.",
+                        TimeoutSeconds = 220.0
                     };
                 case "C_NightfallOuting":
                     return new SupervisorStageSpec
@@ -439,7 +451,10 @@ namespace DreamMachine.UnityBridge
                     break;
 
                 case "B_TownTravel":
+                case "PD5_PedestrianRoute":
                     app.StartNewLife();
+                    _townRestored = false;
+                    _townPeakSpeed = 0f;
                     app.Simulation.ConfigureDayNightPacing(new DayNightPacingConfig
                     {
                         DayDurationSeconds = 240f,
@@ -566,6 +581,7 @@ namespace DreamMachine.UnityBridge
                 }
 
                 case "B_TownTravel":
+                case "PD5_PedestrianRoute":
                 {
                     if (!_flag1 && elapsed >= 1.5f && !app.FamilyOutingActive)
                     {
@@ -583,6 +599,40 @@ namespace DreamMachine.UnityBridge
 
                     string phase = ReadField(app, "_familyOuting")?.ToString() ?? "Unknown";
                     _lastObserved = $"phase={phase} active={app.FamilyOutingActive} storeVisited={_flag3} trips={app.TownActivities.Inventory.TotalGroceryTripsCompleted} pantry={app.TownActivities.Inventory.HomePantryStock}";
+                    if (id == "PD5_PedestrianRoute")
+                    {
+                        var mentor = app.TownMentor(0);
+                        var partner = app.TownMentor(1);
+                        if (mentor == null || partner == null) break;
+                        _townPeakSpeed = Mathf.Max(_townPeakSpeed, mentor.ActualSpeedMps);
+                        float walk = mentor.TownSidewalkDistanceM + partner.TownSidewalkDistanceM;
+                        float cross = mentor.TownCrossingDistanceM + partner.TownCrossingDistanceM;
+                        float road = mentor.TownRoadDistanceM + partner.TownRoadDistanceM;
+                        _lastObserved += $" pose={mentor.WorldPosition}/{partner.WorldPosition} sidewalkM={walk:F2} crossingM={cross:F2} roadM={road:F2}" +
+                            $" peakMps={_townPeakSpeed:F2} blocked={mentor.TownCollisionStops + partner.TownCollisionStops}" +
+                            $" plans={mentor.TownRoutePlans + partner.TownRoutePlans} noRoute={mentor.TownRouteFailures + partner.TownRouteFailures}" +
+                            $" motionSamples={mentor.MotionReferenceSamples}/{partner.MotionReferenceSamples} restored={_townRestored}";
+                        if (!_townRestored && phase == "Outbound" && walk > 5f && cross > 1f)
+                        {
+                            string path = System.IO.Path.Combine(_store.EvidenceDir, "outing_probe_checkpoint.json");
+                            Vector3 before = mentor.WorldPosition;
+                            app.SaveWorldOutingState(path);
+                            _townRestored = app.RestoreWorldOutingState(path, app.WorldCheckpointGeneration, true) &&
+                                Vector3.Distance(before, mentor.WorldPosition) < .001f && app.FamilyOutingActive;
+                            if (!_townRestored)
+                            {
+                                FailCurrentStage("Outing checkpoint failed during active travel.", app.LastOutingPersistenceError);
+                                return;
+                            }
+                            _store.AppendEvent(_runId, "OutingRestored", id, _lastObserved.Replace("restored=False", "restored=True"));
+                        }
+                        if (_flag2 && _flag3 && !app.FamilyOutingActive &&
+                            (!_townRestored || walk < 16f || cross < 4f || road > 9f))
+                        {
+                            FailCurrentStage(_lastObserved, "Inspect pedestrian surface selection and the recorded route.");
+                            return;
+                        }
+                    }
                     if (_flag2 && _flag3 && !app.FamilyOutingActive)
                     {
                         PassCurrentStage(_lastObserved);

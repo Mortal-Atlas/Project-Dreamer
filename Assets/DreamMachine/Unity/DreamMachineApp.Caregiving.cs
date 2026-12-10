@@ -967,7 +967,7 @@ namespace DreamMachine.UnityBridge
                                 job.PhaseElapsed = 0f;
                             }
                         }
-                        else if (settledInArms) goal = FamilyOutingGoal(parentSeat, mentor.WorldPosition);
+                        else if (settledInArms) goal = FamilyOutingFinalGoal(parentSeat, mentor.WorldPosition);
                         attention = goal + Vector3.up * 1.1f;
                         break;
                     }

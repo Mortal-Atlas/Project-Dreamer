@@ -2,6 +2,13 @@
 
 Updated December 10, 2026.
 
+## PD5 — Functional embodiment started
+
+- The PD5 feature branch starts at the verified PD3 commit `6318912809a63c8fa6ca8eb139c923dc18dda255`. [Cumulative PD3 PR #32](https://github.com/Mortal-Atlas/Project-Dreamer/pull/32) targets protected main. The BattleSummoner source project belongs to the same repository owner, and its component asset redistribution review remains open.
+- Town trips use a weighted pedestrian route with cached corners and movement sweeps against registered town obstacles. Grounded travel and carry clearance remain authoritative. Merlin and Marie share three sampled CC0 arm-motion references through the existing humanoid mapping. [Motion manifest](PD5_MENTOR_MOTION_MANIFEST.md)
+- The isolated research checkout evaluated OpenPI's input and action contract, platform and memory requirements, and its role alongside the other embodiment candidates. [Sensorimotor review](PD5_SENSORIMOTOR_REVIEW.md)
+- The existing F10 push walker uses four passive hinged wheels. Existing assisted-standing fixtures supply explicit hand anchors. Production handholding, physical tool use and gait-training integration remain open.
+
 ## PD3 — Optimization, Cleanup, Runtime Hardening & Autonomous Verification (`feature/pd3-optimization-hardening`)
 
 - **PD3 Systems & Fixes Delivered (`c8997c1` -> `feature/pd3-optimization-hardening`):**
