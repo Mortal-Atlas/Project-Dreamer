@@ -18,6 +18,8 @@ namespace DreamMachine.UnityBridge
         readonly float[] _utteranceEnd = new float[HouseholdSkeleton.Seats];
         readonly float[] _utteranceCooldown = new float[HouseholdSkeleton.Seats];
         int _lastVocalSeat = -1;
+        MentorSpeechPlayer _mentorSpeech;
+        public MentorSpeechTelemetry MentorSpeechMetrics => _mentorSpeech != null ? _mentorSpeech.Telemetry : null;
         string _audioStatusText = "Silent";
         Text _audioStatusLabel;
         Slider _masterSlider, _voiceSlider, _ambienceSlider, _musicSlider;
@@ -51,6 +53,8 @@ namespace DreamMachine.UnityBridge
                     rig.SetVoice(i, silent, VoicePoint(i));
                 }
                 rig.SilenceAllVoices();
+                if (_mentorSpeech != null && (_governor.Paused || _awaitingLifeChoice || _sim.IsNight))
+                    _mentorSpeech.StopAndClear();
                 if (_governor.Paused || _awaitingLifeChoice) rig.Ambience?.SetGain(0f);
                 _audioStatusText = _awaitingLifeChoice ? "Silent (choose New or Continue)" :
                     _governor.Paused ? "Silent (paused)" :
@@ -88,6 +92,18 @@ namespace DreamMachine.UnityBridge
                     vocalKind = activeUtterance.Kind == UtteranceKind.MentorToMentor ? "conversing" :
                         activeUtterance.Kind == UtteranceKind.MentorToLearner ? "teaching aloud" : "vocalizing";
                     spokenCaption = activeUtterance.Text;
+
+                    // Adult Mentors (Merlin=0, Marie=1) speak audibly via offline MentorSpeechPlayer;
+                    // Squires (Arthur=2, Alice=3) remain strictly on developmental Pink Trombone articulation.
+                    if (i <= FamilySeats.Mother && !string.IsNullOrWhiteSpace(activeUtterance.Text))
+                    {
+                        EnsureMentorSpeechPlayer();
+                        var gender = i == FamilySeats.Mother ? SpeechGenderHint.Female : SpeechGenderHint.Male;
+                        _mentorSpeech.RequestUtterance(
+                            activeUtterance.SequenceId, i, SeatDisplayName(i), gender,
+                            activeUtterance.Text, _sim.SimSeconds, point);
+                        if (_mentorSpeech.IsPlaying) loud = 0f; // Avoid layering synthetic hum over crisp TTS
+                    }
                 }
                 else if (now >= _utteranceStart[i] && now < _utteranceEnd[i])
                 {
@@ -148,6 +164,13 @@ namespace DreamMachine.UnityBridge
                 voiceCount++;
             }
             rig.PlayNearest(voiceCount, ear);
+            if (_mentorSpeech != null)
+            {
+                Vector3 speakerPt = vocalizingSeat >= 0 && vocalizingSeat <= FamilySeats.Mother
+                    ? VoicePoint(vocalizingSeat)
+                    : VoicePoint(FamilySeats.Father);
+                _mentorSpeech.UpdatePlayback(speakerPt, Mathf.Clamp01(rig.MasterVolume * rig.VoiceVolume * 1.15f), rig.Muted);
+            }
 
             _audioStatusText = rig.Muted ? "Muted" :
                 vocalizingSeat < 0 ? "Silent (ambient only)" :
@@ -224,6 +247,14 @@ namespace DreamMachine.UnityBridge
                     }
                 }
             }
+        }
+
+        void EnsureMentorSpeechPlayer()
+        {
+            if (_mentorSpeech != null) return;
+            var go = new GameObject("MentorSpeechPlayer");
+            go.transform.SetParent(transform, false);
+            _mentorSpeech = go.AddComponent<MentorSpeechPlayer>();
         }
 
         void StartBurst(int seat, float now, float duration, float cooldown)

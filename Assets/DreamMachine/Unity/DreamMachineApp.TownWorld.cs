@@ -22,6 +22,11 @@ namespace DreamMachine.UnityBridge
         readonly Dictionary<string, Transform> _townSectors = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, Transform> _townResidentVisuals = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         readonly List<GameObject> _townLodDecor = new List<GameObject>();
+        readonly List<Vector3> _observerInterestPoints = new List<Vector3>(8);
+        public bool ForceFullResidentMode { get; set; }
+        public int MultiObserverActiveDecorCount { get; private set; }
+        public int MultiObserverCulledDecorCount { get; private set; }
+        public string LastOutingPersistenceError { get; private set; } = "";
         float _nextTownLodCheck;
 
         void BuildBattleSummonerTownWorld()
@@ -422,26 +427,64 @@ namespace DreamMachine.UnityBridge
                 }
             }
 
-            // Distance-based decorative LOD culling for 8 GB VRAM / 16 GB RAM budget.
-            if (Time.unscaledTime >= _nextTownLodCheck && Camera.main != null)
+            // PD2: Multi-observer union renderer residency (Mentors + Squires + Spectator Camera).
+            // Toggles Renderer.enabled only — never deactivates colliders, physics, audio, or simulation state!
+            if (Time.unscaledTime >= _nextTownLodCheck)
             {
                 _nextTownLodCheck = Time.unscaledTime + 0.5f;
-                Vector3 camPos = Camera.main.transform.position;
+                _observerInterestPoints.Clear();
+                if (Camera.main != null) _observerInterestPoints.Add(Camera.main.transform.position);
+                if (_livingActors != null)
+                {
+                    for (int i = 0; i < _livingActors.Length; i++)
+                        if (_livingActors[i] != null) _observerInterestPoints.Add(_livingActors[i].Pos);
+                }
+
                 const float maxDistSq = 88f * 88f;
+                int shown = 0, culled = 0;
                 for (int i = 0; i < _townLodDecor.Count; i++)
                 {
                     GameObject go = _townLodDecor[i];
                     if (go == null) continue;
-                    bool show = (go.transform.position - camPos).sqrMagnitude <= maxDistSq;
-                    if (go.activeSelf != show) go.SetActive(show);
+                    bool keepRendered = ForceFullResidentMode || _observerInterestPoints.Count == 0;
+                    if (!keepRendered)
+                    {
+                        Vector3 pos = go.transform.position;
+                        for (int k = 0; k < _observerInterestPoints.Count; k++)
+                        {
+                            if ((pos - _observerInterestPoints[k]).sqrMagnitude <= maxDistSq)
+                            {
+                                keepRendered = true;
+                                break;
+                            }
+                        }
+                    }
+                    var renderers = go.GetComponentsInChildren<Renderer>(true);
+                    for (int r = 0; r < renderers.Length; r++)
+                        if (renderers[r].enabled != keepRendered) renderers[r].enabled = keepRendered;
+                    if (keepRendered) shown++; else culled++;
                 }
+                MultiObserverActiveDecorCount = shown;
+                MultiObserverCulledDecorCount = culled;
             }
         }
 
         string OutingStatePath() => System.IO.Path.Combine(Application.persistentDataPath, "outing_world_state.json");
 
+        static string ComputeOutingChecksum(string canonicalPayload)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(canonicalPayload ?? ""));
+                var sb = new System.Text.StringBuilder(16);
+                for (int i = 0; i < 8 && i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
         public void SaveWorldOutingState()
         {
+            LastOutingPersistenceError = "";
             try
             {
                 var visited = new List<object>();
@@ -466,32 +509,105 @@ namespace DreamMachine.UnityBridge
                     }
                 }
 
-                var data = new Dictionary<string, object>
+                var residents = new List<object>();
+                for (int i = 0; i < TownActivities.Residents.Count; i++)
                 {
+                    var r = TownActivities.Residents[i];
+                    residents.Add(new Dictionary<string, object>
+                    {
+                        { "id", r.Id },
+                        { "loc", r.LocationId },
+                        { "x", r.X },
+                        { "z", r.Z },
+                        { "enc", r.SocialEncounters }
+                    });
+                }
+
+                var cooldowns = new Dictionary<string, object>();
+                foreach (var kv in TownActivities.LastActivityTickByKey)
+                    cooldowns[kv.Key] = kv.Value;
+
+                var payload = new Dictionary<string, object>
+                {
+                    { "schemaVersion", 2 },
+                    { "simTick", _sim != null ? _sim.TickCount : 0 },
+                    { "simDay", _sim != null ? _sim.DayIndex : 0 },
                     { "dest", ActiveOutingDestinationId ?? "home" },
                     { "phase", (int)_familyOuting },
                     { "kernel", _kernelEmbodied },
                     { "dwell", _outingDwell },
                     { "inventory", TownActivities.Inventory.ToData() },
                     { "visited", visited },
-                    { "actors", actors }
+                    { "actors", actors },
+                    { "residents", residents },
+                    { "cooldowns", cooldowns }
                 };
-                System.IO.File.WriteAllText(OutingStatePath(), DreamMachine.Util.MiniJson.Stringify(data));
+
+                string payloadJson = DreamMachine.Util.MiniJson.Stringify(payload);
+                string checksum = ComputeOutingChecksum(payloadJson);
+                var envelope = new Dictionary<string, object>
+                {
+                    { "schemaVersion", 2 },
+                    { "checksum", checksum },
+                    { "payload", payload }
+                };
+
+                string path = OutingStatePath();
+                string tmpPath = path + ".tmp";
+                string bakPath = path + ".bak";
+                System.IO.File.WriteAllText(tmpPath, DreamMachine.Util.MiniJson.Stringify(envelope));
+                if (System.IO.File.Exists(path))
+                {
+                    try { System.IO.File.Copy(path, bakPath, overwrite: true); } catch { }
+                    System.IO.File.Delete(path);
+                }
+                System.IO.File.Move(tmpPath, path);
             }
-            catch
+            catch (Exception ex)
             {
-                // Non-fatal sidecar persistence guard.
+                LastOutingPersistenceError = "SaveWorldOutingState failed: " + ex.Message;
+                Debug.LogWarning("[DreamMachine] " + LastOutingPersistenceError);
             }
         }
 
         public bool RestoreWorldOutingState()
         {
+            LastOutingPersistenceError = "";
             string path = OutingStatePath();
+            if (TryRestoreOutingFile(path)) return true;
+            string bakPath = path + ".bak";
+            if (System.IO.File.Exists(bakPath) && TryRestoreOutingFile(bakPath))
+            {
+                LastOutingPersistenceError = "Primary outing checkpoint was corrupt; recovered cleanly from .bak.";
+                return true;
+            }
+            return false;
+        }
+
+        bool TryRestoreOutingFile(string path)
+        {
             if (!System.IO.File.Exists(path)) return false;
             try
             {
-                var root = DreamMachine.Util.MiniJson.AsObject(DreamMachine.Util.MiniJson.Parse(System.IO.File.ReadAllText(path)));
-                if (root == null) return false;
+                var fileObj = DreamMachine.Util.MiniJson.AsObject(DreamMachine.Util.MiniJson.Parse(System.IO.File.ReadAllText(path)));
+                if (fileObj == null) return false;
+
+                Dictionary<string, object> root = fileObj;
+                if (fileObj.TryGetValue("schemaVersion", out var verObj) && DreamMachine.Util.MiniJson.AsInt(verObj) >= 2 &&
+                    fileObj.TryGetValue("payload", out var payloadObj))
+                {
+                    var payloadDict = DreamMachine.Util.MiniJson.AsObject(payloadObj);
+                    if (payloadDict == null) return false;
+                    string expected = fileObj.TryGetValue("checksum", out var csObj) ? DreamMachine.Util.MiniJson.AsString(csObj) : "";
+                    string actual = ComputeOutingChecksum(DreamMachine.Util.MiniJson.Stringify(payloadDict));
+                    if (!string.IsNullOrEmpty(expected) && !string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+                    {
+                        LastOutingPersistenceError = $"Checksum mismatch in {System.IO.Path.GetFileName(path)} (expected={expected}, actual={actual})";
+                        return false;
+                    }
+                    root = payloadDict;
+                }
+
                 if (root.TryGetValue("dest", out var d)) ActiveOutingDestinationId = DreamMachine.Util.MiniJson.AsString(d);
                 if (root.TryGetValue("phase", out var ph)) _familyOuting = (CarryOutingPhase)DreamMachine.Util.MiniJson.AsInt(ph);
                 if (root.TryGetValue("kernel", out var kn)) _kernelEmbodied = DreamMachine.Util.MiniJson.AsBool(kn);
@@ -502,6 +618,33 @@ namespace DreamMachine.UnityBridge
                 {
                     for (int i = 0; i < vList.Count; i++)
                         WorldLocations.MarkVisited(DreamMachine.Util.MiniJson.AsString(vList[i]));
+                }
+                if (root.TryGetValue("residents", out var resObj) && resObj is List<object> rList)
+                {
+                    for (int i = 0; i < rList.Count; i++)
+                    {
+                        var row = DreamMachine.Util.MiniJson.AsObject(rList[i]);
+                        if (row == null) continue;
+                        string rid = row.TryGetValue("id", out var idObj) ? DreamMachine.Util.MiniJson.AsString(idObj) : "";
+                        for (int j = 0; j < TownActivities.Residents.Count; j++)
+                        {
+                            if (TownActivities.Residents[j].Id != rid) continue;
+                            if (row.TryGetValue("loc", out var lObj)) TownActivities.Residents[j].LocationId = DreamMachine.Util.MiniJson.AsString(lObj);
+                            if (row.TryGetValue("x", out var xObj)) TownActivities.Residents[j].X = DreamMachine.Util.MiniJson.AsFloat(xObj);
+                            if (row.TryGetValue("z", out var zObj)) TownActivities.Residents[j].Z = DreamMachine.Util.MiniJson.AsFloat(zObj);
+                            if (row.TryGetValue("enc", out var eObj)) TownActivities.Residents[j].SocialEncounters = DreamMachine.Util.MiniJson.AsInt(eObj);
+                        }
+                    }
+                }
+                if (root.TryGetValue("cooldowns", out var cdObj))
+                {
+                    var cdDict = DreamMachine.Util.MiniJson.AsObject(cdObj);
+                    if (cdDict != null)
+                    {
+                        TownActivities.LastActivityTickByKey.Clear();
+                        foreach (var kv in cdDict)
+                            TownActivities.LastActivityTickByKey[kv.Key] = DreamMachine.Util.MiniJson.AsInt(kv.Value);
+                    }
                 }
                 if (root.TryGetValue("actors", out var acts) && acts is List<object> aList && _livingActors != null)
                 {
@@ -543,8 +686,9 @@ namespace DreamMachine.UnityBridge
                 }
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                LastOutingPersistenceError = "RestoreWorldOutingState failed: " + ex.Message;
                 return false;
             }
         }

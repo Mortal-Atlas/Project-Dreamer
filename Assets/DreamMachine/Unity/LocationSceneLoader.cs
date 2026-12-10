@@ -112,9 +112,15 @@ namespace DreamMachine.UnityBridge
             var roots = scene.GetRootGameObjects();
             for (int i = 0; i < roots.Length; i++)
             {
+                // Role-aware camera check: preserve explicit SensorCamera / learner eye cameras; disable duplicate MainCameras only.
                 var cams = roots[i].GetComponentsInChildren<Camera>(true);
                 for (int c = 0; c < cams.Length; c++)
-                    if (cams[c] != Camera.main) cams[c].gameObject.SetActive(false);
+                {
+                    if (cams[c] == Camera.main) continue;
+                    if (cams[c].CompareTag("MainCamera"))
+                        cams[c].gameObject.SetActive(false);
+                }
+                // Keep single observer AudioListener; actor-local AudioSources remain intact.
                 var listeners = roots[i].GetComponentsInChildren<AudioListener>(true);
                 for (int l = 0; l < listeners.Length; l++)
                     listeners[l].enabled = false;
@@ -122,6 +128,17 @@ namespace DreamMachine.UnityBridge
                 for (int e = 0; e < events.Length; e++)
                     events[e].gameObject.SetActive(false);
             }
+        }
+
+        bool IsAnyHouseholdActorInScene(Scene scene)
+        {
+            if (_householdActors == null || !scene.IsValid()) return false;
+            for (int i = 0; i < _householdActors.Length; i++)
+            {
+                if (_householdActors[i] != null && _householdActors[i].gameObject.scene == scene)
+                    return true;
+            }
+            return false;
         }
 
         void Update()
@@ -139,7 +156,7 @@ namespace DreamMachine.UnityBridge
             if (Loader.PreviousUnloaded && LocationSets.HasBuiltScene(previous))
             {
                 Scene old = SceneManager.GetSceneByName(previous);
-                if (old.isLoaded) SceneManager.UnloadSceneAsync(previous);
+                if (old.isLoaded && !IsAnyHouseholdActorInScene(old)) SceneManager.UnloadSceneAsync(previous);
             }
             if (_fade != null) _fade.color = new Color(1f, 1f, 1f, 0f);
             _busy = false;
