@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
@@ -13,9 +14,17 @@ namespace DreamMachine.Audio
         Female = 2
     }
 
+    public enum SpeechBackendKind : byte
+    {
+        TemporaryPlatformFallback = 0,
+        OpenSourceLocalBinary = 1,
+        TestStub = 2
+    }
+
     public sealed class SpeechRequest
     {
         public int SequenceId;
+        public int SessionGeneration = 1;
         public int SpeakerSeat;
         public string SpeakerName = "";
         public SpeechGenderHint Gender = SpeechGenderHint.Neutral;
@@ -29,6 +38,7 @@ namespace DreamMachine.Audio
     {
         public bool Success;
         public int SequenceId;
+        public int SessionGeneration = 1;
         public int SpeakerSeat;
         public int SampleRate;
         public float[] PcmSamples = Array.Empty<float>();
@@ -43,7 +53,9 @@ namespace DreamMachine.Audio
     }
 
     /// <summary>
-    /// End-to-end diagnostic stage counters for mentor speech verification (G1).
+    /// End-to-end 7-stage diagnostic telemetry for mentor speech verification:
+    /// 1) Intended -> 2) Synthesized -> 3) Started -> 4) Completed/Interrupted ->
+    /// 5) Acoustically Available -> 6) Learner Perceived -> 7) Learner Comprehended.
     /// </summary>
     public sealed class MentorSpeechTelemetry
     {
@@ -52,13 +64,25 @@ namespace DreamMachine.Audio
         public int SynthesisRequested;
         public int PcmReady;
         public int AudioSourceStarted;
+        public int PlaybackCompleted;
+        public int PlaybackInterrupted;
+        public int AcousticallyAvailable;
         public int SamplesPlayed;
         public int LearnerHeard;
+        public int LearnerComprehended;
+        public int PendingEvicted;
+        public int ReadyDropped;
+        public int StaleDiscarded;
         public int CacheHits;
         public int Failures;
+        public int ActiveSpeakerSeat = -1;
+        public int ActiveSequenceId;
+        public float ActiveUtteranceProgress;
         public float LastRms;
         public float LastPeak;
         public int LastSampleRate;
+        public string BackendKindLabel = "";
+        public string LicenseLabel = "";
         public string LastBackend = "";
         public string LastWavPath = "";
         public string LastText = "";
@@ -68,7 +92,117 @@ namespace DreamMachine.Audio
     public interface IMentorSpeechBackend
     {
         string BackendName { get; }
+        SpeechBackendKind BackendKind { get; }
+        string LicenseClassification { get; }
+        bool IsAvailable { get; }
         SpeechResult Synthesize(SpeechRequest request, string cacheDir);
+    }
+
+    /// <summary>
+    /// Pure C# thread-safe queue, bounded buffer, and generation-token state shared with
+    /// <see cref="DreamMachine.UnityBridge.MentorSpeechPlayer"/> so queue eviction, staleness
+    /// discard, natural completion, and explicit interruption are unit-tested without AudioSource.
+    /// </summary>
+    public sealed class MentorSpeechQueueState
+    {
+        public const int MaxQueuedRequests = 6;
+        public const int MaxReadyBuffers = 4;
+
+        readonly object _lock = new object();
+        readonly Queue<SpeechRequest> _pending = new Queue<SpeechRequest>();
+        readonly Queue<SpeechResult> _ready = new Queue<SpeechResult>();
+
+        public int SessionGeneration { get; private set; } = 1;
+        public bool WorkerRunning { get; private set; }
+        public int PendingCount { get { lock (_lock) return _pending.Count; } }
+        public int ReadyCount { get { lock (_lock) return _ready.Count; } }
+
+        public bool EnqueueRequest(SpeechRequest req, MentorSpeechTelemetry telemetry, out bool startWorker)
+        {
+            startWorker = false;
+            if (req == null) return false;
+            lock (_lock)
+            {
+                req.SessionGeneration = SessionGeneration;
+                while (_pending.Count >= MaxQueuedRequests)
+                {
+                    _pending.Dequeue();
+                    if (telemetry != null) telemetry.PendingEvicted++;
+                }
+                _pending.Enqueue(req);
+                if (telemetry != null) telemetry.SynthesisRequested++;
+                if (!WorkerRunning)
+                {
+                    WorkerRunning = true;
+                    startWorker = true;
+                }
+                return true;
+            }
+        }
+
+        public bool TryDequeuePending(out SpeechRequest req)
+        {
+            lock (_lock)
+            {
+                if (_pending.Count == 0)
+                {
+                    WorkerRunning = false;
+                    req = null;
+                    return false;
+                }
+                req = _pending.Dequeue();
+                return true;
+            }
+        }
+
+        public void CompleteWorkerResult(SpeechResult res, MentorSpeechTelemetry telemetry)
+        {
+            if (res == null) return;
+            lock (_lock)
+            {
+                if (res.SessionGeneration != SessionGeneration)
+                {
+                    if (telemetry != null) telemetry.StaleDiscarded++;
+                    return;
+                }
+                while (_ready.Count >= MaxReadyBuffers)
+                {
+                    _ready.Dequeue();
+                    if (telemetry != null) telemetry.ReadyDropped++;
+                }
+                _ready.Enqueue(res);
+            }
+        }
+
+        public bool TryDequeueReady(out SpeechResult res, MentorSpeechTelemetry telemetry)
+        {
+            lock (_lock)
+            {
+                while (_ready.Count > 0)
+                {
+                    var candidate = _ready.Dequeue();
+                    if (candidate != null && candidate.SessionGeneration == SessionGeneration)
+                    {
+                        res = candidate;
+                        return true;
+                    }
+                    if (telemetry != null) telemetry.StaleDiscarded++;
+                }
+                res = null;
+                return false;
+            }
+        }
+
+        public int InvalidateGenerationAndClear()
+        {
+            lock (_lock)
+            {
+                _pending.Clear();
+                _ready.Clear();
+                SessionGeneration++;
+                return SessionGeneration;
+            }
+        }
     }
 
     /// <summary>
@@ -171,22 +305,20 @@ namespace DreamMachine.Audio
         }
     }
 
-    /// <summary>
-    /// 100% offline, $0 local mentor speech synthesizer.
-    /// Uses Windows built-in SAPI offline voices (Microsoft David Desktop for Male / Merlin,
-    /// Microsoft Zira Desktop for Female / Marie) with SHA-256 disk caching outside Assets/Git.
-    /// </summary>
-    public sealed class LocalOfflineTtsBackend : IMentorSpeechBackend
+    internal static class SpeechCacheSynthesizer
     {
-        public string BackendName => "LocalWindowsSapiOffline";
-
-        public SpeechResult Synthesize(SpeechRequest request, string cacheDir)
+        public static SpeechResult ExecuteCached(
+            IMentorSpeechBackend backend,
+            SpeechRequest request,
+            string cacheDir,
+            Func<string, bool> renderToWav)
         {
             var res = new SpeechResult
             {
                 SequenceId = request?.SequenceId ?? 0,
+                SessionGeneration = request?.SessionGeneration ?? 1,
                 SpeakerSeat = request?.SpeakerSeat ?? -1,
-                BackendName = BackendName,
+                BackendName = backend.BackendName,
                 Text = request?.Text ?? ""
             };
             if (request == null || string.IsNullOrWhiteSpace(request.Text))
@@ -201,7 +333,7 @@ namespace DreamMachine.Audio
                     cacheDir = Path.Combine(Path.GetTempPath(), "dreamer-speech-cache");
                 Directory.CreateDirectory(cacheDir);
 
-                string key = WavPcmCodec.ComputeCacheKey(BackendName, request.Gender, request.VoiceProfile, request.Text);
+                string key = WavPcmCodec.ComputeCacheKey(backend.BackendName, request.Gender, request.VoiceProfile, request.Text);
                 string wavPath = Path.Combine(cacheDir, key + ".wav");
                 res.CachedWavPath = wavPath;
 
@@ -209,13 +341,10 @@ namespace DreamMachine.Audio
                 {
                     res.FromCache = true;
                 }
-                else
+                else if (!renderToWav(wavPath))
                 {
-                    if (!RenderViaWindowsSapi(request.Text, request.Gender, wavPath, out string synthErr))
-                    {
-                        res.Error = synthErr;
-                        return res;
-                    }
+                    res.Error = string.IsNullOrEmpty(res.Error) ? $"{backend.BackendName} synthesis failed" : res.Error;
+                    return res;
                 }
 
                 byte[] bytes = File.ReadAllBytes(wavPath);
@@ -238,6 +367,54 @@ namespace DreamMachine.Audio
                 res.Error = ex.Message;
                 return res;
             }
+        }
+
+        public static void PublishTempWavAtomically(string tempPath, string outWavPath)
+        {
+            if (File.Exists(outWavPath))
+                File.Replace(tempPath, outWavPath, null, ignoreMetadataErrors: true);
+            else
+                File.Move(tempPath, outWavPath);
+        }
+
+        public static string FindExecutableInPath(string exeName, params string[] extraCandidates)
+        {
+            if (extraCandidates != null)
+            {
+                for (int i = 0; i < extraCandidates.Length; i++)
+                    if (!string.IsNullOrWhiteSpace(extraCandidates[i]) && File.Exists(extraCandidates[i]))
+                        return extraCandidates[i];
+            }
+            string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+            string[] dirs = pathEnv.Split(Path.PathSeparator);
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(dirs[i])) continue;
+                string full = Path.Combine(dirs[i].Trim(), exeName);
+                if (File.Exists(full)) return full;
+            }
+            return "";
+        }
+    }
+
+    /// <summary>
+    /// Temporary Windows SAPI platform fallback synthesizer (not open source).
+    /// Retained strictly as a fallback when neither Piper (MIT) nor eSpeak NG (GPLv3) is installed locally.
+    /// </summary>
+    public sealed class LocalOfflineTtsBackend : IMentorSpeechBackend
+    {
+        public string BackendName => "LocalWindowsSapiOffline";
+        public SpeechBackendKind BackendKind => SpeechBackendKind.TemporaryPlatformFallback;
+        public string LicenseClassification => "Temporary Platform Fallback (Windows SAPI proprietary OS component — not open source)";
+        public bool IsAvailable => Environment.OSVersion.Platform == PlatformID.Win32NT;
+
+        public SpeechResult Synthesize(SpeechRequest request, string cacheDir)
+        {
+            string err = "";
+            SpeechResult res = SpeechCacheSynthesizer.ExecuteCached(this, request, cacheDir,
+                wavPath => RenderViaWindowsSapi(request.Text, request.Gender, wavPath, out err));
+            if (!res.Success && !string.IsNullOrEmpty(err)) res.Error = err;
+            return res;
         }
 
         static bool RenderViaWindowsSapi(string text, SpeechGenderHint gender, string outWavPath, out string error)
@@ -290,9 +467,177 @@ namespace DreamMachine.Audio
                 }
             }
 
-            if (File.Exists(outWavPath)) File.Delete(outWavPath);
-            File.Move(tempPath, outWavPath);
+            SpeechCacheSynthesizer.PublishTempWavAtomically(tempPath, outWavPath);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// License-verified open-source adapter for local eSpeak NG CLI (GPL-3.0-or-later).
+    /// Zero paid services; activates automatically when `espeak-ng.exe` is installed locally.
+    /// </summary>
+    public sealed class EspeakNgSpeechBackend : IMentorSpeechBackend
+    {
+        readonly string _exePath;
+        public string BackendName => "EspeakNgLocalOpenSource";
+        public SpeechBackendKind BackendKind => SpeechBackendKind.OpenSourceLocalBinary;
+        public string LicenseClassification => "Open Source (GPL-3.0-or-later, local eSpeak NG binary)";
+        public bool IsAvailable => !string.IsNullOrEmpty(_exePath) && File.Exists(_exePath);
+
+        public EspeakNgSpeechBackend(string explicitExePath = null)
+        {
+            _exePath = !string.IsNullOrWhiteSpace(explicitExePath)
+                ? explicitExePath
+                : SpeechCacheSynthesizer.FindExecutableInPath(
+                    "espeak-ng.exe",
+                    Environment.GetEnvironmentVariable("DREAMER_ESPEAK_BIN"),
+                    @"C:\Program Files\eSpeak NG\espeak-ng.exe",
+                    @"C:\Program Files (x86)\eSpeak NG\espeak-ng.exe");
+        }
+
+        public SpeechResult Synthesize(SpeechRequest request, string cacheDir)
+        {
+            if (!IsAvailable)
+            {
+                return new SpeechResult
+                {
+                    SequenceId = request?.SequenceId ?? 0,
+                    SessionGeneration = request?.SessionGeneration ?? 1,
+                    SpeakerSeat = request?.SpeakerSeat ?? -1,
+                    BackendName = BackendName,
+                    Text = request?.Text ?? "",
+                    Error = "eSpeak NG binary not installed on host"
+                };
+            }
+
+            string err = "";
+            SpeechResult res = SpeechCacheSynthesizer.ExecuteCached(this, request, cacheDir, wavPath =>
+            {
+                string tempPath = wavPath + ".tmp";
+                string voice = request.Gender == SpeechGenderHint.Female ? "en+f3" : "en+m3";
+                string safeText = (request.Text ?? "").Replace("\"", "'").Replace("\r", " ").Replace("\n", " ");
+                var psi = new ProcessStartInfo
+                {
+                    FileName = _exePath,
+                    Arguments = $"-v {voice} -s 160 -w \"{tempPath}\" \"{safeText}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardError = true
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    if (proc == null || !proc.WaitForExit(8000) || proc.ExitCode != 0 || !File.Exists(tempPath) || new FileInfo(tempPath).Length < 64)
+                    {
+                        err = proc == null ? "Failed to launch espeak-ng" : $"espeak-ng failed (exit={proc.ExitCode})";
+                        return false;
+                    }
+                }
+                SpeechCacheSynthesizer.PublishTempWavAtomically(tempPath, wavPath);
+                return true;
+            });
+            if (!res.Success && !string.IsNullOrEmpty(err)) res.Error = err;
+            return res;
+        }
+    }
+
+    /// <summary>
+    /// License-verified open-source adapter for local Piper neural TTS CLI (MIT).
+    /// Zero paid services; requires local `piper.exe` and `.onnx` voice model paths.
+    /// </summary>
+    public sealed class PiperSpeechBackend : IMentorSpeechBackend
+    {
+        readonly string _exePath;
+        readonly string _maleModelPath;
+        readonly string _femaleModelPath;
+
+        public string BackendName => "PiperLocalOpenSource";
+        public SpeechBackendKind BackendKind => SpeechBackendKind.OpenSourceLocalBinary;
+        public string LicenseClassification => "Open Source (MIT, local Piper neural TTS)";
+        public bool IsAvailable => !string.IsNullOrEmpty(_exePath) && File.Exists(_exePath) &&
+            ((!string.IsNullOrEmpty(_maleModelPath) && File.Exists(_maleModelPath)) ||
+             (!string.IsNullOrEmpty(_femaleModelPath) && File.Exists(_femaleModelPath)));
+
+        public PiperSpeechBackend(string explicitExePath = null, string maleModelPath = null, string femaleModelPath = null)
+        {
+            _exePath = !string.IsNullOrWhiteSpace(explicitExePath)
+                ? explicitExePath
+                : SpeechCacheSynthesizer.FindExecutableInPath("piper.exe", Environment.GetEnvironmentVariable("DREAMER_PIPER_BIN"));
+            _maleModelPath = !string.IsNullOrWhiteSpace(maleModelPath)
+                ? maleModelPath
+                : Environment.GetEnvironmentVariable("DREAMER_PIPER_MALE_MODEL") ?? "";
+            _femaleModelPath = !string.IsNullOrWhiteSpace(femaleModelPath)
+                ? femaleModelPath
+                : Environment.GetEnvironmentVariable("DREAMER_PIPER_FEMALE_MODEL") ?? _maleModelPath;
+        }
+
+        public SpeechResult Synthesize(SpeechRequest request, string cacheDir)
+        {
+            if (!IsAvailable)
+            {
+                return new SpeechResult
+                {
+                    SequenceId = request?.SequenceId ?? 0,
+                    SessionGeneration = request?.SessionGeneration ?? 1,
+                    SpeakerSeat = request?.SpeakerSeat ?? -1,
+                    BackendName = BackendName,
+                    Text = request?.Text ?? "",
+                    Error = "Piper binary or local ONNX voice model not installed on host"
+                };
+            }
+
+            string err = "";
+            SpeechResult res = SpeechCacheSynthesizer.ExecuteCached(this, request, cacheDir, wavPath =>
+            {
+                string model = request.Gender == SpeechGenderHint.Female && File.Exists(_femaleModelPath)
+                    ? _femaleModelPath
+                    : _maleModelPath;
+                if (string.IsNullOrEmpty(model) || !File.Exists(model))
+                {
+                    err = "Piper voice model missing";
+                    return false;
+                }
+                string tempPath = wavPath + ".tmp";
+                var psi = new ProcessStartInfo
+                {
+                    FileName = _exePath,
+                    Arguments = $"--model \"{model}\" --output_file \"{tempPath}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardError = true
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    if (proc == null)
+                    {
+                        err = "Failed to launch piper";
+                        return false;
+                    }
+                    proc.StandardInput.WriteLine(request.Text ?? "");
+                    proc.StandardInput.Close();
+                    if (!proc.WaitForExit(10000) || proc.ExitCode != 0 || !File.Exists(tempPath) || new FileInfo(tempPath).Length < 64)
+                    {
+                        err = $"piper failed (exit={proc.ExitCode})";
+                        return false;
+                    }
+                }
+                SpeechCacheSynthesizer.PublishTempWavAtomically(tempPath, wavPath);
+                return true;
+            });
+            if (!res.Success && !string.IsNullOrEmpty(err)) res.Error = err;
+            return res;
+        }
+    }
+
+    public static class MentorSpeechBackendSelector
+    {
+        public static IMentorSpeechBackend SelectDefault()
+        {
+            var piper = new PiperSpeechBackend();
+            if (piper.IsAvailable) return piper;
+            var espeak = new EspeakNgSpeechBackend();
+            if (espeak.IsAvailable) return espeak;
+            return new LocalOfflineTtsBackend();
         }
     }
 }

@@ -51,18 +51,19 @@ Mind before environment. Permanent addenda: [Governing Architectural Priority �
 ### Development tracks
 - Continue P1-D living-world and P2 cognitive architecture in parallel.
 - Use `D:\Games\Project Dreamer\Project Dreamer` as the authoritative project root and `main` as the authoritative branch (PR #14 consolidated into `main`). Retain `D:\Games\Project Dreamer\dreamer-integration` solely as a recovery backup; do not continue developing in `dreamer-integration`.
-- Route all verified work into `main` through branches and pull requests respecting repository branch protection. Keep OpenPI unauthorized.
+- Route all verified work into `main` through branches and pull requests respecting repository branch protection.
+- **OpenPI authorization (updated Dec 10, 2026 — supersedes earlier restriction):** The project owner has explicitly authorized **OpenPI** (`https://github.com/Physical-Intelligence/openpi`) for architectural research, source inspection, compatibility/license verification, local isolated experimentation, sensorimotor/VLA/manipulation research, and future isolated adapter integration *after* PD3 stabilization completes. Preserve ARK as the primary cognitive architecture, uphold $0/open-source licensing rules, and strictly attribute pretrained vs independently acquired competence.
 - Keep strictly three cognitive libraries: Library I (Human Expression), Library II (Possibility Space / Library of Babel), and Library III (Append-only Lived Memory).
 - After three materially different unsuccessful debugging attempts, record the evidence and move to another implementation track.
 - Physical movement in ordinary play must come from the native simulation. When native steps cannot keep pace, report the achieved speed and limit advancement. Keep researcher interventions and checkpoint restoration separately sourced.
 - Store dream experiences with explicit provenance. A dream-derived idea requires waking evidence before the learner earns a physical capability.
 
 ### Ground rules
-- **Architecture & trace:** Dreaming Machines v79 (§§20.13–20.35) and [V79 Architecture Trace](docs/V79_ARCHITECTURE_TRACE.md) govern cognitive/world extensions alongside [Continuation Checkpoint](docs/CONTINUATION_CHECKPOINT.md).
+- **Architecture & trace:** **Dreaming Machines v83** (including §§20.13–20.58 and the 264-entry master research register) and [V79 Architecture Trace](docs/V79_ARCHITECTURE_TRACE.md) govern cognitive/world extensions alongside [Continuation Checkpoint](docs/CONTINUATION_CHECKPOINT.md).
 - **Inspect first; no blind `git pull`.** Check local status, worktrees, diffs, stashes, and remote refs before syncing or editing.
 - **Fixed-step reference & bounded adaptive scheduling.** Fixed `0.05s` world ticks (backed by `0.02s` physics steps in native mode) remain the deterministic reference (`baseline ~75.9k/sec` headless benchmark for 4 people, Laptop preset, 16x16 grid). Adaptive multirate or backpressure is permitted only when validated against the fixed-step reference without skipping contact or causal sensory events; achieved speed follows backpressure rather than guaranteeing 1000x.
 - **Independent development tracks.** Higher cognition, three-library integration, synthetic wetware, Scene Director, and physical locomotor milestones advance independently; do not block cognitive work on infant walking, and preserve all native physical regression gates unchanged.
-- **No code or biography copying into natural newborns.** Kids learn only by perceiving and mimicking. Never copy a parent's mature weights, beliefs, autobiography, worldview, or code into a natural child; any authorized commissioning/inheritance must follow v79 attribution and provenance rules.
+- **No code or biography copying into natural newborns.** Kids learn only by perceiving and mimicking. Never copy a parent's mature weights, beliefs, autobiography, worldview, or code into a natural child; any authorized commissioning/inheritance must follow v83 attribution and provenance rules.
 - **Library III is append‑only.** Never edit or delete memory entries; add new ones with provenance. Keep strictly three cognitive libraries (I, II, III).
 - **One sim implementation.** The sim is a shared .NET kernel; Unity only views it.
   Don't fork sim logic into Unity scripts.

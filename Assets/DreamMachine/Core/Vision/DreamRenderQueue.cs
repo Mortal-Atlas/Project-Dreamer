@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using DreamMachine.Development;
 using DreamMachine.Interfaces;
+using DreamMachine.Social;
 using DreamMachine.Util;
 
 namespace DreamMachine.Vision
@@ -73,13 +74,28 @@ namespace DreamMachine.Vision
         }
     }
 
+    public enum DreamRenderJobState : byte
+    {
+        Created = 0,
+        Deferred = 1,
+        Queued = 2,
+        Processing = 3,
+        Completed = 4,
+        Failed = 5,
+        Cancelled = 6
+    }
+
     public sealed class DreamRenderJob
     {
+        public string JobId = "";
         public string EpisodeId = "";
         public string OwnerId = "";
         public string InputSha = "";
         public bool Diagnostic;
-        public string Phase = "queued";
+        public DreamRenderJobState State = DreamRenderJobState.Created;
+        public string Phase = "created";
+        public long CreatedUnixMs;
+        public long LastUpdatedUnixMs;
         public float Progress;
         public int Retries;
         public string Error = "";
@@ -309,16 +325,23 @@ namespace DreamMachine.Vision
     }
 
     /// <summary>
-    /// One ComfyUI/LTX job at a time. Each Advance performs a single HTTP call.
+    /// Idempotent, backpressure-aware ComfyUI/LTX render job queue with explicit lifecycle states:
+    /// Created -> Deferred -> Queued -> Processing -> Completed (plus Failed and Cancelled).
+    /// Prevents duplicate episode resubmission, bounds active GPU/network depth without evicting
+    /// dreams, pauses retries when no backend is available, and persists manifest state cleanly.
     /// </summary>
     public sealed class DreamRenderQueue
     {
         public const int MaxConcurrent = 1;
         public const int MaxDepth = 4;
         public const int MaxRetries = 6;
+        public const int MaxLogEntries = 128;
         public readonly List<DreamRenderJob> Jobs = new List<DreamRenderJob>();
         public readonly List<string> Log = new List<string>();
         public string Preset = "lightweight";
+        public bool BackendReachable { get; set; } = true;
+        public bool ResourceGovernorDeferred { get; set; }
+        public int DuplicateSubmissionsPrevented { get; private set; }
         public Func<string, DreamArchive> FindArchive;
         DreamRenderJob _ioJob;
         ComfyHttpCall _ioCall;
@@ -333,15 +356,37 @@ namespace DreamMachine.Vision
             return "A job is queued. Video status stays unavailable until the mp4 is validated and archived.";
         }
 
-        public int ActiveDepth
+        public int ActiveDepth => CountByState(DreamRenderJobState.Queued) + CountByState(DreamRenderJobState.Processing);
+        public int DeferredCount => CountByState(DreamRenderJobState.Deferred);
+        public int QueuedCount => CountByState(DreamRenderJobState.Queued);
+        public int ProcessingCount => CountByState(DreamRenderJobState.Processing);
+        public int CompletedCount => CountByState(DreamRenderJobState.Completed);
+        public int FailedCount => CountByState(DreamRenderJobState.Failed);
+        public int CancelledCount => CountByState(DreamRenderJobState.Cancelled);
+        public int TotalRetries
         {
             get
             {
-                int n = 0;
-                for (int i = 0; i < Jobs.Count; i++)
-                    if (Jobs[i].Phase != "complete" && Jobs[i].Phase != "dropped" && Jobs[i].Phase != "failed") n++;
-                return n;
+                int total = 0;
+                for (int i = 0; i < Jobs.Count; i++) total += Jobs[i].Retries;
+                return total;
             }
+        }
+
+        int CountByState(DreamRenderJobState state)
+        {
+            int n = 0;
+            for (int i = 0; i < Jobs.Count; i++)
+                if (Jobs[i].State == state) n++;
+            return n;
+        }
+
+        void AppendLog(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            if (Log.Count > 0 && string.Equals(Log[Log.Count - 1], message, StringComparison.Ordinal)) return;
+            if (Log.Count >= MaxLogEntries) Log.RemoveAt(0);
+            Log.Add(message);
         }
 
         public void Collect(AgentPersistentState state, IndividualMindView mind, string archiveRoot, bool diagnostic)
@@ -351,16 +396,80 @@ namespace DreamMachine.Vision
             GroundedDreamFrame conditioning = null;
             for (int f = 0; f < grounded.Imagined.Count; f++)
                 if (grounded.Imagined[f].Provenance == ImageProvenance.Imagined) { conditioning = grounded.Imagined[f]; break; }
+
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            PromoteDeferredIfCapacity(BackendReachable, nowMs);
+
             for (int i = 0; i < state.Dreams.Episodes.Count; i++)
             {
                 DreamEpisodeRecord episode = state.Dreams.Episodes[i];
-                if (episode == null || HasPlayable(episode) || Find(episode.EpisodeId) != null) continue;
+                if (episode == null || string.IsNullOrEmpty(episode.EpisodeId)) continue;
+
+                DreamRenderJob existing = Find(episode.EpisodeId);
+                if (existing != null)
+                {
+                    if (!HasValidConditioning(existing) && conditioning != null &&
+                        existing.State != DreamRenderJobState.Completed &&
+                        existing.State != DreamRenderJobState.Cancelled &&
+                        existing.State != DreamRenderJobState.Failed)
+                    {
+                        existing.ConditioningRgba = conditioning.Rgba;
+                        existing.ConditionWidth = conditioning.Width;
+                        existing.ConditionHeight = conditioning.Height;
+                        if (existing.Width <= 0 || existing.Height <= 0 || existing.Frames <= 0)
+                        {
+                            var recCfg = DreamRenderPresets.Create(string.IsNullOrEmpty(existing.Preset) ? "lightweight" : existing.Preset);
+                            existing.Width = recCfg.Width;
+                            existing.Height = recCfg.Height;
+                            existing.Fps = recCfg.Fps;
+                            existing.Frames = LtxWorkflow.FrameCount(recCfg);
+                        }
+                        if (string.IsNullOrEmpty(existing.Prompt))
+                            existing.Prompt = PromptFor(mind, episode, existing.Diagnostic);
+                    }
+                    if (diagnostic && (existing.State == DreamRenderJobState.Failed || existing.State == DreamRenderJobState.Cancelled))
+                    {
+                        existing.Diagnostic = true;
+                        existing.Retries = 0;
+                        existing.Stage = "stats";
+                        existing.PromptId = "";
+                        existing.Progress = 0f;
+                        existing.LastUpdatedUnixMs = nowMs;
+                        AssignInitialQueueOrDefer(existing, "diagnostic retry");
+                        episode.RenderStatus = DreamRenderStatus.Queued;
+                        episode.RenderError = "";
+                    }
+                    else
+                    {
+                        DuplicateSubmissionsPrevented++;
+                    }
+                    continue;
+                }
+
+                if (HasPlayable(episode))
+                {
+                    // Record completed episode idempotently in job ledger so re-collection never treats it as unqueued.
+                    Jobs.Add(new DreamRenderJob
+                    {
+                        JobId = "job:" + episode.EpisodeId,
+                        EpisodeId = episode.EpisodeId,
+                        OwnerId = episode.OwnerAgentId ?? state.AgentId ?? "",
+                        InputSha = episode.InputChecksumSha256 ?? "",
+                        State = DreamRenderJobState.Completed,
+                        Phase = "complete",
+                        Progress = 1f,
+                        CreatedUnixMs = nowMs,
+                        LastUpdatedUnixMs = nowMs
+                    });
+                    continue;
+                }
+
                 if (!diagnostic && episode.RenderStatus == DreamRenderStatus.Failed) continue;
                 bool sources = episode.SourceMemoryIds != null && episode.SourceMemoryIds.Count > 0;
                 if (conditioning == null || !sources)
                 {
                     if (diagnostic)
-                        FailNew(episode, grounded.Diagnosis.Length > 0 ? grounded.Diagnosis : "no imagined frame from retained keyframes");
+                        FailNew(episode, grounded.Diagnosis.Length > 0 ? grounded.Diagnosis : "no imagined frame from retained keyframes", nowMs);
                     continue;
                 }
                 episode.ImageProvenance = conditioning.Provenance.ToString().ToUpperInvariant();
@@ -369,11 +478,15 @@ namespace DreamMachine.Vision
                 var config = DreamRenderPresets.Create(string.IsNullOrEmpty(Preset) ? "lightweight" : Preset);
                 var job = new DreamRenderJob
                 {
-                    EpisodeId = episode.EpisodeId ?? "",
+                    JobId = "job:" + episode.EpisodeId,
+                    EpisodeId = episode.EpisodeId,
                     OwnerId = episode.OwnerAgentId ?? state.AgentId ?? "",
                     InputSha = episode.InputChecksumSha256 ?? "",
                     Diagnostic = diagnostic,
-                    Phase = "queued",
+                    State = DreamRenderJobState.Created,
+                    Phase = "created",
+                    CreatedUnixMs = nowMs,
+                    LastUpdatedUnixMs = nowMs,
                     Preset = config.QualityPreset,
                     Width = config.Width,
                     Height = config.Height,
@@ -384,11 +497,182 @@ namespace DreamMachine.Vision
                     ConditionHeight = conditioning.Height,
                     Prompt = PromptFor(mind, episode, diagnostic)
                 };
-                Trim();
+                AssignInitialQueueOrDefer(job, diagnostic ? "diagnostic" : "auto");
                 Jobs.Add(job);
                 episode.RenderStatus = DreamRenderStatus.Queued;
-                episode.RenderError = "";
-                Log.Add("queued " + job.EpisodeId + (diagnostic ? " diagnostic" : " auto"));
+                episode.RenderError = job.State == DreamRenderJobState.Deferred ? job.Error : "";
+            }
+        }
+
+        void AssignInitialQueueOrDefer(DreamRenderJob job, string reasonTag)
+        {
+            if (!BackendReachable)
+            {
+                job.State = DreamRenderJobState.Deferred;
+                job.Phase = "deferred";
+                job.Error = "deferred: render backend offline";
+                AppendLog("deferred (offline) " + job.EpisodeId);
+            }
+            else if (ResourceGovernorDeferred)
+            {
+                job.State = DreamRenderJobState.Deferred;
+                job.Phase = "deferred";
+                job.Error = "deferred: resource governor pressure";
+                AppendLog("deferred (governor) " + job.EpisodeId);
+            }
+            else if (ActiveDepth >= MaxDepth)
+            {
+                job.State = DreamRenderJobState.Deferred;
+                job.Phase = "deferred";
+                job.Error = "deferred: active queue full (" + MaxDepth + ")";
+                AppendLog("deferred (queue-full) " + job.EpisodeId);
+            }
+            else
+            {
+                job.State = DreamRenderJobState.Queued;
+                job.Phase = "queued";
+                job.Error = "";
+                AppendLog("queued " + job.EpisodeId + " " + reasonTag);
+            }
+        }
+
+        static bool HasValidConditioning(DreamRenderJob job) =>
+            job != null &&
+            job.ConditionWidth > 0 &&
+            job.ConditionHeight > 0 &&
+            job.ConditioningRgba != null &&
+            job.ConditioningRgba.Length == job.ConditionWidth * job.ConditionHeight * 4;
+
+        public void PromoteDeferredIfCapacity(bool backendReachable, long nowMs = 0L)
+        {
+            BackendReachable = backendReachable;
+            if (!backendReachable || ResourceGovernorDeferred) return;
+            for (int i = 0; i < Jobs.Count && ActiveDepth < MaxDepth; i++)
+            {
+                DreamRenderJob job = Jobs[i];
+                if (job.State != DreamRenderJobState.Deferred) continue;
+                if (!HasValidConditioning(job))
+                {
+                    job.Error = "deferred: awaiting conditioning keyframes";
+                    continue;
+                }
+                job.State = DreamRenderJobState.Queued;
+                job.Phase = "queued";
+                job.Error = "";
+                job.Stage = "stats";
+                job.LastUpdatedUnixMs = nowMs > 0 ? nowMs : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                AppendLog("promoted " + job.EpisodeId);
+            }
+        }
+
+        public bool CancelJob(string episodeId, string reason = "cancelled")
+        {
+            DreamRenderJob job = Find(episodeId);
+            if (job == null || job.State == DreamRenderJobState.Completed || job.State == DreamRenderJobState.Cancelled)
+                return false;
+            job.State = DreamRenderJobState.Cancelled;
+            job.Phase = "cancelled";
+            job.Error = reason ?? "cancelled";
+            job.LastUpdatedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            AppendLog("cancelled " + job.EpisodeId + ": " + job.Error);
+            PromoteDeferredIfCapacity(BackendReachable, job.LastUpdatedUnixMs);
+            return true;
+        }
+
+        public Dictionary<string, object> ToData()
+        {
+            var rows = new List<object>(Jobs.Count);
+            for (int i = 0; i < Jobs.Count; i++)
+            {
+                DreamRenderJob j = Jobs[i];
+                rows.Add(new Dictionary<string, object>
+                {
+                    { "jobId", j.JobId ?? "" },
+                    { "episodeId", j.EpisodeId ?? "" },
+                    { "ownerId", j.OwnerId ?? "" },
+                    { "inputSha", j.InputSha ?? "" },
+                    { "state", (int)j.State },
+                    { "phase", j.Phase ?? "" },
+                    { "retries", j.Retries },
+                    { "error", j.Error ?? "" },
+                    { "promptId", j.PromptId ?? "" },
+                    { "archivePath", j.ArchivePath ?? "" },
+                    { "preset", j.Preset ?? "" },
+                    { "width", j.Width },
+                    { "height", j.Height },
+                    { "frames", j.Frames },
+                    { "fps", j.Fps },
+                    { "prompt", j.Prompt ?? "" },
+                    { "createdMs", j.CreatedUnixMs },
+                    { "updatedMs", j.LastUpdatedUnixMs }
+                });
+            }
+            return new Dictionary<string, object>
+            {
+                { "schemaVersion", 1 },
+                { "duplicatesPrevented", DuplicateSubmissionsPrevented },
+                { "jobs", rows }
+            };
+        }
+
+        public void LoadData(Dictionary<string, object> d)
+        {
+            if (d == null) return;
+            if (d.TryGetValue("duplicatesPrevented", out var dp))
+                DuplicateSubmissionsPrevented = Math.Max(DuplicateSubmissionsPrevented, MiniJson.AsInt(dp));
+            if (!d.TryGetValue("jobs", out var jobsObj) || !(jobsObj is List<object> list)) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (!(list[i] is Dictionary<string, object> row)) continue;
+                string epId = row.TryGetValue("episodeId", out var epObj) ? MiniJson.AsString(epObj) : "";
+                if (string.IsNullOrEmpty(epId) || Find(epId) != null) continue;
+                int rawState = row.TryGetValue("state", out var stObj) ? MiniJson.AsInt(stObj) : (int)DreamRenderJobState.Deferred;
+                var state = rawState >= 0 && rawState <= (int)DreamRenderJobState.Cancelled && Enum.IsDefined(typeof(DreamRenderJobState), (byte)rawState)
+                    ? (DreamRenderJobState)(byte)rawState
+                    : DreamRenderJobState.Deferred;
+                if (state == DreamRenderJobState.Processing) state = DreamRenderJobState.Queued;
+                Jobs.Add(new DreamRenderJob
+                {
+                    JobId = row.TryGetValue("jobId", out var jObj) ? MiniJson.AsString(jObj) : "job:" + epId,
+                    EpisodeId = epId,
+                    OwnerId = row.TryGetValue("ownerId", out var oObj) ? MiniJson.AsString(oObj) : "",
+                    InputSha = row.TryGetValue("inputSha", out var sObj) ? MiniJson.AsString(sObj) : "",
+                    State = state,
+                    Phase = state == DreamRenderJobState.Completed ? "complete" : state.ToString().ToLowerInvariant(),
+                    Retries = row.TryGetValue("retries", out var rObj) ? MiniJson.AsInt(rObj) : 0,
+                    Error = row.TryGetValue("error", out var eObj) ? MiniJson.AsString(eObj) : "",
+                    PromptId = row.TryGetValue("promptId", out var pObj) ? MiniJson.AsString(pObj) : "",
+                    ArchivePath = row.TryGetValue("archivePath", out var aObj) ? MiniJson.AsString(aObj) : "",
+                    Preset = row.TryGetValue("preset", out var prObj) ? MiniJson.AsString(prObj) : "lightweight",
+                    Width = row.TryGetValue("width", out var wObj) ? MiniJson.AsInt(wObj) : 0,
+                    Height = row.TryGetValue("height", out var hObj) ? MiniJson.AsInt(hObj) : 0,
+                    Frames = row.TryGetValue("frames", out var frObj) ? MiniJson.AsInt(frObj) : 0,
+                    Fps = row.TryGetValue("fps", out var fpObj) ? MiniJson.AsFloat(fpObj) : 0f,
+                    Prompt = row.TryGetValue("prompt", out var pmObj) ? MiniJson.AsString(pmObj) : "",
+                    CreatedUnixMs = row.TryGetValue("createdMs", out var cObj) ? Convert.ToInt64(cObj, CultureInfo.InvariantCulture) : 0L,
+                    LastUpdatedUnixMs = row.TryGetValue("updatedMs", out var uObj) ? Convert.ToInt64(uObj, CultureInfo.InvariantCulture) : 0L
+                });
+            }
+        }
+
+        public void SaveManifest(string manifestPath)
+        {
+            if (string.IsNullOrWhiteSpace(manifestPath)) return;
+            WorldCheckpointCodec.AtomicWriteWithBackup(manifestPath, MiniJson.Stringify(ToData()));
+        }
+
+        public bool LoadManifest(string manifestPath)
+        {
+            if (string.IsNullOrWhiteSpace(manifestPath) || !File.Exists(manifestPath)) return false;
+            try
+            {
+                var parsed = MiniJson.AsObject(MiniJson.Parse(File.ReadAllText(manifestPath, Encoding.UTF8)));
+                LoadData(parsed);
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -449,23 +733,49 @@ namespace DreamMachine.Vision
 
         ComfyHttpCall Plan(string baseUrl, long nowMs)
         {
+            PromoteDeferredIfCapacity(BackendReachable, nowMs);
+            if (!BackendReachable || ResourceGovernorDeferred) return null;
+
             DreamRenderJob job = null;
             for (int i = 0; i < Jobs.Count; i++)
             {
                 DreamRenderJob candidate = Jobs[i];
-                if (candidate.Phase == "complete" || candidate.Phase == "dropped" || candidate.Phase == "failed") continue;
+                if (candidate.State != DreamRenderJobState.Queued && candidate.State != DreamRenderJobState.Processing) continue;
                 if (candidate.Phase == "retry-wait" && nowMs < candidate.NextAttemptUnixMs) continue;
+                if (!HasValidConditioning(candidate))
+                {
+                    candidate.State = DreamRenderJobState.Deferred;
+                    candidate.Phase = "deferred";
+                    candidate.Stage = "stats";
+                    candidate.Error = "deferred: awaiting conditioning keyframes";
+                    continue;
+                }
                 job = candidate;
                 break;
             }
             if (job == null) return null;
-            if (job.Phase == "retry-wait") job.Phase = string.IsNullOrEmpty(job.PromptId) ? "queued" : "submitted";
+            job.State = DreamRenderJobState.Processing;
+            job.LastUpdatedUnixMs = nowMs;
+            if (job.Phase == "retry-wait" || job.Phase == "queued" || job.Phase == "created")
+                job.Phase = string.IsNullOrEmpty(job.PromptId) ? "processing" : "submitted";
             _ioJob = job;
             switch (job.Stage)
             {
                 case "checkpoints": return Get("/models/checkpoints");
                 case "encoders": return Get("/models/text_encoders");
-                case "upload": return Post("/upload/image", Multipart(job), "multipart/form-data; boundary=dreamer");
+                case "upload":
+                {
+                    if (!HasValidConditioning(job))
+                    {
+                        job.State = DreamRenderJobState.Deferred;
+                        job.Phase = "deferred";
+                        job.Stage = "stats";
+                        job.Error = "deferred: awaiting conditioning keyframes";
+                        _ioJob = null;
+                        return null;
+                    }
+                    return Post("/upload/image", Multipart(job), "multipart/form-data; boundary=dreamer");
+                }
                 case "prompt": return Post("/prompt", Encoding.UTF8.GetBytes(LtxWorkflow.BuildPromptJson(job)), "application/json");
                 case "history": return Get("/history/" + job.PromptId);
                 case "download":
@@ -634,10 +944,13 @@ namespace DreamMachine.Vision
                 return;
             }
             job.ArchivePath = path;
+            job.State = DreamRenderJobState.Completed;
             job.Phase = "complete";
             job.Progress = 1f;
             job.Error = "";
-            Log.Add("archived " + job.EpisodeId + " " + sha + " frames=" + frames);
+            job.LastUpdatedUnixMs = nowMs;
+            AppendLog("archived " + job.EpisodeId + " " + sha + " frames=" + frames);
+            PromoteDeferredIfCapacity(BackendReachable, nowMs);
         }
 
         static string PromptFor(IndividualMindView mind, DreamEpisodeRecord episode, bool diagnostic)
@@ -669,62 +982,53 @@ namespace DreamMachine.Vision
         {
             job.Retries++;
             job.Error = error ?? "";
+            job.LastUpdatedUnixMs = nowMs;
             if (job.Retries > MaxRetries)
             {
                 Fail(job, error);
                 return;
             }
             int delay = 1000 << Math.Min(5, job.Retries - 1);
+            job.State = DreamRenderJobState.Processing;
             job.Phase = "retry-wait";
             job.NextAttemptUnixMs = nowMs + delay;
-            Log.Add("retry " + job.Retries + " " + job.EpisodeId + " in " + delay + "ms: " + error);
+            AppendLog("retry " + job.Retries + " " + job.EpisodeId + " in " + delay + "ms: " + error);
         }
 
         void Fail(DreamRenderJob job, string error)
         {
+            job.State = DreamRenderJobState.Failed;
             job.Phase = "failed";
             job.Error = error ?? "";
-            Log.Add("failed " + job.EpisodeId + ": " + job.Error);
+            job.LastUpdatedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            AppendLog("failed " + job.EpisodeId + ": " + job.Error);
+            PromoteDeferredIfCapacity(BackendReachable, job.LastUpdatedUnixMs);
         }
 
-        void FailNew(DreamEpisodeRecord episode, string error)
+        void FailNew(DreamEpisodeRecord episode, string error, long nowMs)
         {
             var job = new DreamRenderJob
             {
+                JobId = "job:" + (episode.EpisodeId ?? ""),
                 EpisodeId = episode.EpisodeId ?? "",
                 OwnerId = episode.OwnerAgentId ?? "",
                 Diagnostic = true,
+                State = DreamRenderJobState.Failed,
                 Phase = "failed",
+                CreatedUnixMs = nowMs,
+                LastUpdatedUnixMs = nowMs,
                 Error = error
             };
             Jobs.Add(job);
             episode.RenderStatus = DreamRenderStatus.Failed;
             episode.RenderError = error;
-            Log.Add("failed " + job.EpisodeId + ": " + error);
-        }
-
-        void Trim()
-        {
-            while (ActiveDepth >= MaxDepth)
-            {
-                DreamRenderJob oldest = null;
-                for (int i = 0; i < Jobs.Count; i++)
-                    if (Jobs[i].Phase == "queued" || Jobs[i].Phase == "retry-wait")
-                    {
-                        oldest = Jobs[i];
-                        break;
-                    }
-                if (oldest == null) break;
-                oldest.Phase = "dropped";
-                oldest.Error = "dropped oldest past the queue limit of " + MaxDepth;
-                Log.Add(oldest.Error + " " + oldest.EpisodeId);
-            }
+            AppendLog("failed " + job.EpisodeId + ": " + error);
         }
 
         DreamRenderJob Find(string episodeId)
         {
             for (int i = 0; i < Jobs.Count; i++)
-                if (string.Equals(Jobs[i].EpisodeId, episodeId, StringComparison.Ordinal) && Jobs[i].Phase != "dropped")
+                if (string.Equals(Jobs[i].EpisodeId, episodeId, StringComparison.Ordinal))
                     return Jobs[i];
             return null;
         }

@@ -59,6 +59,10 @@ try {
 
     function Invoke-UnityTests([string]$Platform, [string]$ResultsName, [string]$LogName, [bool]$WithGraphics = $false) {
         if (-not (Test-Path -LiteralPath $UnityPath)) { throw "Unity Editor not found at $UnityPath" }
+        $lockFile = Join-Path $RepoRoot "Temp\UnityLockfile"
+        if (Test-Path -LiteralPath $lockFile) {
+            throw "Cannot launch Unity batchmode $Platform tests while an active Unity Editor holds Temp\UnityLockfile. Close the open Unity Editor first (or run $Platform tests via Unity MCP)."
+        }
         $logsDir = Join-Path $RepoRoot "Logs"
         New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
         $resultsXml = Join-Path $logsDir $ResultsName

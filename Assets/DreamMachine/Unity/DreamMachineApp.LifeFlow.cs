@@ -45,6 +45,7 @@ namespace DreamMachine.UnityBridge
         {
             if (_remote != null && _remote.Active) return;
             ClearPracticeNative();
+            if (_mentorSpeech != null) _mentorSpeech.StopAndClear();
             _sim = CreateFreshNewLifeSimulation();
             _pop = _sim.Population;
             _preset = _sim.Preset;
@@ -98,6 +99,7 @@ namespace DreamMachine.UnityBridge
                 if (loaded == null) return false;
 
                 ClearPracticeNative();
+                if (_mentorSpeech != null) _mentorSpeech.StopAndClear();
                 _sim = loaded;
                 if (_sim.Skeleton != null) _sim.Skeleton.Outing.ReciprocalVisitEnabled = true;
                 EnableLivingPresentation();

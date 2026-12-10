@@ -16,18 +16,49 @@ namespace DreamMachine.UnityBridge
     /// </summary>
     public sealed partial class DreamMachineApp
     {
+        struct CachedDecorEntry
+        {
+            public GameObject Root;
+            public Transform Transform;
+            public Renderer[] Renderers;
+            public string SectorId;
+            public bool CurrentlyVisible;
+        }
+
         Transform _townRoot;
         Material _bsSkyboxMaterial;
         public readonly TownActivityDirector TownActivities = new TownActivityDirector();
+        public readonly ResidencyBandConfig ResidencyConfig = new ResidencyBandConfig();
         readonly Dictionary<string, Transform> _townSectors = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, Transform> _townResidentVisuals = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
-        readonly List<GameObject> _townLodDecor = new List<GameObject>();
-        readonly List<Vector3> _observerInterestPoints = new List<Vector3>(8);
+        readonly Dictionary<string, SectorResidencyState> _sectorResidency = new Dictionary<string, SectorResidencyState>(StringComparer.OrdinalIgnoreCase);
+        readonly List<CachedDecorEntry> _townLodDecor = new List<CachedDecorEntry>();
+        readonly List<ResidencyPoint> _actorInterestPoints = new List<ResidencyPoint>(8);
+        readonly List<ResidencyPoint> _spectatorInterestPoints = new List<ResidencyPoint>(4);
         public bool ForceFullResidentMode { get; set; }
         public int MultiObserverActiveDecorCount { get; private set; }
         public int MultiObserverCulledDecorCount { get; private set; }
+        public int ActivePhysicalSectorsCount { get; private set; }
+        public int ActiveAudioSectorsCount { get; private set; }
+        public int PrefetchedSectorsCount { get; private set; }
+        public int ResidencyTransitionCount { get; private set; }
+        public int WorldCheckpointGeneration { get; private set; }
+        public bool LastRestoreUsedBackup { get; private set; }
         public string LastOutingPersistenceError { get; private set; } = "";
         float _nextTownLodCheck;
+
+        void RegisterTownLodDecor(GameObject go, string sectorId)
+        {
+            if (go == null) return;
+            _townLodDecor.Add(new CachedDecorEntry
+            {
+                Root = go,
+                Transform = go.transform,
+                Renderers = go.GetComponentsInChildren<Renderer>(true),
+                SectorId = sectorId ?? "town_center",
+                CurrentlyVisible = true
+            });
+        }
 
         void BuildBattleSummonerTownWorld()
         {
@@ -45,6 +76,7 @@ namespace DreamMachine.UnityBridge
             BuildLibrarySector(_townRoot);
             BuildSchoolSector(_townRoot);
             PopulateBattleSummonerTreesAndRocks(_townRoot);
+            BuildCoastalExpansionLandmarks(_townRoot);
             BuildTownResidents(_townRoot);
 
             WorldLocations.SetLoaded("neighborhood", true);
@@ -131,7 +163,7 @@ namespace DreamMachine.UnityBridge
             for (int i = 0; i < lampSpots.Length; i++)
             {
                 GameObject lamp = SpawnBsMesh(roads, "StreetLamp_" + i, lampMesh, lampSpots[i], Vector3.one * 0.85f, "#3A424D");
-                if (lamp != null) _townLodDecor.Add(lamp);
+                RegisterTownLodDecor(lamp, lampSpots[i].z > -15f ? "neighborhood" : lampSpots[i].z > -31f ? "town_center" : "library");
             }
         }
 
@@ -152,11 +184,11 @@ namespace DreamMachine.UnityBridge
 
             Mesh wellMesh = Resources.Load<Mesh>("BattleSummonerWorld/Mesh_Medieval_VillageWell");
             GameObject well = SpawnBsMesh(sec, "TownCenterWell", wellMesh, new Vector3(0f, 0f, -24f), Vector3.one * 0.9f, "#9E978B");
-            if (well != null) _townLodDecor.Add(well);
+            RegisterTownLodDecor(well, "town_center");
 
             Mesh boardMesh = Resources.Load<Mesh>("BattleSummonerWorld/Mesh_Medieval_NoticeBoard");
             GameObject board = SpawnBsMesh(sec, "TownNoticeBoard", boardMesh, new Vector3(3.8f, 0f, -21.8f), Vector3.one * 0.9f, "#8A6240");
-            if (board != null) _townLodDecor.Add(board);
+            RegisterTownLodDecor(board, "town_center");
 
             SolidPiece(sec, PrimitiveType.Cube, "PlazaBenchWest", new Vector3(-3.6f, 0.28f, -24f), new Vector3(0.5f, 0.45f, 1.6f), "#7E563B");
             SolidPiece(sec, PrimitiveType.Cube, "PlazaBenchEast", new Vector3(3.6f, 0.28f, -24f), new Vector3(0.5f, 0.45f, 1.6f), "#7E563B");
@@ -178,10 +210,10 @@ namespace DreamMachine.UnityBridge
             SolidPiece(sec, PrimitiveType.Cube, "GroceryCounter", new Vector3(14.5f, 0.50f, -26.0f), new Vector3(2.2f, 1.0f, 0.7f), "#6C4C35");
             Mesh pastryMesh = Resources.Load<Mesh>("BattleSummonerWorld/Mesh_Bakery_PastryDisplay");
             GameObject pastry = SpawnBsMesh(sec, "GroceryPastryDisplay", pastryMesh, new Vector3(17.2f, 0f, -25.2f), Vector3.one * 0.9f, "#B5835A");
-            if (pastry != null) _townLodDecor.Add(pastry);
+            RegisterTownLodDecor(pastry, "store");
             Mesh menuMesh = Resources.Load<Mesh>("BattleSummonerWorld/Mesh_Bakery_MenuChalkboard");
             GameObject menu = SpawnBsMesh(sec, "GrocerySignBoard", menuMesh, new Vector3(12.2f, 0f, -21.5f), Vector3.one * 0.9f, "#3A4042");
-            if (menu != null) _townLodDecor.Add(menu);
+            RegisterTownLodDecor(menu, "store");
             AddWorldSign(sec, "GROCERY STORE", new Vector3(11.9f, 2.95f, -24f), Quaternion.Euler(0f, -90f, 0f));
         }
 
@@ -215,7 +247,7 @@ namespace DreamMachine.UnityBridge
             SolidPiece(sec, PrimitiveType.Cube, "LibraryShelfSouth", new Vector3(17.5f, 1.0f, -42.8f), new Vector3(3.6f, 2.0f, 0.45f), "#6B4423");
             Mesh tableMesh = Resources.Load<Mesh>("BattleSummonerWorld/Mesh_Tavern_DiningTableSet");
             GameObject table = SpawnBsMesh(sec, "LibraryReadingTable", tableMesh, new Vector3(15.6f, 0f, -40f), Vector3.one * 0.9f, "#8C6239");
-            if (table != null) _townLodDecor.Add(table);
+            RegisterTownLodDecor(table, "library");
             AddWorldSign(sec, "TOWN LIBRARY", new Vector3(11.9f, 3.1f, -40f), Quaternion.Euler(0f, -90f, 0f));
         }
 
@@ -276,7 +308,7 @@ namespace DreamMachine.UnityBridge
                 tree.transform.localScale = Vector3.one * scale;
                 SpawnBsMesh(tree.transform, "Trunk", trunk, Vector3.zero, Vector3.one, "#6E4B32");
                 SpawnBsMesh(tree.transform, "Canopy", canopy, Vector3.zero, Vector3.one, leafHex);
-                _townLodDecor.Add(tree);
+                RegisterTownLodDecor(tree, treeSpots[i].z > -15f ? "neighborhood" : treeSpots[i].z > -32f ? "town_center" : "school");
             }
 
             Vector3[] rockSpots =
@@ -290,7 +322,44 @@ namespace DreamMachine.UnityBridge
             {
                 Mesh rm = (i % 2 == 0) ? boulderMesh : riverRockMesh;
                 GameObject rock = SpawnBsMesh(nature, "BsRock_" + i, rm, rockSpots[i], Vector3.one * 0.85f, "#7C8085");
-                if (rock != null) _townLodDecor.Add(rock);
+                RegisterTownLodDecor(rock, rockSpots[i].z < -50f ? "park" : "town_center");
+            }
+        }
+
+        void BuildCoastalExpansionLandmarks(Transform root)
+        {
+            var coast = new GameObject("CoastalExpansionLandmarks").transform;
+            coast.SetParent(root, false);
+            Mesh pineCanopy = Resources.Load<Mesh>("BattleSummonerWorld/AnimeTree_TieredPine_Canopy");
+            Mesh pineTrunk = Resources.Load<Mesh>("BattleSummonerWorld/AnimeTree_TieredPine_Trunk");
+            Mesh boulderMesh = Resources.Load<Mesh>("BattleSummonerWorld/Rock_BoulderLarge");
+
+            Vector3[] distantSpots =
+            {
+                new Vector3(-34f, 0f, -70f), new Vector3(-18f, 0f, -74f), new Vector3(0f, 0f, -72f),
+                new Vector3(18f, 0f, -75f), new Vector3(38f, 0f, -72f), new Vector3(54f, 0f, -78f),
+                new Vector3(-42f, 0f, -86f), new Vector3(48f, 0f, -90f)
+            };
+            for (int i = 0; i < distantSpots.Length; i++)
+            {
+                string secId = distantSpots[i].x > 25f ? "beach" : "park";
+                var go = new GameObject("CoastLandmark_" + i);
+                go.transform.SetParent(coast, false);
+                go.transform.position = distantSpots[i];
+                if (i % 2 == 0 && pineTrunk != null && pineCanopy != null)
+                {
+                    SpawnBsMesh(go.transform, "Trunk", pineTrunk, Vector3.zero, Vector3.one, "#6E4B32");
+                    SpawnBsMesh(go.transform, "Canopy", pineCanopy, Vector3.zero, Vector3.one, "#2F6842");
+                }
+                else if (boulderMesh != null)
+                {
+                    SpawnBsMesh(go.transform, "CoastalBoulder", boulderMesh, Vector3.zero, Vector3.one * 0.9f, "#7C8085");
+                }
+                else
+                {
+                    Piece(go.transform, PrimitiveType.Cube, "CoastMarker", new Vector3(0f, 0.7f, 0f), new Vector3(0.8f, 1.4f, 0.8f), "#7C8085");
+                }
+                RegisterTownLodDecor(go, secId);
             }
         }
 
@@ -302,7 +371,7 @@ namespace DreamMachine.UnityBridge
             SolidPiece(go.transform, PrimitiveType.Cube, "Body", new Vector3(0f, 1.5f, 0f), new Vector3(7.4f, 3.0f, 6.2f), wallHex);
             Piece(go.transform, PrimitiveType.Cube, "Roof", new Vector3(0f, 3.25f, 0f), new Vector3(8.0f, 0.5f, 6.8f), roofHex);
             Piece(go.transform, PrimitiveType.Cube, "Door", new Vector3(0f, 1.0f, -3.12f), new Vector3(1.1f, 2.0f, 0.08f), "#6B4423");
-            _townLodDecor.Add(go);
+            RegisterTownLodDecor(go, "neighborhood");
         }
 
         Transform CreateSector(Transform root, string id, Vector3 center)
@@ -427,141 +496,167 @@ namespace DreamMachine.UnityBridge
                 }
             }
 
-            // PD2: Multi-observer union renderer residency (Mentors + Squires + Spectator Camera).
-            // Toggles Renderer.enabled only — never deactivates colliders, physics, audio, or simulation state!
+            // PD3.3: Five-category Multi-Observer Residency using cached Renderer[] refs and hysteresis.
+            // Never allocates GetComponentsInChildren<Renderer>, never deactivates physics/colliders/audio,
+            // and never lets spectator camera alter learner PhysicalInteraction, AudioSensory, or PersistentLogical residency.
             if (Time.unscaledTime >= _nextTownLodCheck)
             {
-                _nextTownLodCheck = Time.unscaledTime + 0.5f;
-                _observerInterestPoints.Clear();
-                if (Camera.main != null) _observerInterestPoints.Add(Camera.main.transform.position);
-                if (_livingActors != null)
-                {
-                    for (int i = 0; i < _livingActors.Length; i++)
-                        if (_livingActors[i] != null) _observerInterestPoints.Add(_livingActors[i].Pos);
-                }
-
-                const float maxDistSq = 88f * 88f;
-                int shown = 0, culled = 0;
-                for (int i = 0; i < _townLodDecor.Count; i++)
-                {
-                    GameObject go = _townLodDecor[i];
-                    if (go == null) continue;
-                    bool keepRendered = ForceFullResidentMode || _observerInterestPoints.Count == 0;
-                    if (!keepRendered)
-                    {
-                        Vector3 pos = go.transform.position;
-                        for (int k = 0; k < _observerInterestPoints.Count; k++)
-                        {
-                            if ((pos - _observerInterestPoints[k]).sqrMagnitude <= maxDistSq)
-                            {
-                                keepRendered = true;
-                                break;
-                            }
-                        }
-                    }
-                    var renderers = go.GetComponentsInChildren<Renderer>(true);
-                    for (int r = 0; r < renderers.Length; r++)
-                        if (renderers[r].enabled != keepRendered) renderers[r].enabled = keepRendered;
-                    if (keepRendered) shown++; else culled++;
-                }
-                MultiObserverActiveDecorCount = shown;
-                MultiObserverCulledDecorCount = culled;
+                _nextTownLodCheck = Time.unscaledTime + 0.25f;
+                RefreshResidencyNow();
             }
         }
+
+        public void RefreshResidencyNow()
+        {
+            _actorInterestPoints.Clear();
+            _spectatorInterestPoints.Clear();
+            if (_livingActors != null)
+            {
+                for (int i = 0; i < _livingActors.Length; i++)
+                {
+                    if (_livingActors[i] != null)
+                        _actorInterestPoints.Add(new ResidencyPoint(_livingActors[i].Pos.x, _livingActors[i].Pos.z));
+                }
+            }
+            if (Camera.main != null)
+            {
+                Vector3 camPos = Camera.main.transform.position;
+                _spectatorInterestPoints.Add(new ResidencyPoint(camPos.x, camPos.z));
+            }
+
+            string predicted = FamilyOutingActive ? ActiveOutingDestinationId : "";
+            int physCount = 0, audioCount = 0, prefetchCount = 0;
+            for (int i = 0; i < WorldLocations.All.Count; i++)
+            {
+                var loc = WorldLocations.All[i];
+                bool prevVis = !_sectorResidency.TryGetValue(loc.Id, out var prevState) || prevState.GraphicalVisual;
+                var eval = MultiObserverResidencyEvaluator.EvaluateSector(
+                    loc, _actorInterestPoints, _spectatorInterestPoints, predicted, ResidencyConfig, prevVis);
+                _sectorResidency[loc.Id] = eval;
+                if (eval.PhysicalInteraction) physCount++;
+                if (eval.AudioSensory) audioCount++;
+                if (eval.PredictedPrefetch) prefetchCount++;
+            }
+            ActivePhysicalSectorsCount = physCount;
+            ActiveAudioSectorsCount = audioCount;
+            PrefetchedSectorsCount = prefetchCount;
+
+            int shown = 0, culled = 0, transitions = 0;
+            int maxTransitions = Math.Max(1, ResidencyConfig.MaxTransitionsPerUpdate);
+            for (int i = 0; i < _townLodDecor.Count; i++)
+            {
+                CachedDecorEntry entry = _townLodDecor[i];
+                if (entry.Root == null || entry.Transform == null) continue;
+
+                bool targetVisible = ForceFullResidentMode || (_actorInterestPoints.Count == 0 && _spectatorInterestPoints.Count == 0);
+                if (!targetVisible)
+                {
+                    Vector3 pos = entry.Transform.position;
+                    float minDistSq = float.MaxValue;
+                    for (int a = 0; a < _actorInterestPoints.Count; a++)
+                    {
+                        float dx = pos.x - _actorInterestPoints[a].X;
+                        float dz = pos.z - _actorInterestPoints[a].Z;
+                        float d2 = dx * dx + dz * dz;
+                        if (d2 < minDistSq) minDistSq = d2;
+                    }
+                    for (int s = 0; s < _spectatorInterestPoints.Count; s++)
+                    {
+                        float dx = pos.x - _spectatorInterestPoints[s].X;
+                        float dz = pos.z - _spectatorInterestPoints[s].Z;
+                        float d2 = dx * dx + dz * dz;
+                        if (d2 < minDistSq) minDistSq = d2;
+                    }
+                    targetVisible = MultiObserverResidencyEvaluator.EvaluateGraphicalVisibility(
+                        minDistSq, entry.CurrentlyVisible, ResidencyConfig.GraphicalEnterRadius, ResidencyConfig.GraphicalExitRadius);
+                }
+
+                if (targetVisible != entry.CurrentlyVisible && transitions < maxTransitions)
+                {
+                    entry.CurrentlyVisible = targetVisible;
+                    _townLodDecor[i] = entry;
+                    Renderer[] renderers = entry.Renderers;
+                    if (renderers != null)
+                    {
+                        for (int r = 0; r < renderers.Length; r++)
+                            if (renderers[r] != null && renderers[r].enabled != targetVisible) renderers[r].enabled = targetVisible;
+                    }
+                    transitions++;
+                    ResidencyTransitionCount++;
+                }
+
+                if (entry.CurrentlyVisible) shown++; else culled++;
+            }
+            MultiObserverActiveDecorCount = shown;
+            MultiObserverCulledDecorCount = culled;
+        }
+
+        public string GetResidencySummary() =>
+            $"Residency: visualActive={MultiObserverActiveDecorCount} visualCulled={MultiObserverCulledDecorCount} " +
+            $"physSectors={ActivePhysicalSectorsCount} audioSectors={ActiveAudioSectorsCount} " +
+            $"prefetch={PrefetchedSectorsCount} transitions={ResidencyTransitionCount} fullMode={ForceFullResidentMode}";
 
         string OutingStatePath() => System.IO.Path.Combine(Application.persistentDataPath, "outing_world_state.json");
-
-        static string ComputeOutingChecksum(string canonicalPayload)
-        {
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-            {
-                byte[] hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(canonicalPayload ?? ""));
-                var sb = new System.Text.StringBuilder(16);
-                for (int i = 0; i < 8 && i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
-                return sb.ToString();
-            }
-        }
 
         public void SaveWorldOutingState()
         {
             LastOutingPersistenceError = "";
             try
             {
-                var visited = new List<object>();
-                for (int i = 0; i < WorldLocations.All.Count; i++)
-                    if (WorldLocations.All[i].VisitedInGameplay) visited.Add(WorldLocations.All[i].Id);
+                WorldCheckpointGeneration++;
+                var payload = new WorldCheckpointPayload
+                {
+                    SchemaVersion = WorldCheckpointCodec.CurrentSchemaVersion,
+                    CheckpointGeneration = WorldCheckpointGeneration,
+                    SimTick = _sim != null ? _sim.TickCount : 0,
+                    SimDay = _sim != null ? _sim.DayIndex : 0,
+                    DestinationId = ActiveOutingDestinationId ?? "home",
+                    OutingPhase = (int)_familyOuting,
+                    KernelEmbodied = _kernelEmbodied,
+                    OutingDwell = _outingDwell,
+                    SpeechSequence = _sim?.Conversation != null ? _sim.Conversation.LastUtterance.SequenceId : 0,
+                    SpeechGeneration = _mentorSpeech != null ? _mentorSpeech.Queue.SessionGeneration : 1,
+                    InventoryData = TownActivities.Inventory.ToData()
+                };
 
-                var actors = new List<object>();
+                for (int i = 0; i < WorldLocations.All.Count; i++)
+                    if (WorldLocations.All[i].VisitedInGameplay) payload.VisitedIds.Add(WorldLocations.All[i].Id);
+
                 if (_livingActors != null)
                 {
                     for (int i = 0; i < _livingActors.Length; i++)
                     {
                         var a = _livingActors[i];
                         if (a == null) continue;
-                        actors.Add(new Dictionary<string, object>
+                        payload.Actors.Add(new WorldCheckpointActorRow
                         {
-                            { "seat", i },
-                            { "x", a.Pos.x },
-                            { "y", a.Pos.y },
-                            { "z", a.Pos.z },
-                            { "yaw", a.Yaw }
+                            Seat = i,
+                            X = a.Pos.x,
+                            Y = a.Pos.y,
+                            Z = a.Pos.z,
+                            Yaw = a.Yaw
                         });
                     }
                 }
 
-                var residents = new List<object>();
                 for (int i = 0; i < TownActivities.Residents.Count; i++)
                 {
                     var r = TownActivities.Residents[i];
-                    residents.Add(new Dictionary<string, object>
+                    payload.Residents.Add(new WorldCheckpointResidentRow
                     {
-                        { "id", r.Id },
-                        { "loc", r.LocationId },
-                        { "x", r.X },
-                        { "z", r.Z },
-                        { "enc", r.SocialEncounters }
+                        Id = r.Id,
+                        LocationId = r.LocationId,
+                        X = r.X,
+                        Z = r.Z,
+                        SocialEncounters = r.SocialEncounters
                     });
                 }
 
-                var cooldowns = new Dictionary<string, object>();
                 foreach (var kv in TownActivities.LastActivityTickByKey)
-                    cooldowns[kv.Key] = kv.Value;
+                    payload.Cooldowns[kv.Key] = kv.Value;
 
-                var payload = new Dictionary<string, object>
-                {
-                    { "schemaVersion", 2 },
-                    { "simTick", _sim != null ? _sim.TickCount : 0 },
-                    { "simDay", _sim != null ? _sim.DayIndex : 0 },
-                    { "dest", ActiveOutingDestinationId ?? "home" },
-                    { "phase", (int)_familyOuting },
-                    { "kernel", _kernelEmbodied },
-                    { "dwell", _outingDwell },
-                    { "inventory", TownActivities.Inventory.ToData() },
-                    { "visited", visited },
-                    { "actors", actors },
-                    { "residents", residents },
-                    { "cooldowns", cooldowns }
-                };
-
-                string payloadJson = DreamMachine.Util.MiniJson.Stringify(payload);
-                string checksum = ComputeOutingChecksum(payloadJson);
-                var envelope = new Dictionary<string, object>
-                {
-                    { "schemaVersion", 2 },
-                    { "checksum", checksum },
-                    { "payload", payload }
-                };
-
-                string path = OutingStatePath();
-                string tmpPath = path + ".tmp";
-                string bakPath = path + ".bak";
-                System.IO.File.WriteAllText(tmpPath, DreamMachine.Util.MiniJson.Stringify(envelope));
-                if (System.IO.File.Exists(path))
-                {
-                    try { System.IO.File.Copy(path, bakPath, overwrite: true); } catch { }
-                    System.IO.File.Delete(path);
-                }
-                System.IO.File.Move(tmpPath, path);
+                string content = WorldCheckpointCodec.SerializeEnvelope(payload);
+                WorldCheckpointCodec.AtomicWriteWithBackup(OutingStatePath(), content);
             }
             catch (Exception ex)
             {
@@ -570,127 +665,95 @@ namespace DreamMachine.UnityBridge
             }
         }
 
-        public bool RestoreWorldOutingState()
+        public bool RestoreWorldOutingState(int expectedMinGeneration = 1, bool strictTickMatch = false)
         {
             LastOutingPersistenceError = "";
+            LastRestoreUsedBackup = false;
             string path = OutingStatePath();
-            if (TryRestoreOutingFile(path)) return true;
-            string bakPath = path + ".bak";
-            if (System.IO.File.Exists(bakPath) && TryRestoreOutingFile(bakPath))
-            {
-                LastOutingPersistenceError = "Primary outing checkpoint was corrupt; recovered cleanly from .bak.";
-                return true;
-            }
-            return false;
-        }
 
-        bool TryRestoreOutingFile(string path)
-        {
-            if (!System.IO.File.Exists(path)) return false;
-            try
-            {
-                var fileObj = DreamMachine.Util.MiniJson.AsObject(DreamMachine.Util.MiniJson.Parse(System.IO.File.ReadAllText(path)));
-                if (fileObj == null) return false;
+            int? expectedTick = strictTickMatch && _sim != null ? _sim.TickCount : (int?)null;
+            int? expectedDay = strictTickMatch && _sim != null ? _sim.DayIndex : (int?)null;
 
-                Dictionary<string, object> root = fileObj;
-                if (fileObj.TryGetValue("schemaVersion", out var verObj) && DreamMachine.Util.MiniJson.AsInt(verObj) >= 2 &&
-                    fileObj.TryGetValue("payload", out var payloadObj))
-                {
-                    var payloadDict = DreamMachine.Util.MiniJson.AsObject(payloadObj);
-                    if (payloadDict == null) return false;
-                    string expected = fileObj.TryGetValue("checksum", out var csObj) ? DreamMachine.Util.MiniJson.AsString(csObj) : "";
-                    string actual = ComputeOutingChecksum(DreamMachine.Util.MiniJson.Stringify(payloadDict));
-                    if (!string.IsNullOrEmpty(expected) && !string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
-                    {
-                        LastOutingPersistenceError = $"Checksum mismatch in {System.IO.Path.GetFileName(path)} (expected={expected}, actual={actual})";
-                        return false;
-                    }
-                    root = payloadDict;
-                }
-
-                if (root.TryGetValue("dest", out var d)) ActiveOutingDestinationId = DreamMachine.Util.MiniJson.AsString(d);
-                if (root.TryGetValue("phase", out var ph)) _familyOuting = (CarryOutingPhase)DreamMachine.Util.MiniJson.AsInt(ph);
-                if (root.TryGetValue("kernel", out var kn)) _kernelEmbodied = DreamMachine.Util.MiniJson.AsBool(kn);
-                if (root.TryGetValue("dwell", out var dw)) _outingDwell = DreamMachine.Util.MiniJson.AsFloat(dw);
-                if (root.TryGetValue("inventory", out var inv))
-                    TownActivities.Inventory.LoadData(DreamMachine.Util.MiniJson.AsObject(inv));
-                if (root.TryGetValue("visited", out var vis) && vis is List<object> vList)
-                {
-                    for (int i = 0; i < vList.Count; i++)
-                        WorldLocations.MarkVisited(DreamMachine.Util.MiniJson.AsString(vList[i]));
-                }
-                if (root.TryGetValue("residents", out var resObj) && resObj is List<object> rList)
-                {
-                    for (int i = 0; i < rList.Count; i++)
-                    {
-                        var row = DreamMachine.Util.MiniJson.AsObject(rList[i]);
-                        if (row == null) continue;
-                        string rid = row.TryGetValue("id", out var idObj) ? DreamMachine.Util.MiniJson.AsString(idObj) : "";
-                        for (int j = 0; j < TownActivities.Residents.Count; j++)
-                        {
-                            if (TownActivities.Residents[j].Id != rid) continue;
-                            if (row.TryGetValue("loc", out var lObj)) TownActivities.Residents[j].LocationId = DreamMachine.Util.MiniJson.AsString(lObj);
-                            if (row.TryGetValue("x", out var xObj)) TownActivities.Residents[j].X = DreamMachine.Util.MiniJson.AsFloat(xObj);
-                            if (row.TryGetValue("z", out var zObj)) TownActivities.Residents[j].Z = DreamMachine.Util.MiniJson.AsFloat(zObj);
-                            if (row.TryGetValue("enc", out var eObj)) TownActivities.Residents[j].SocialEncounters = DreamMachine.Util.MiniJson.AsInt(eObj);
-                        }
-                    }
-                }
-                if (root.TryGetValue("cooldowns", out var cdObj))
-                {
-                    var cdDict = DreamMachine.Util.MiniJson.AsObject(cdObj);
-                    if (cdDict != null)
-                    {
-                        TownActivities.LastActivityTickByKey.Clear();
-                        foreach (var kv in cdDict)
-                            TownActivities.LastActivityTickByKey[kv.Key] = DreamMachine.Util.MiniJson.AsInt(kv.Value);
-                    }
-                }
-                if (root.TryGetValue("actors", out var acts) && acts is List<object> aList && _livingActors != null)
-                {
-                    for (int i = 0; i < aList.Count; i++)
-                    {
-                        var row = DreamMachine.Util.MiniJson.AsObject(aList[i]);
-                        int seat = DreamMachine.Util.MiniJson.AsInt(row["seat"]);
-                        if (seat < 0 || seat >= _livingActors.Length || _livingActors[seat] == null) continue;
-                        var pos = new Vector3(
-                            DreamMachine.Util.MiniJson.AsFloat(row["x"]),
-                            DreamMachine.Util.MiniJson.AsFloat(row["y"]),
-                            DreamMachine.Util.MiniJson.AsFloat(row["z"]));
-                        float yaw = DreamMachine.Util.MiniJson.AsFloat(row["yaw"]);
-                        _livingActors[seat].Pos = pos;
-                        _livingActors[seat].Yaw = yaw;
-                        if (seat < 2)
-                        {
-                            var mc = _livingActors[seat].Body?.GetComponent<MentorEmbodiment>();
-                            if (mc != null) mc.ResetState(pos, yaw);
-                        }
-                    }
-                }
-                if (FamilyOutingActive)
-                {
-                    bool holdingNow = _familyOuting != CarryOutingPhase.Boarding && _familyOuting != CarryOutingPhase.Unloading;
-                    for (int p = 0; p < 2; p++)
-                    {
-                        int childSeat = FamilySeats.Son + p;
-                        _careAssignments[p] = new CareAssignment
-                        {
-                            Outing = true,
-                            InfantSeat = childSeat,
-                            Phase = holdingNow ? CaregivingPhase.HoldingCradling : CaregivingPhase.Approaching,
-                            ReturnSpot = new Vector3(p == 0 ? -0.45f : 0.65f, 0f, 1.45f)
-                        };
-                        var inf = _sim?.GetInfantStateBySeat(childSeat);
-                        if (inf != null) inf.BeingHeld = holdingNow;
-                    }
-                }
-                return true;
-            }
-            catch (Exception ex)
+            if (!WorldCheckpointCodec.TryLoadWithBackupFallback(
+                    path,
+                    expectedMinGeneration,
+                    out WorldCheckpointPayload validated,
+                    out bool usedBackup,
+                    out string error,
+                    expectedTick,
+                    expectedDay))
             {
-                LastOutingPersistenceError = "RestoreWorldOutingState failed: " + ex.Message;
+                LastOutingPersistenceError = error;
                 return false;
             }
+
+            LastRestoreUsedBackup = usedBackup;
+            if (!string.IsNullOrEmpty(error)) LastOutingPersistenceError = error;
+
+            // Phase 2: apply only after full schema, checksum, generation, tick/day, and identity validation passed.
+            WorldCheckpointGeneration = Math.Max(WorldCheckpointGeneration, validated.CheckpointGeneration);
+            ActiveOutingDestinationId = validated.DestinationId;
+            _familyOuting = (CarryOutingPhase)validated.OutingPhase;
+            _kernelEmbodied = validated.KernelEmbodied;
+            _outingDwell = validated.OutingDwell;
+            TownActivities.Inventory.LoadData(validated.InventoryData);
+
+            for (int i = 0; i < validated.VisitedIds.Count; i++)
+                WorldLocations.MarkVisited(validated.VisitedIds[i]);
+
+            for (int i = 0; i < validated.Residents.Count; i++)
+            {
+                var row = validated.Residents[i];
+                for (int j = 0; j < TownActivities.Residents.Count; j++)
+                {
+                    if (TownActivities.Residents[j].Id != row.Id) continue;
+                    TownActivities.Residents[j].LocationId = row.LocationId;
+                    TownActivities.Residents[j].X = row.X;
+                    TownActivities.Residents[j].Z = row.Z;
+                    TownActivities.Residents[j].SocialEncounters = row.SocialEncounters;
+                }
+            }
+
+            TownActivities.LastActivityTickByKey.Clear();
+            foreach (var kv in validated.Cooldowns)
+                TownActivities.LastActivityTickByKey[kv.Key] = kv.Value;
+
+            if (_livingActors != null)
+            {
+                for (int i = 0; i < validated.Actors.Count; i++)
+                {
+                    var row = validated.Actors[i];
+                    if (row.Seat < 0 || row.Seat >= _livingActors.Length || _livingActors[row.Seat] == null) continue;
+                    var pos = new Vector3(row.X, row.Y, row.Z);
+                    _livingActors[row.Seat].Pos = pos;
+                    _livingActors[row.Seat].Yaw = row.Yaw;
+                    if (row.Seat < 2)
+                    {
+                        var mc = _livingActors[row.Seat].Body?.GetComponent<MentorEmbodiment>();
+                        if (mc != null) mc.ResetState(pos, row.Yaw);
+                    }
+                }
+            }
+
+            if (FamilyOutingActive)
+            {
+                bool holdingNow = _familyOuting != CarryOutingPhase.Boarding && _familyOuting != CarryOutingPhase.Unloading;
+                for (int p = 0; p < 2; p++)
+                {
+                    int childSeat = FamilySeats.Son + p;
+                    _careAssignments[p] = new CareAssignment
+                    {
+                        Outing = true,
+                        InfantSeat = childSeat,
+                        Phase = holdingNow ? CaregivingPhase.HoldingCradling : CaregivingPhase.Approaching,
+                        ReturnSpot = new Vector3(p == 0 ? -0.45f : 0.65f, 0f, 1.45f)
+                    };
+                    var inf = _sim?.GetInfantStateBySeat(childSeat);
+                    if (inf != null) inf.BeingHeld = holdingNow;
+                }
+            }
+
+            return true;
         }
     }
 }

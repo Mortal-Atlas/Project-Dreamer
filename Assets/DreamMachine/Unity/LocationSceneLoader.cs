@@ -65,6 +65,29 @@ namespace DreamMachine.UnityBridge
             StartCoroutine(LoadThenWait(target));
         }
 
+        /// <summary>
+        /// PD3.3: Non-blocking asynchronous prefetch for predicted outing destinations with duplicate-manager stripping.
+        /// </summary>
+        public bool PrefetchDestination(string target)
+        {
+            if (string.IsNullOrWhiteSpace(target) || !LocationSets.HasBuiltScene(target)) return false;
+            Scene loaded = SceneManager.GetSceneByName(target);
+            if (loaded.isLoaded) return true;
+            StartCoroutine(PrefetchAsync(target));
+            return true;
+        }
+
+        IEnumerator PrefetchAsync(string target)
+        {
+            Scene loaded = SceneManager.GetSceneByName(target);
+            if (loaded.isLoaded) yield break;
+            AsyncOperation op = SceneManager.LoadSceneAsync(target, LoadSceneMode.Additive);
+            while (op != null && !op.isDone) yield return null;
+            loaded = SceneManager.GetSceneByName(target);
+            if (loaded.isLoaded && DreamMachineApp.Active != null)
+                StripDuplicateSceneManagers(loaded);
+        }
+
         public Vector3 SpawnPoint(string spawnId)
         {
             var marks = FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);

@@ -271,7 +271,7 @@ namespace DreamMachine.UnityBridge
                 var spec = _pop != null ? _pop.Find(id) : null;
                 string name = spec != null ? LivingName(spec) : id;
                 _shellNames[i].text = name;
-                _shellActs[i].text = person.Activity.ToString();
+                _shellActs[i].text = FormatCoordinatedActivityLabel(i, person);
                 _shellCards[i].color = i == _shellSeat ? Color.white : UiTheme.Card;
                 if (_shellNames[i] != null) _shellNames[i].color = i == _shellSeat ? new Color(0.12f, 0.14f, 0.16f, 1f) : UiTheme.Ink;
             }
@@ -281,7 +281,7 @@ namespace DreamMachine.UnityBridge
             string selectedName = selectedSpec != null ? LivingName(selectedSpec) : selectedId;
             var child = _sim.Find(selectedId);
             _shellTitle.text = selectedName;
-            _shellSub.text = (_shellSeat < 2 ? "Mentor" : "Squire") + " · " + selected.Activity;
+            _shellSub.text = (_shellSeat < 2 ? "Mentor" : "Squire") + " · " + FormatCoordinatedActivityLabel(_shellSeat, selected);
             _shellBody.text = ShellTab(selectedName, selected, child);
             if (_shellInspector != null)
             {
@@ -308,6 +308,22 @@ namespace DreamMachine.UnityBridge
                 }
             }
             UpdateSelectionRing();
+        }
+
+        string FormatCoordinatedActivityLabel(int seat, HomePersonView person)
+        {
+            if (person.SleepingWhileCarried) return "Sleeping (carried)";
+            if (seat < FamilySeats.Son && FamilyOutingActive && person.SleepStage == SleepStage.SeekingRest)
+                return "Returning home to rest";
+            return person.SleepStage switch
+            {
+                SleepStage.Tired => $"{person.Activity} (tired)",
+                SleepStage.SeekingRest => "Seeking rest",
+                SleepStage.PreparingToSleep => "Going to bed",
+                SleepStage.Sleeping => "Sleeping",
+                SleepStage.Waking => "Waking",
+                _ => person.Activity.ToString()
+            };
         }
 
         void UpdateSelectionRing()

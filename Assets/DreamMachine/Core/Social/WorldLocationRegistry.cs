@@ -345,4 +345,122 @@ namespace DreamMachine.Social
             return best;
         }
     }
+
+    /// <summary>
+    /// PD3.3: Explicit five-category world residency tiers separating graphical visibility
+    /// from learner physical, sensory, persistent logical, and predicted prefetch state.
+    /// </summary>
+    public enum WorldResidencyCategory : byte
+    {
+        GraphicalVisual = 1,
+        PhysicalInteraction = 2,
+        AudioSensory = 3,
+        PersistentLogical = 4,
+        PredictedPrefetch = 5
+    }
+
+    public readonly struct ResidencyPoint
+    {
+        public readonly float X;
+        public readonly float Z;
+
+        public ResidencyPoint(float x, float z)
+        {
+            X = x;
+            Z = z;
+        }
+    }
+
+    public sealed class ResidencyBandConfig
+    {
+        public float GraphicalEnterRadius { get; set; } = 55f;
+        public float GraphicalExitRadius { get; set; } = 64f;
+        public float PhysicalRadius { get; set; } = 42f;
+        public float AudioSensoryRadius { get; set; } = 38f;
+        public float PrefetchRadius { get; set; } = 85f;
+        public int MaxTransitionsPerUpdate { get; set; } = 64;
+    }
+
+    public sealed class SectorResidencyState
+    {
+        public string SectorId = "";
+        public bool GraphicalVisual;
+        public bool PhysicalInteraction;
+        public bool AudioSensory;
+        public bool PersistentLogical = true;
+        public bool PredictedPrefetch;
+        public float NearestObserverDist = float.MaxValue;
+        public float NearestActorDist = float.MaxValue;
+    }
+
+    /// <summary>
+    /// Deterministic multi-observer residency evaluator with hysteresis.
+    /// Spectator cameras may only widen GraphicalVisual and PredictedPrefetch visibility;
+    /// they never grant or remove learner PhysicalInteraction, AudioSensory, or PersistentLogical access.
+    /// </summary>
+    public static class MultiObserverResidencyEvaluator
+    {
+        public static bool EvaluateGraphicalVisibility(float minDistSq, bool wasVisible, float enterRadius, float exitRadius)
+        {
+            float safeEnter = Math.Max(1f, enterRadius);
+            float safeExit = Math.Max(safeEnter, exitRadius);
+            if (wasVisible)
+                return minDistSq <= safeExit * safeExit;
+            return minDistSq <= safeEnter * safeEnter;
+        }
+
+        public static SectorResidencyState EvaluateSector(
+            WorldLocationInfo loc,
+            IReadOnlyList<ResidencyPoint> actorPoints,
+            IReadOnlyList<ResidencyPoint> spectatorPoints,
+            string predictedDestId,
+            ResidencyBandConfig cfg,
+            bool prevGraphicalVisible)
+        {
+            if (loc == null) return new SectorResidencyState();
+            cfg = cfg ?? new ResidencyBandConfig();
+
+            float minActorDistSq = float.MaxValue;
+            if (actorPoints != null)
+            {
+                for (int i = 0; i < actorPoints.Count; i++)
+                {
+                    float dx = loc.WorldX - actorPoints[i].X;
+                    float dz = loc.WorldZ - actorPoints[i].Z;
+                    float d2 = dx * dx + dz * dz;
+                    if (d2 < minActorDistSq) minActorDistSq = d2;
+                }
+            }
+
+            float minObserverDistSq = minActorDistSq;
+            if (spectatorPoints != null)
+            {
+                for (int i = 0; i < spectatorPoints.Count; i++)
+                {
+                    float dx = loc.WorldX - spectatorPoints[i].X;
+                    float dz = loc.WorldZ - spectatorPoints[i].Z;
+                    float d2 = dx * dx + dz * dz;
+                    if (d2 < minObserverDistSq) minObserverDistSq = d2;
+                }
+            }
+
+            float minActorDist = minActorDistSq < float.MaxValue ? (float)Math.Sqrt(minActorDistSq) : float.MaxValue;
+            float minObsDist = minObserverDistSq < float.MaxValue ? (float)Math.Sqrt(minObserverDistSq) : float.MaxValue;
+            bool predicted = !string.IsNullOrEmpty(predictedDestId) &&
+                string.Equals(WorldLocationRegistry.NormalizeId(predictedDestId), loc.Id, StringComparison.OrdinalIgnoreCase);
+
+            return new SectorResidencyState
+            {
+                SectorId = loc.Id,
+                GraphicalVisual = minObserverDistSq < float.MaxValue &&
+                    EvaluateGraphicalVisibility(minObserverDistSq, prevGraphicalVisible, cfg.GraphicalEnterRadius, cfg.GraphicalExitRadius),
+                PhysicalInteraction = minActorDistSq <= cfg.PhysicalRadius * cfg.PhysicalRadius,
+                AudioSensory = minActorDistSq <= cfg.AudioSensoryRadius * cfg.AudioSensoryRadius,
+                PersistentLogical = true,
+                PredictedPrefetch = predicted || minObserverDistSq <= cfg.PrefetchRadius * cfg.PrefetchRadius,
+                NearestObserverDist = minObsDist,
+                NearestActorDist = minActorDist
+            };
+        }
+    }
 }

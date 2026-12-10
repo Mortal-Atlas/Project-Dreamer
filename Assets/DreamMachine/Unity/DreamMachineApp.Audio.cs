@@ -18,6 +18,7 @@ namespace DreamMachine.UnityBridge
         readonly float[] _utteranceEnd = new float[HouseholdSkeleton.Seats];
         readonly float[] _utteranceCooldown = new float[HouseholdSkeleton.Seats];
         int _lastVocalSeat = -1;
+        int _lastSpeechTelemetrySeq = -1;
         MentorSpeechPlayer _mentorSpeech;
         public MentorSpeechTelemetry MentorSpeechMetrics => _mentorSpeech != null ? _mentorSpeech.Telemetry : null;
         string _audioStatusText = "Silent";
@@ -102,7 +103,13 @@ namespace DreamMachine.UnityBridge
                         _mentorSpeech.RequestUtterance(
                             activeUtterance.SequenceId, i, SeatDisplayName(i), gender,
                             activeUtterance.Text, _sim.SimSeconds, point);
-                        if (_mentorSpeech.IsPlaying) loud = 0f; // Avoid layering synthetic hum over crisp TTS
+                        if (activeUtterance.SequenceId != _lastSpeechTelemetrySeq)
+                        {
+                            _lastSpeechTelemetrySeq = activeUtterance.SequenceId;
+                            RecordMentorSpeechAcousticTelemetry(activeUtterance, home);
+                        }
+                        if (_mentorSpeech.IsPlaying && _mentorSpeech.ActiveSpeakerSeat == i)
+                            loud = 0f; // Avoid layering synthetic hum over crisp TTS while preserving mouth sync below
                     }
                 }
                 else if (now >= _utteranceStart[i] && now < _utteranceEnd[i])
@@ -116,11 +123,19 @@ namespace DreamMachine.UnityBridge
                     vocalKind = crying ? "crying" : (i <= FamilySeats.Mother ? "speaking gently" : "babbling");
                 }
 
+                bool ttsSpeakingThisSeat = _mentorSpeech != null && _mentorSpeech.IsPlaying && _mentorSpeech.ActiveSpeakerSeat == i;
                 VoiceParams frame = VoiceParams.From(home.Mouths[i], home.Voices[i].Shape, size, loud);
-                if (activeSpeaker && loud > 0.01f)
+                if (activeSpeaker && (loud > 0.01f || ttsSpeakingThisSeat))
                 {
-                    float u = Mathf.Clamp01((_sim.SimSeconds - activeUtterance.StartSimSeconds) / Mathf.Max(0.25f, activeUtterance.DurationSec));
+                    float u = ttsSpeakingThisSeat
+                        ? _mentorSpeech.ActiveUtteranceProgress
+                        : Mathf.Clamp01((_sim.SimSeconds - activeUtterance.StartSimSeconds) / Mathf.Max(0.25f, activeUtterance.DurationSec));
                     ApplyPhonemeArticulation(ref frame, activeUtterance, u, size);
+                    if (ttsSpeakingThisSeat)
+                    {
+                        frame.Loudness = 0f; // Keep audio muted on Pink Trombone channel while visual jaw/lip track TTS progress
+                        vocalizingSeat = i;
+                    }
                 }
                 else if (crying && loud > 0.02f)
                 {
@@ -166,10 +181,7 @@ namespace DreamMachine.UnityBridge
             rig.PlayNearest(voiceCount, ear);
             if (_mentorSpeech != null)
             {
-                Vector3 speakerPt = vocalizingSeat >= 0 && vocalizingSeat <= FamilySeats.Mother
-                    ? VoicePoint(vocalizingSeat)
-                    : VoicePoint(FamilySeats.Father);
-                _mentorSpeech.UpdatePlayback(speakerPt, Mathf.Clamp01(rig.MasterVolume * rig.VoiceVolume * 1.15f), rig.Muted);
+                _mentorSpeech.UpdatePlayback(VoicePoint, Mathf.Clamp01(rig.MasterVolume * rig.VoiceVolume * 1.15f), rig.Muted);
             }
 
             _audioStatusText = rig.Muted ? "Muted" :
@@ -255,6 +267,49 @@ namespace DreamMachine.UnityBridge
             var go = new GameObject("MentorSpeechPlayer");
             go.transform.SetParent(transform, false);
             _mentorSpeech = go.AddComponent<MentorSpeechPlayer>();
+        }
+
+        void RecordMentorSpeechAcousticTelemetry(in SpeechUtterance utt, HouseholdSkeleton home)
+        {
+            if (_mentorSpeech == null || _sim == null || home == null) return;
+            var t = _mentorSpeech.Telemetry;
+            if (utt.Loudness > 0.05f) t.AcousticallyAvailable++;
+
+            Vector3 spkPos = VoicePoint(utt.SpeakerSeat);
+            var wordSigs = PhonemeWordCodec.SegmentAcousticWords(utt.Phonemes);
+            bool anyHeard = false;
+            bool anyComprehended = false;
+            for (int l = 0; l < _sim.Children.Count; l++)
+            {
+                var child = _sim.Children[l];
+                int childSeat = FamilySeats.Son + l;
+                Vector3 earPos = VoicePoint(childSeat);
+                float trans = home.Occlusion != null
+                    ? home.Occlusion.Transmission(
+                        new System.Numerics.Vector3(spkPos.x, 1f, spkPos.z),
+                        new System.Numerics.Vector3(earPos.x, 0.35f, earPos.z))
+                    : 1f;
+                float dist = Vector3.Distance(spkPos, earPos);
+                float perceived = utt.Loudness * trans * (1f / (1f + dist * 0.45f)) * 1.45f;
+                if (perceived >= 0.12f)
+                {
+                    anyHeard = true;
+                    if (child?.State?.Lexicon != null && wordSigs != null)
+                    {
+                        for (int w = 0; w < wordSigs.Length; w++)
+                        {
+                            var entry = child.State.Lexicon.FindBySignature(wordSigs[w]);
+                            if (entry != null && entry.Acquired)
+                            {
+                                anyComprehended = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (anyHeard) t.LearnerHeard++;
+            if (anyComprehended) t.LearnerComprehended++;
         }
 
         void StartBurst(int seat, float now, float duration, float cooldown)

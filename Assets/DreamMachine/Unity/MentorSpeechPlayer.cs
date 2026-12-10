@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using DreamMachine.Audio;
@@ -10,30 +9,35 @@ namespace DreamMachine.UnityBridge
     /// <summary>
     /// Main-thread Unity player for audible adult Mentor speech synthesized on a bounded background CPU worker.
     /// Never touches UnityEngine objects on worker threads; keeps Squires strictly on developmental Pink Trombone.
+    /// Uses MentorSpeechQueueState for bounded pending/ready buffers, generation tokens, non-interrupting
+    /// queued playback completion, and accurate active-speaker position attribution.
     /// </summary>
     public sealed class MentorSpeechPlayer : MonoBehaviour
     {
-        public const int MaxQueuedRequests = 4;
-
         public readonly MentorSpeechTelemetry Telemetry = new MentorSpeechTelemetry();
-        public IMentorSpeechBackend Backend = new LocalOfflineTtsBackend();
+        public readonly MentorSpeechQueueState Queue = new MentorSpeechQueueState();
+        public IMentorSpeechBackend Backend = MentorSpeechBackendSelector.SelectDefault();
 
-        readonly object _lock = new object();
-        readonly Queue<SpeechRequest> _pending = new Queue<SpeechRequest>();
-        readonly Queue<SpeechResult> _ready = new Queue<SpeechResult>();
-        bool _workerRunning;
         string _cacheDir;
-
         AudioSource _source;
         AudioClip _activeClip;
         int _lastSequenceRequested = -1;
         Vector3 _speakerWorldPos;
+        bool _wasPlayingClip;
 
         public bool IsPlaying => _source != null && _source.isPlaying;
+        public int ActiveSpeakerSeat => IsPlaying ? Telemetry.ActiveSpeakerSeat : -1;
+        public int ActiveSequenceId => IsPlaying ? Telemetry.ActiveSequenceId : 0;
+        public float ActiveUtteranceProgress =>
+            IsPlaying && _activeClip != null && _activeClip.length > 0.001f
+                ? Mathf.Clamp01(_source.time / _activeClip.length)
+                : 0f;
 
         void Awake()
         {
             _cacheDir = Path.Combine(Application.persistentDataPath, "speech-cache");
+            Telemetry.BackendKindLabel = Backend.BackendKind.ToString();
+            Telemetry.LicenseLabel = Backend.LicenseClassification;
             _source = gameObject.AddComponent<AudioSource>();
             _source.playOnAwake = false;
             _source.loop = false;
@@ -48,13 +52,16 @@ namespace DreamMachine.UnityBridge
 
         public void RequestUtterance(int sequenceId, int speakerSeat, string speakerName, SpeechGenderHint gender, string text, float simSeconds, Vector3 worldPos)
         {
-            if (sequenceId == _lastSequenceRequested || string.IsNullOrWhiteSpace(text)) return;
+            // Never route Squires through MentorSpeechPlayer; Squires remain strictly on Pink Trombone.
+            if (speakerSeat >= 2 || sequenceId == _lastSequenceRequested || string.IsNullOrWhiteSpace(text)) return;
             _lastSequenceRequested = sequenceId;
             _speakerWorldPos = worldPos;
 
             Telemetry.IntentCreated++;
             Telemetry.UtteranceText++;
             Telemetry.LastText = text;
+            Telemetry.BackendKindLabel = Backend.BackendKind.ToString();
+            Telemetry.LicenseLabel = Backend.LicenseClassification;
 
             var req = new SpeechRequest
             {
@@ -67,34 +74,45 @@ namespace DreamMachine.UnityBridge
                 VoiceProfile = gender == SpeechGenderHint.Female ? "marie" : "merlin"
             };
 
-            lock (_lock)
-            {
-                while (_pending.Count >= MaxQueuedRequests) _pending.Dequeue();
-                _pending.Enqueue(req);
-                Telemetry.SynthesisRequested++;
-                if (!_workerRunning)
-                {
-                    _workerRunning = true;
-                    ThreadPool.QueueUserWorkItem(_ => DrainWorker());
-                }
-            }
+            if (Queue.EnqueueRequest(req, Telemetry, out bool startWorker) && startWorker)
+                ThreadPool.QueueUserWorkItem(_ => DrainWorker());
         }
 
         public void UpdatePlayback(Vector3 speakerWorldPos, float effectiveGain, bool muted)
         {
-            _speakerWorldPos = speakerWorldPos;
-            if (_source != null)
+            UpdatePlayback(_ => speakerWorldPos, effectiveGain, muted);
+        }
+
+        public void UpdatePlayback(Func<int, Vector3> resolveSpeakerPos, float effectiveGain, bool muted)
+        {
+            bool playingNow = _source != null && _source.isPlaying;
+            if (_wasPlayingClip && !playingNow)
             {
-                transform.position = _speakerWorldPos;
-                _source.volume = muted ? 0f : Mathf.Clamp(effectiveGain, 0f, 1f);
+                Telemetry.PlaybackCompleted++;
+                Telemetry.ActiveSpeakerSeat = -1;
+                Telemetry.ActiveSequenceId = 0;
+                Telemetry.ActiveUtteranceProgress = 0f;
+                _wasPlayingClip = false;
             }
 
-            SpeechResult next = null;
-            lock (_lock)
+            if (playingNow)
             {
-                if (_ready.Count > 0) next = _ready.Dequeue();
+                int seat = Telemetry.ActiveSpeakerSeat;
+                if (resolveSpeakerPos != null && seat >= 0) _speakerWorldPos = resolveSpeakerPos(seat);
+                if (_source != null)
+                {
+                    transform.position = _speakerWorldPos;
+                    _source.volume = muted ? 0f : Mathf.Clamp(effectiveGain, 0f, 1f);
+                }
+                Telemetry.ActiveUtteranceProgress = ActiveUtteranceProgress;
+                return;
             }
-            if (next == null) return;
+
+            if (!Queue.TryDequeueReady(out SpeechResult next, Telemetry) || next == null)
+            {
+                if (_source != null) _source.volume = muted ? 0f : Mathf.Clamp(effectiveGain, 0f, 1f);
+                return;
+            }
 
             if (!next.Success || next.PcmSamples == null || next.PcmSamples.Length == 0)
             {
@@ -113,46 +131,58 @@ namespace DreamMachine.UnityBridge
             Telemetry.LastError = "";
 
             if (_source == null) return;
-            if (_source.isPlaying) _source.Stop();
             if (_activeClip != null)
             {
                 Destroy(_activeClip);
                 _activeClip = null;
             }
 
+            if (resolveSpeakerPos != null && next.SpeakerSeat >= 0)
+                _speakerWorldPos = resolveSpeakerPos(next.SpeakerSeat);
+            transform.position = _speakerWorldPos;
+            _source.volume = muted ? 0f : Mathf.Clamp(effectiveGain, 0f, 1f);
+
             _activeClip = AudioClip.Create("mentor-speech-" + next.SequenceId, next.PcmSamples.Length, 1, next.SampleRate, false);
             _activeClip.SetData(next.PcmSamples, 0);
             _source.clip = _activeClip;
             _source.Play();
+
+            _wasPlayingClip = true;
+            Telemetry.ActiveSpeakerSeat = next.SpeakerSeat;
+            Telemetry.ActiveSequenceId = next.SequenceId;
+            Telemetry.ActiveUtteranceProgress = 0f;
             Telemetry.AudioSourceStarted++;
             Telemetry.SamplesPlayed += next.PcmSamples.Length;
         }
 
+        public void InterruptCurrent(string reason = "")
+        {
+            if (_source != null && _source.isPlaying)
+            {
+                _source.Stop();
+                if (_wasPlayingClip)
+                {
+                    Telemetry.PlaybackInterrupted++;
+                    _wasPlayingClip = false;
+                }
+            }
+            Telemetry.ActiveSpeakerSeat = -1;
+            Telemetry.ActiveSequenceId = 0;
+            Telemetry.ActiveUtteranceProgress = 0f;
+            if (!string.IsNullOrEmpty(reason)) Telemetry.LastError = reason;
+        }
+
         public void StopAndClear()
         {
-            lock (_lock)
-            {
-                _pending.Clear();
-                _ready.Clear();
-            }
-            if (_source != null && _source.isPlaying) _source.Stop();
+            Queue.InvalidateGenerationAndClear();
+            _lastSequenceRequested = -1;
+            InterruptCurrent();
         }
 
         void DrainWorker()
         {
-            while (true)
+            while (Queue.TryDequeuePending(out SpeechRequest req))
             {
-                SpeechRequest req;
-                lock (_lock)
-                {
-                    if (_pending.Count == 0)
-                    {
-                        _workerRunning = false;
-                        return;
-                    }
-                    req = _pending.Dequeue();
-                }
-
                 SpeechResult res;
                 try
                 {
@@ -160,13 +190,16 @@ namespace DreamMachine.UnityBridge
                 }
                 catch (Exception ex)
                 {
-                    res = new SpeechResult { Success = false, SequenceId = req.SequenceId, Error = ex.Message };
+                    res = new SpeechResult
+                    {
+                        Success = false,
+                        SequenceId = req.SequenceId,
+                        SessionGeneration = req.SessionGeneration,
+                        SpeakerSeat = req.SpeakerSeat,
+                        Error = ex.Message
+                    };
                 }
-
-                lock (_lock)
-                {
-                    _ready.Enqueue(res);
-                }
+                Queue.CompleteWorkerResult(res, Telemetry);
             }
         }
 
