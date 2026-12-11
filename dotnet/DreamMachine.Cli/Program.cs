@@ -60,6 +60,8 @@ namespace DreamMachine.Cli
                         return CognitiveMilestoneTwoCommand.Run(args[i + 1]);
                     if (args[i] == "--expressive-development" && i + 1 < args.Length)
                         return ExpressiveDevelopmentCommand.Run(args[i + 1]);
+                    if (args[i] == "--spontaneous-expression" && i + 1 < args.Length)
+                        return SpontaneousExpressionCommand.Run(args[i + 1]);
                     if (args[i] == "--inspect-legacy-outing" && i + 1 < args.Length)
                     {
                         bool valid = WorldCheckpointCodec.TryInspectLegacyOuting(args[i + 1], out int tick, out int day, out string error);

@@ -27,7 +27,7 @@ namespace DreamMachine.Sim
         SimChild ExpressionChild(int seat) =>
             seat >= FamilySeats.Son && seat < FamilySeats.Count ? Find(FamilySeats.Keys[seat]) : null;
 
-        public bool ObserveExpressiveReferent(int seat, in SensoryFeatureCue cue)
+        public bool ObserveExpressiveReferent(int seat, in SensoryFeatureCue cue, bool investigated = false)
         {
             SimChild child = ExpressionChild(seat);
             if (child == null || IsNight || cue.VisualSalience < .2f) return false;
@@ -37,24 +37,89 @@ namespace DreamMachine.Sim
                 FormattableString.Invariant($"color={cue.ColorR:.00},{cue.ColorG:.00},{cue.ColorB:.00}; shape={cue.Roundness:.00}"),
                 cue.VisualSalience, TickCount, "expressive-perception");
             state.Expression.Remember(source, cue, TickCount);
+            if (investigated)
+            {
+                state.Intention.Notice(source, cue, TickCount);
+                state.Intention.PracticedReach();
+            }
             return true;
         }
 
+        public HeardExpression StepSpontaneousExpression(int speaker, int listener, bool peerAvailable,
+            float sx, float sz, float lx, float lz, bool gestureAvailable = false)
+        {
+            var child = ExpressionChild(speaker);
+            if (child == null || IsNight || !child.State.Intention.HasEvidence) return default;
+            var state = child.State;
+            var intent = state.Intention;
+            if (intent.EvaluatedAt >= 0 && TickCount - intent.EvaluatedAt < 8) return default;
+            var infant = GetInfantStateBySeat(speaker);
+            bool hasMemory = (state.LibraryMasks & LibraryAblationMask.MaskLibraryThree) == 0 &&
+                state.Library.GetOrNull(intent.Source) != null;
+            var neural = state.HybridWetware?.ComputeReadout(TickCount);
+            var proposal = state.Expression.Plan(state.Lexicon, intent.Cue, neural?.ConfidenceDelta ?? 0f,
+                out _, out _, out float confidence);
+            bool available = peerAvailable && !Conversation.TryGetActive(SimSeconds, out _) &&
+                (state.Expression.LastOpportunityTick < 0 || TickCount - state.Expression.LastOpportunityTick >= 80);
+            bool share = intent.Deliberate(TickCount, child.Body.Energy, state.Emotions.Curiosity, state.Emotions.Valence,
+                proposal == ExpressionDisposition.Articulated ? confidence : gestureAvailable ? .62f : 0f, hasMemory, available,
+                !string.IsNullOrEmpty(state.MindCloud?.ActiveQuestionId), neural?.ExplorationBias ?? 0f);
+            if (!share || proposal != ExpressionDisposition.Articulated ||
+                infant?.BeingHeld == true || infant?.NeedsCaregiverAttention == true) return default;
+            var sound = ExecuteExpression(speaker, listener, true, sx, sz, lx, lz, true, spontaneous: true);
+            if (sound.Utterance > 0) intent.Shared(TickCount);
+            return sound;
+        }
+
+        public int PlanDemonstrativeReach(int speaker, SensoryFeatureCue[] visibleOptions)
+        {
+            var child = ExpressionChild(speaker);
+            var intent = child?.State.Intention;
+            if (intent == null || intent.Selection != IntentSelection.Share || intent.EvaluatedAt != TickCount ||
+                intent.ReachPractices < 2 || visibleOptions == null) return -1;
+            int chosen = -1;
+            float best = 0f, second = 0f;
+            for (int i = 0; i < visibleOptions.Length; i++)
+            {
+                float match = intent.Cue.Similarity(visibleOptions[i]);
+                if (match > best) { second = best; best = match; chosen = i; }
+                else second = Math.Max(second, match);
+            }
+            return best >= .88f && best - second >= .075f ? chosen : -1;
+        }
+
+        public void CommitDemonstrativeReach(int speaker) => ExpressionChild(speaker)?.State.Intention.Gestured(TickCount);
+
+        public void RecordDemonstrativeReach(int speaker, bool contact, bool interpreted, bool started)
+        {
+            var state = ExpressionChild(speaker)?.State;
+            if (state == null) return;
+            state.Library.AppendExperience($"expression:gesture:{TickCount}", "Executed a demonstrative reach",
+                $"source={state.Intention.Source}; contact={contact}; interpreted={interpreted}; recipientMotorStarted={started}; assistance=none",
+                contact ? .65f : .25f, TickCount, "spontaneous-gesture");
+        }
+
         public HeardExpression OfferExpressionOpportunity(int speaker, int listener, bool voiceAvailable,
-            float sx, float sz, float lx, float lz, bool respectTurn = true)
+            float sx, float sz, float lx, float lz, bool respectTurn = true) =>
+            ExecuteExpression(speaker, listener, voiceAvailable, sx, sz, lx, lz, respectTurn, spontaneous: false);
+
+        HeardExpression ExecuteExpression(int speaker, int listener, bool voiceAvailable,
+            float sx, float sz, float lx, float lz, bool respectTurn, bool spontaneous)
         {
             SimChild child = ExpressionChild(speaker);
             if (child == null || speaker == listener || ExpressionChild(listener) == null || Skeleton == null)
                 return default;
             var state = child.State;
             var expression = state.Expression;
+            var cue = spontaneous ? state.Intention.Cue : expression.RecalledCue;
+            string sourceId = spontaneous ? state.Intention.Source : expression.SourceMemoryId;
             if (expression.LastOpportunityTick == TickCount) return default;
             var infant = GetInfantStateBySeat(speaker);
             bool canPlan = !IsNight && child.Body.Energy >= .16f;
             bool inhibited = !voiceAvailable || !canPlan ||
                 infant?.MotorCommand.IsCrying == true || (respectTurn && Conversation.TryGetActive(SimSeconds, out _));
             var source = (state.LibraryMasks & LibraryAblationMask.MaskLibraryThree) == 0
-                ? state.Library.GetOrNull(expression.SourceMemoryId) : null;
+                ? state.Library.GetOrNull(sourceId) : null;
             uint acousticForm = 0u;
             byte[] sounds = null;
             float confidence = 0f;
@@ -66,7 +131,6 @@ namespace DreamMachine.Sim
             {
                 if (source != null)
                 {
-                    var cue = expression.RecalledCue;
                     var sensory = new SensoryCanvasPayload();
                     sensory.VisualPatch[0] = cue.ColorR;
                     sensory.VisualPatch[1] = cue.ColorG;
@@ -86,7 +150,7 @@ namespace DreamMachine.Sim
                             $"expression:{state.AgentId}:{TickCount}");
                     }
                     float modulation = state.HybridWetware?.ComputeReadout(TickCount).ConfidenceDelta ?? 0f;
-                    disposition = expression.Plan(state.Lexicon, modulation, out acousticForm, out sounds, out confidence);
+                    disposition = expression.Plan(state.Lexicon, cue, modulation, out acousticForm, out sounds, out confidence);
                     if (acousticForm != 0 && (state.LibraryMasks & LibraryAblationMask.MaskLibraryTwo) == 0)
                         state.Library.NoteIdea($"expression:possible:{acousticForm}", "Possible practiced form for a recalled percept",
                             confidence, TickCount, "expression-planning");
@@ -104,7 +168,9 @@ namespace DreamMachine.Sim
             {
                 float loudness = .50f * Math.Clamp(child.Body.BreathingEfficiency, .55f, 1f);
                 var emitted = Conversation.EmitLearnerSounds(TickCount, SimSeconds, speaker, listener,
-                    disposition == ExpressionDisposition.Cooed ? SpeechProsody.Warm : SpeechProsody.Calm, sounds, loudness);
+                    disposition == ExpressionDisposition.Cooed || (spontaneous && state.Emotions.Valence > .32f)
+                        ? SpeechProsody.Warm : SpeechProsody.Calm, sounds, loudness,
+                    spontaneous ? state.Intention.ExperiencedCadence : 1f);
                 utterance = emitted.SequenceId;
                 availableAt = emitted.StartSimSeconds + emitted.DurationSec;
                 var ear = Skeleton.Ears[listener];
@@ -128,9 +194,9 @@ namespace DreamMachine.Sim
             uint[] planned = PhonemeWordCodec.SegmentAcousticWords(sounds);
             uint otherForm = planned.Length > 1 ? planned[1] : 0;
             expression.Record(TickCount, disposition, disposition == ExpressionDisposition.Articulated ? utterance : 0,
-                listener, acousticForm, otherForm, confidence);
+                listener, acousticForm, otherForm, confidence, cue, spontaneous);
             state.Library.AppendExperience($"expression:attempt:{expression.AttemptCount}",
-                $"Learner expression {disposition}", $"source={source?.Id}; modality=articulatory; form={acousticForm}; companion={otherForm}; utterance={utterance}; assistance=none",
+                $"Learner expression {disposition}", $"source={source?.Id}; spontaneous={spontaneous}; modality=articulatory; form={acousticForm}; companion={otherForm}; utterance={utterance}; assistance=none",
                 confidence, TickCount, "learner-originated-expression");
             return new HeardExpression(utterance, listener, availableAt, heard);
         }
@@ -158,6 +224,8 @@ namespace DreamMachine.Sim
                 !child.State.Expression.Acknowledge(utterance, listener, response, learn)) return false;
             var state = child.State;
             var expression = state.Expression;
+            if (learn && expression.PendingSpontaneous)
+                state.Intention.Reflect(expression.LastAcknowledgement, TickCount);
             string record = $"expression:feedback:{utterance}";
             state.Library.AppendExperience(record, "Saw the recipient's subsequent interaction",
                 $"matchesRecalledCue={expression.LastAcknowledgement}; recipient={listener}",

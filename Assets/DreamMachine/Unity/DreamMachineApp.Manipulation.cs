@@ -22,6 +22,7 @@ namespace DreamMachine.UnityBridge
             public float Pressure;
             public int SupportAtRelease, ContactAtStart;
             public int ExpressionSpeaker, ExpressionUtterance;
+            public int GestureRecipient = -1;
             public ReachPrediction? ReachPrediction;
             public InquiryDecision? Inquiry;
         }
@@ -548,6 +549,14 @@ namespace DreamMachine.UnityBridge
             if (learner == null) return;
             int contacts = attempt.Palm.ContactCount - attempt.ContactAtStart;
             _sim.RecordHouseholdManipulation(id, attempt.Prop.Id, plan, contacts);
+            if (attempt.GestureRecipient >= FamilySeats.Son)
+            {
+                bool contact = contacts > 0 || plan.Grasped;
+                var response = contact ? ObserveDemonstrativeReach(attempt) : default;
+                _sim.RecordDemonstrativeReach(slot + FamilySeats.Son, contact, response.Interpreted, response.Started);
+            }
+            else if (plan.Initiation == ManipulationInitiation.SelfInitiated && (contacts > 0 || plan.Grasped))
+                _sim.ObserveExpressiveReferent(slot + FamilySeats.Son, PerceivePropFeatures(attempt.Body), investigated: true);
             if (attempt.ExpressionUtterance > 0 && plan.Grasped)
             {
                 var observer = _livingActors[attempt.ExpressionSpeaker]?.Body;

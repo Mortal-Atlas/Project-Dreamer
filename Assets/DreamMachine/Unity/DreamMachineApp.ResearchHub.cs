@@ -181,6 +181,10 @@ namespace DreamMachine.UnityBridge
                         $"Articulated {expression.ArticulatedCount}. Observed responses {expression.ReceivedFeedbackCount}." +
                         $"\nLatest intention source {expression.SourceMemoryId}. Disposition {expression.LastDisposition}.";
                 }
+                var intention = child.State.Intention;
+                if (intention.HasEvidence)
+                    body += FormattableString.Invariant(
+                        $"\nIndependent intention {intention.Selection}. Source {intention.Source}. Share {intention.SharePriority:0.00}, observe {intention.ObservePriority:0.00}, rest {intention.RestPriority:0.00}. Spontaneous emissions {intention.Emissions}, demonstrative reaches {intention.Gestures}, revisions {intention.Revisions}.");
                 if ((uint)slot < (uint)_referentReadouts.Length && ReferenceEquals(_referentWorlds[slot], _sim))
                     body += "\n" + _referentReadouts[slot];
             }

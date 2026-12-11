@@ -267,6 +267,8 @@ namespace DreamMachine.UnityBridge
             AddWorldSign(sec, "COMMUNITY SCHOOL", new Vector3(-11.6f, 3.1f, -40f), Quaternion.Euler(0f, 90f, 0f));
         }
 
+        AdaptiveTownLeaf _adaptiveTownLeaf;
+
         void PopulateBattleSummonerTreesAndRocks(Transform root)
         {
             var nature = new GameObject("BattleSummonerNature").transform;
@@ -309,6 +311,14 @@ namespace DreamMachine.UnityBridge
                 SpawnBsMesh(tree.transform, "Trunk", trunk, Vector3.zero, Vector3.one, "#6E4B32");
                 SpawnBsMesh(tree.transform, "Canopy", canopy, Vector3.zero, Vector3.one, leafHex);
                 RegisterTownLodDecor(tree, treeSpots[i].z > -15f ? "neighborhood" : treeSpots[i].z > -32f ? "town_center" : "school");
+                if (i == 0)
+                {
+                    Vector3 leafPosition = treeSpots[i] + new Vector3(.42f, .78f, .24f);
+                    var leaf = SolidPiece(nature, PrimitiveType.Sphere, "Neighborhood leaf 0", leafPosition,
+                        new Vector3(.09f, .022f, .18f), leafHex);
+                    _adaptiveTownLeaf = leaf.gameObject.AddComponent<AdaptiveTownLeaf>();
+                    _adaptiveTownLeaf.Initialize();
+                }
             }
 
             Vector3[] rockSpots =
@@ -616,7 +626,8 @@ namespace DreamMachine.UnityBridge
                     OutingDwell = _outingDwell,
                     SpeechSequence = _sim?.Conversation != null ? _sim.Conversation.LastUtterance.SequenceId : 0,
                     SpeechGeneration = _mentorSpeech != null ? _mentorSpeech.Queue.SessionGeneration : 1,
-                    InventoryData = TownActivities.Inventory.ToData()
+                    InventoryData = TownActivities.Inventory.ToData(),
+                    AdaptiveLeaf = _adaptiveTownLeaf?.Capture()
                 };
 
                 for (int i = 0; i < WorldLocations.All.Count; i++)
@@ -697,6 +708,7 @@ namespace DreamMachine.UnityBridge
             _kernelEmbodied = validated.KernelEmbodied;
             _outingDwell = validated.OutingDwell;
             TownActivities.Inventory.LoadData(validated.InventoryData);
+            _adaptiveTownLeaf?.Restore(validated.AdaptiveLeaf);
 
             for (int i = 0; i < validated.VisitedIds.Count; i++)
                 WorldLocations.MarkVisited(validated.VisitedIds[i]);

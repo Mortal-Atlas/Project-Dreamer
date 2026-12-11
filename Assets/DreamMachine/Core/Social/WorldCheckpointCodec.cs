@@ -38,6 +38,7 @@ namespace DreamMachine.Social
         public int SpeechSequence;
         public int SpeechGeneration = 1;
         public Dictionary<string, object> InventoryData = new Dictionary<string, object>();
+        public Dictionary<string, object> AdaptiveLeaf;
         public readonly List<string> VisitedIds = new List<string>();
         public readonly List<WorldCheckpointActorRow> Actors = new List<WorldCheckpointActorRow>();
         public readonly List<WorldCheckpointResidentRow> Residents = new List<WorldCheckpointResidentRow>();
@@ -172,6 +173,7 @@ namespace DreamMachine.Social
                 { "cooldowns", cooldowns }
             };
 
+            if (payload.AdaptiveLeaf != null) payloadDict.Add("adaptiveLeaf", payload.AdaptiveLeaf);
             string canonicalPayload = MiniJson.Stringify(payloadDict);
             string checksum = ComputeFullSha256(canonicalPayload);
             var envelope = new Dictionary<string, object>
@@ -320,6 +322,8 @@ namespace DreamMachine.Social
                     SpeechGeneration = payloadDict.TryGetValue("speechGen", out var sgObj) ? MiniJson.AsInt(sgObj) : 1
                 };
 
+                if (payloadDict.TryGetValue("adaptiveLeaf", out var leaf) && leaf != null)
+                    parsed.AdaptiveLeaf = MiniJson.AsObject(leaf);
                 if (payloadDict.TryGetValue("inventory", out var invObj) && invObj != null)
                 {
                     var invDict = MiniJson.AsObject(invObj);

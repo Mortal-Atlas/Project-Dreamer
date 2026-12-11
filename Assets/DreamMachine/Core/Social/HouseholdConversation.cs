@@ -99,14 +99,14 @@ namespace DreamMachine.Social
         }
 
         internal SpeechUtterance EmitLearnerSounds(int tick, float simSeconds, int speakerSeat, int listenerSeat,
-            SpeechProsody prosody, byte[] phonemes, float loudness) =>
+            SpeechProsody prosody, byte[] phonemes, float loudness, float cadence = 1f) =>
             EmitSound(tick, simSeconds, speakerSeat, listenerSeat, UtteranceKind.LearnerVocalization, prosody,
-                "", (byte[])phonemes.Clone(), 0u, loudness);
+                "", (byte[])phonemes.Clone(), 0u, loudness, cadence);
 
         SpeechUtterance EmitSound(int tick, float simSeconds, int speakerSeat, int listenerSeat, UtteranceKind kind,
-            SpeechProsody prosody, string text, byte[] phonemes, uint signature, float loudness)
+            SpeechProsody prosody, string text, byte[] phonemes, uint signature, float loudness, float cadence = 1f)
         {
-            float duration = Math.Max(0.50f, Math.Min(8.0f, 0.35f + phonemes.Length * 0.055f));
+            float duration = Math.Max(0.50f, Math.Min(8.0f, (0.35f + phonemes.Length * 0.055f) / cadence));
             float startSec = Math.Max(simSeconds, _lastDialogueEndSimSec + 0.20f);
             if (startSec - simSeconds > 1.2f) startSec = simSeconds;
 

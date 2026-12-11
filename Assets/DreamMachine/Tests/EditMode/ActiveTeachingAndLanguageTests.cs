@@ -17,6 +17,45 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void IndependentIntentionWaitsForPeerAndSurvivesRestoration()
+        {
+            var world = CreateWorld();
+            var cue = new SensoryFeatureCue(.72f, .22f, .12f, .32f, .08f);
+            for (int i = 0; i < 4; i++)
+                world.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son,
+                    UtteranceKind.MentorToLearner, SpeechProsody.Descriptive, "luma", cue, loudness: .85f);
+            world.RunTicks(45);
+            Assert.IsTrue(world.ObserveExpressiveReferent(FamilySeats.Son, cue));
+            Assert.AreEqual(0, world.StepSpontaneousExpression(FamilySeats.Son, FamilySeats.Daughter,
+                true, -.4f, 1.4f, .4f, 1.4f).Utterance, "A teaching observation alone must not form a spontaneous social intention.");
+            Assert.IsTrue(world.ObserveExpressiveReferent(FamilySeats.Son, cue, investigated: true));
+            Assert.AreEqual(0, world.StepSpontaneousExpression(FamilySeats.Son, FamilySeats.Daughter,
+                false, -.4f, 1.4f, .4f, 1.4f).Utterance);
+            Assert.AreEqual(IntentSelection.Postponed, world.Find("son").State.Intention.Selection);
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            world.RunTicks(8);
+            var source = world.Find("son").State.Intention.Source;
+            var emitted = world.StepSpontaneousExpression(FamilySeats.Son, FamilySeats.Daughter,
+                true, -.4f, 1.4f, .4f, 1.4f);
+            Assert.Greater(emitted.Utterance, 0);
+            Assert.AreEqual(source, world.Find("son").State.Intention.Source);
+            Assert.IsTrue(world.Find("son").State.Expression.PendingSpontaneous);
+            Assert.AreEqual(1, world.Find("son").State.Intention.Emissions);
+        }
+
+        [Test]
+        public void VisualDeixisUsesArmAndCandidateGeometryAndAbstainsOnAmbiguity()
+        {
+            var origin = System.Numerics.Vector3.Zero;
+            var hand = new System.Numerics.Vector3(.19f, -.04f, .08f);
+            var target = new System.Numerics.Vector3(.25f, -.05f, .11f);
+            var foil = new System.Numerics.Vector3(.08f, -.09f, .24f);
+            Assert.AreEqual(1, VisualDeixis.Interpret(origin, hand, new[] { foil, target }));
+            Assert.AreEqual(-1, VisualDeixis.Interpret(origin, hand, new[] { target, target }));
+            Assert.AreEqual(-1, VisualDeixis.Interpret(origin, origin, new[] { foil, target }));
+        }
+
+        [Test]
         public void RecipientGroundingAndPendingFeedbackSurviveSeparateLearnerCheckpoints()
         {
             var world = CreateWorld();

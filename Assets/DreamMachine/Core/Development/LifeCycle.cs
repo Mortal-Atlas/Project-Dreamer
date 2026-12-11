@@ -80,6 +80,7 @@ namespace DreamMachine.Development
         public InfantState Infant = new InfantState();
         public GroundedLexicon Lexicon = new GroundedLexicon();
         public ExpressiveDevelopment Expression = new ExpressiveDevelopment();
+        public SpontaneousIntention Intention = new SpontaneousIntention();
         public LearnerCompetenceTracker Competence = new LearnerCompetenceTracker();
         public AdaptiveDevelopmentState Development = new AdaptiveDevelopmentState();
         public ComfortAttachmentMemory Attachment = new ComfortAttachmentMemory();
@@ -322,6 +323,7 @@ namespace DreamMachine.Development
             if (HybridWetware != null) snapshot["hybridWetware"] = HybridWetware.ToData();
             if (Callosum != null) snapshot["callosum"] = Callosum.ToData();
             if (Expression.HasEvidence) snapshot["expression"] = Expression.ToData();
+            if (Intention.HasEvidence) snapshot["intention"] = Intention.ToData();
             if (MentalCanvas != null) snapshot["mentalCanvas"] = MentalCanvas.ToData();
             if (ExperienceQueue != null) snapshot["experienceQueue"] = ExperienceQueue.ToData();
             if (ActiveDreamSession != null) snapshot["activeDreamSession"] = ActiveDreamSession.ToData();
@@ -369,6 +371,8 @@ namespace DreamMachine.Development
             if (data.ContainsKey("lexicon") && data["lexicon"] != null) state.Lexicon.LoadData(MiniJson.AsArray(data["lexicon"]));
             if (data.TryGetValue("expression", out object expression) && expression != null)
                 state.Expression = ExpressiveDevelopment.FromData(MiniJson.AsObject(expression));
+            if (data.TryGetValue("intention", out object intention) && intention != null)
+                state.Intention = SpontaneousIntention.FromData(MiniJson.AsObject(intention));
             if (data.ContainsKey("competence") && data["competence"] != null) state.Competence.LoadData(MiniJson.AsObject(data["competence"]));
             state.Development.InitializeFromSeed(state.BirthSeed);
             if (data.ContainsKey("development") && data["development"] != null) state.Development.LoadData(MiniJson.AsObject(data["development"]));

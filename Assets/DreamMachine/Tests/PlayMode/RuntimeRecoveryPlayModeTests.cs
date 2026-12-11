@@ -1830,7 +1830,13 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
-        public IEnumerator SquireExpressesAnAbsentReferentAndPeerActs()
+        public IEnumerator SquireExpressesAnAbsentReferentAndPeerActs() => RunPeerExpressionTrial(false);
+
+        [UnityTest]
+        public IEnumerator SelfSelectedPhysicalInvestigationCanLeadToSpontaneousPeerExpression() =>
+            RunPeerExpressionTrial(true);
+
+        IEnumerator RunPeerExpressionTrial(bool spontaneous)
         {
             string root = Application.persistentDataPath;
             string checkpoint = Path.Combine(root, "world.checkpoint");
@@ -1871,9 +1877,28 @@ namespace DreamMachine.PlayModeTests
             var theirEye = bRig.RigPivot("head");
             Vector3 aForward = FlatForward(aRig.RigPivot("head"));
             Vector3 bForward = FlatForward(theirEye);
-            Place(original, aRig.RigPivot("head").position + aForward * .28f);
-            Physics.SyncTransforms();
-            Assert.IsTrue(app.ObserveVisibleExpressiveProp("son", HouseholdBody.BlockA), "Arthur must first see the object.");
+            if (spontaneous)
+            {
+                var palm = aRig.RigPivot("rightHand").GetComponent<GraspPoint>();
+                Vector3 handPosition = palm.transform.TransformPoint(palm.GetComponent<CapsuleCollider>().center);
+                Place(original, handPosition + aForward * .09f);
+                Place(unfamiliar, arthur.WorldPosition + new Vector3(-1.1f, 0f, 1.6f));
+                Place(distractor, arthur.WorldPosition + new Vector3(-1.3f, 0f, 1.6f));
+                Place(GameObject.Find("Ball").GetComponent<Rigidbody>(), arthur.WorldPosition + new Vector3(-1.4f, 0f, 1.5f));
+                Physics.SyncTransforms();
+                Assert.IsTrue(app.TrySquireManipulation("son", ManipulationIntent.Drop),
+                    "The fixture opens a motor opportunity without assigning an object.");
+                var intention = world.Find("son").State.Intention;
+                for (int n = 0; n < 160 && !intention.HasEvidence; n++) yield return new WaitForFixedUpdate();
+                Assert.IsTrue(intention.HasEvidence, "Native contact from the selected reach must create the observation.");
+                Assert.Greater(intention.Cue.Similarity(app.BuildSensoryCueForProp(HouseholdBody.BlockA)), .9f);
+            }
+            else
+            {
+                Place(original, aRig.RigPivot("head").position + aForward * .28f);
+                Physics.SyncTransforms();
+                Assert.IsTrue(app.ObserveVisibleExpressiveProp("son", HouseholdBody.BlockA), "Arthur must first see the object.");
+            }
             var targetCue = app.BuildSensoryCueForProp(HouseholdBody.BlockA);
             var foilCue = app.BuildSensoryCueForProp(HouseholdBody.RoundPiece);
             for (int i = 0; i < 4; i++)
@@ -1891,7 +1916,35 @@ namespace DreamMachine.PlayModeTests
             Place(distractor, theirEye.position + bForward * .28f - Vector3.Cross(Vector3.up, bForward) * .21f);
             Physics.SyncTransforms();
             int initial = unfamiliar.GetComponent<HouseholdPropContact>().CharacterContactCount;
-            int utterance = app.OfferPeerExpression("son", "daughter", respectTurn: false);
+            int utterance;
+            if (spontaneous)
+            {
+                var intention = world.Find("son").State.Intention;
+                for (int n = 0; n < 160 && intention.Emissions == 0; n++)
+                {
+                    foreach (string id in new[] { "son", "daughter" })
+                    {
+                        var infant = world.GetInfantState(id);
+                        infant.Loneliness = infant.Discomfort = 0f;
+                    }
+                    yield return new WaitForFixedUpdate();
+                }
+                utterance = intention.Emissions > 0 ? world.Find("son").State.Expression.PendingUtterance : 0;
+                int propOffset = 0;
+                foreach (string name in new[] { "Ball", "Square piece", "Long piece", "Block A" })
+                {
+                    var prop = GameObject.Find(name)?.GetComponent<Rigidbody>();
+                    if (prop != null)
+                        Place(prop, alice.WorldPosition + new Vector3(1.35f + .24f * propOffset++, 0f, 1.75f));
+                }
+                bForward = FlatForward(theirEye);
+                nearest = hand.transform.TransformPoint(hand.GetComponent<CapsuleCollider>().center);
+                Place(unfamiliar, nearest + bForward * .09f);
+                Place(distractor, theirEye.position + bForward * .28f - Vector3.Cross(Vector3.up, bForward) * .21f);
+                Physics.SyncTransforms();
+                initial = unfamiliar.GetComponent<HouseholdPropContact>().CharacterContactCount;
+            }
+            else utterance = app.OfferPeerExpression("son", "daughter", respectTurn: false);
             var speech = world.Conversation.LastUtterance;
             Assert.Greater(utterance, 0);
             Assert.IsFalse(app.ReadPeerInterpretation("daughter").Started, "The response must wait for the transmitted sound.");
@@ -1902,14 +1955,16 @@ namespace DreamMachine.PlayModeTests
                 yield return new WaitForFixedUpdate();
             int contacts = unfamiliar.GetComponent<HouseholdPropContact>().CharacterContactCount - initial;
             var expression = world.Find("son").State.Expression;
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-three"));
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-four"));
             Directory.CreateDirectory(output);
-            File.WriteAllText(Path.Combine(output, "native-exchange.csv"),
-                "origin,heard,recognized,selected,motor_started,outcome,contacts,observed_feedback,display_text_length\n" +
-                $"{expression.LastDisposition},{choice.Heard},{choice.Recognized},{choice.Selected},{choice.Started},{app.LastManipulation("daughter")},{contacts},{expression.ReceivedFeedbackCount},{speech.Text.Length}\n");
+            File.WriteAllText(Path.Combine(output, spontaneous ? "native-spontaneous.csv" : "native-prompted-regression.csv"),
+                "origin,heard,recognized,selected,motor_started,outcome,contacts,observed_feedback,display_text_length,spontaneous,visible\n" +
+                $"{expression.LastDisposition},{choice.Heard},{choice.Recognized},{choice.Selected},{choice.Started},{app.LastManipulation("daughter")},{contacts},{expression.ReceivedFeedbackCount},{speech.Text.Length},{expression.PendingSpontaneous},{choice.Visible}\n");
+            Assert.AreEqual(spontaneous, expression.PendingSpontaneous);
             Assert.AreEqual(FamilySeats.Son, speech.SpeakerSeat, "The utterance must originate from Arthur.");
             Assert.AreEqual("", speech.Text, "No Mentor-authored transcript should route the communication.");
             Assert.IsTrue(choice.Recognized);
+            if (spontaneous) yield break; // The fixture measures initiation and hearing. Native selection is a separate endpoint.
             Assert.AreEqual(HouseholdBody.BlockB, choice.Selected);
             Assert.IsTrue(choice.Started);
             Assert.Greater(contacts, 0);
@@ -1927,6 +1982,58 @@ namespace DreamMachine.PlayModeTests
                 body.rotation = Quaternion.identity;
                 if (!body.isKinematic) body.linearVelocity = body.angularVelocity = Vector3.zero;
             }
+        }
+
+        [UnityTest]
+        public IEnumerator TownLeafBendsRecoversAndKeepsItsBodyWhenDetached()
+        {
+            _appGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            _appGo.name = "Leaf dynamics test";
+            _appGo.transform.position = new Vector3(40f, 3f, 40f);
+            _appGo.transform.localScale = new Vector3(.09f, .022f, .18f);
+            var leaf = _appGo.AddComponent<AdaptiveTownLeaf>();
+            leaf.Initialize();
+            var body = leaf.GetComponent<Rigidbody>();
+            var collider = leaf.GetComponent<Collider>();
+            int identity = body.GetInstanceID();
+            yield return new WaitForFixedUpdate();
+            Assert.IsTrue(body.isKinematic);
+            leaf.Activate();
+            float bend = 0f;
+            for (int step = 0; step < 14; step++)
+            {
+                body.AddForceAtPosition(Vector3.down * .32f, body.position + Vector3.forward * .065f);
+                yield return new WaitForFixedUpdate();
+                bend = Mathf.Max(bend, Quaternion.Angle(Quaternion.identity, body.rotation));
+            }
+            Assert.IsTrue(leaf.Attached);
+            Assert.Greater(bend, 1f, "Sub-threshold force should bend the leaf.");
+            for (int step = 0; step < 45; step++) yield return new WaitForFixedUpdate();
+            float settled = Quaternion.Angle(Quaternion.identity, body.rotation);
+            Assert.Less(settled, bend);
+            for (int step = 0; step < 20 && leaf.Attached; step++)
+            {
+                body.AddForceAtPosition(Vector3.down * 24f, body.position + Vector3.forward * .08f);
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.IsFalse(leaf.Attached);
+            Assert.AreEqual(identity, leaf.GetComponent<Rigidbody>().GetInstanceID());
+            Assert.IsTrue(collider.enabled);
+            var payload = new WorldCheckpointPayload { AdaptiveLeaf = leaf.Capture() };
+            string path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, WorldCheckpointCodec.SerializeEnvelope(payload));
+                Assert.IsTrue(WorldCheckpointCodec.TryReadAndValidate(path, 1, out var verified, out string issue), issue);
+                leaf.Restore(verified.AdaptiveLeaf);
+            }
+            finally { File.Delete(path); }
+            Assert.IsFalse(leaf.Attached);
+            Assert.AreEqual(identity, leaf.GetComponent<Rigidbody>().GetInstanceID());
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-four"));
+            Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(output, "leaf-physics.csv"), "peak_bend_deg,residual_bend_deg,detached,collider_enabled\n" +
+                System.FormattableString.Invariant($"{bend:F3},{settled:F3},{!leaf.Attached},{collider.enabled}\n"));
         }
 
         [UnityTest]

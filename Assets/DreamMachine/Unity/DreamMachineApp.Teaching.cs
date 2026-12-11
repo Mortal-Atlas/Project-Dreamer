@@ -18,8 +18,8 @@ namespace DreamMachine.UnityBridge
         readonly WorldSimulation[] _referentWorlds = new WorldSimulation[2];
         readonly (WorldSimulation World, int Speaker, HeardExpression Heard)[] _incomingPeerExpressions =
             new (WorldSimulation, int, HeardExpression)[2];
-        readonly (int Heard, bool Recognized, HouseholdBody? Selected, bool Started)[] _peerInterpretations =
-            new (int, bool, HouseholdBody?, bool)[2];
+        readonly (int Heard, bool Recognized, HouseholdBody? Selected, bool Started, int Visible)[] _peerInterpretations =
+            new (int, bool, HouseholdBody?, bool, int)[2];
 
         // An assessment provides speech and candidate visibility. Only the learner selects a body.
         public (bool Recognized, HouseholdBody? Selected, bool Started, float Confidence, int Heard, int Visible) OfferSquireReferentChoice(
@@ -111,13 +111,78 @@ namespace DreamMachine.UnityBridge
             if (speakerEye == null || eye == null) return 0;
             Vector3 a = speakerEye.position, b = eye.position;
             var sample = _sim.OfferExpressionOpportunity(speaker, recipient, true, a.x, a.z, b.x, b.z, respectTurn);
+            return QueuePeerExpression(speaker, slot, sample);
+        }
+
+        int QueuePeerExpression(int speaker, int slot, in HeardExpression sample)
+        {
             if (sample.Utterance == 0) return 0;
             _peerInterpretations[slot] = default;
             _incomingPeerExpressions[slot] = (_sim, speaker, sample);
             return sample.Utterance;
         }
 
-        public (int Heard, bool Recognized, HouseholdBody? Selected, bool Started) ReadPeerInterpretation(string recipient)
+        void StepSpontaneousPeerExpression(int seat, EmbodimentDriver driver, InfantState infant)
+        {
+            int other = seat == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son;
+            int slot = other - FamilySeats.Son;
+            var peerDriver = _livingActors[other]?.Body?.GetComponent<EmbodimentDriver>();
+            var peerInfant = _sim.GetInfantStateBySeat(other);
+            Vector3 a = driver.WorldPosition;
+            Vector3 b = peerDriver != null ? peerDriver.WorldPosition : a;
+            bool available = peerDriver != null && peerDriver.HasGroundContact && peerInfant != null &&
+                !peerInfant.BeingHeld && !peerInfant.NeedsCaregiverAttention && !infant.BeingHeld &&
+                _squireAttempts[seat - FamilySeats.Son] == null &&
+                Vector3.Distance(a, b) < 1.2f && !ReferenceEquals(_incomingPeerExpressions[slot].World, _sim);
+            int senderSlot = seat - FamilySeats.Son;
+            var intent = _sim.Find(_sim.Home.PersonId(seat))?.State.Intention;
+            bool gesture = available && intent != null && intent.ReachPractices >= 2;
+            var sample = _sim.StepSpontaneousExpression(seat, other, available, a.x, a.z, b.x, b.z, gestureAvailable: gesture);
+            if (QueuePeerExpression(seat, slot, sample) != 0 || !gesture ||
+                intent.EvaluatedAt != _sim.TickCount || intent.Selection != IntentSelection.Share) return;
+            var rig = driver.GetComponent<SegmentedBody>();
+            var eye = rig?.RigPivot("head");
+            if (eye == null) return;
+            var (objects, cues) = ReadVisibleReferents(rig, eye);
+            int option = _sim.PlanDemonstrativeReach(seat, cues);
+            if (option < 0 || !BeginManipulation(seat, driver, infant, ManipulationIntent.Explore, objects[option]))
+                return;
+            _squireAttempts[senderSlot].GestureRecipient = other;
+            _sim.CommitDemonstrativeReach(seat);
+        }
+
+        (bool Interpreted, bool Started) ObserveDemonstrativeReach(SquireAttempt attempt)
+        {
+            int peer = attempt.GestureRecipient;
+            var observer = _livingActors[peer]?.Body;
+            var eye = observer?.RigPivot("head");
+            if (eye == null) return default;
+            var hand = attempt.Palm.ContactPoint;
+            var direction = hand - eye.position;
+            if (Vector3.Dot(eye.forward, direction.normalized) < .18f || direction.sqrMagnitude > 1.2f) return default;
+            int hits = Physics.RaycastNonAlloc(eye.position, direction.normalized, _toySightHits,
+                Mathf.Max(0f, direction.magnitude - .045f), ~0, QueryTriggerInteraction.Ignore);
+            if (hits >= _toySightHits.Length) return default;
+            for (int i = 0; i < hits; i++)
+                if (_toySightHits[i].collider.GetComponentInParent<SegmentedBody>() != observer) return default;
+            var rig = attempt.Driver.GetComponent<SegmentedBody>();
+            bool right = ReferenceEquals(attempt.Palm, attempt.Driver.Palm(true));
+            var shoulder = rig.RigPivot(right ? "rightShoulder" : "leftShoulder");
+            if (shoulder == null) return default;
+            var (bodies, _) = ReadVisibleReferents(observer, eye);
+            var positions = new List<System.Numerics.Vector3>(bodies.Count);
+            foreach (HouseholdBody body in bodies)
+                positions.Add(ToNumerics(_householdBodies[(int)body].position));
+            int result = VisualDeixis.Interpret(ToNumerics(shoulder.position), ToNumerics(hand), positions);
+            if (result < 0) return default;
+            var driver = observer.GetComponent<EmbodimentDriver>();
+            return (true, BeginManipulation(peer, driver, _sim.GetInfantStateBySeat(peer), ManipulationIntent.Drop, bodies[result],
+                initiationOverride: ManipulationInitiation.PeerPrompted));
+
+            static System.Numerics.Vector3 ToNumerics(Vector3 p) => new System.Numerics.Vector3(p.x, p.y, p.z);
+        }
+
+        public (int Heard, bool Recognized, HouseholdBody? Selected, bool Started, int Visible) ReadPeerInterpretation(string recipient)
         {
             int slot = (_sim?.Home?.FindPerson(recipient) ?? -1) - FamilySeats.Son;
             return (uint)slot < (uint)_peerInterpretations.Length ? _peerInterpretations[slot] : default;
@@ -144,7 +209,7 @@ namespace DreamMachine.UnityBridge
             var (bodies, cues) = ReadVisibleReferents(receiver, eye);
             if (!_sim.InterpretExpression(sample, cues, out int selected, out bool recognized, out _))
             {
-                _peerInterpretations[slot] = (sample.HeardUnits, recognized, null, false);
+                _peerInterpretations[slot] = (sample.HeardUnits, recognized, null, false, cues.Length);
                 return;
             }
             var body = bodies[selected];
@@ -157,7 +222,7 @@ namespace DreamMachine.UnityBridge
                 attempt.ExpressionSpeaker = incoming.Speaker;
                 attempt.ExpressionUtterance = sample.Utterance;
             }
-            _peerInterpretations[slot] = (sample.HeardUnits, recognized, body, started);
+            _peerInterpretations[slot] = (sample.HeardUnits, recognized, body, started, cues.Length);
         }
 
         public bool TryStartActiveLesson(int mentorSeat, string learnerId, HouseholdBody prop,
@@ -227,18 +292,7 @@ namespace DreamMachine.UnityBridge
 
                 if (!session.IsActive)
                 {
-                    var expression = child.State.Expression;
-                    int peerSeat = seat == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son;
-                    var peerDriver = _livingActors[peerSeat]?.Body?.GetComponent<EmbodimentDriver>();
-                    bool opportunity = (_sim.TickCount % 45) == 0 && !_sim.IsNight && !_governor.Paused &&
-                        _squireAttempts[slot] == null && !infant.BeingHeld && !infant.NeedsCaregiverAttention &&
-                        peerDriver != null && peerDriver.HasGroundContact &&
-                        Vector3.Distance(driver.WorldPosition, peerDriver.WorldPosition) < 1.2f &&
-                        !_sim.Conversation.TryGetActive(_sim.SimSeconds, out _) &&
-                        (expression.LastOpportunityTick < 0 || _sim.TickCount - expression.LastOpportunityTick >= 200);
-                    if (opportunity && (expression.ObservedTick > expression.LastOpportunityTick ||
-                        (child.State.Emotions.Valence >= .38f && child.State.Emotions.Curiosity >= .40f)))
-                        OfferPeerExpression(learnerId, _sim.Home.PersonId(peerSeat));
+                    if (!_governor.Paused) StepSpontaneousPeerExpression(seat, driver, infant);
                     if (!_sim.IsNight && !_governor.Paused && !_sim.Home.BallTransferRunning &&
                         !(_sim.PhysicalPractice?.Active == true) && session.AutonomyCooldownSec <= 0f &&
                         _sim.SimSeconds > 8.0f && !infant.BeingHeld && !infant.NeedsCaregiverAttention &&

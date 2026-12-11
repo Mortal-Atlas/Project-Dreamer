@@ -35,6 +35,7 @@ namespace DreamMachine.Development
         public uint PendingSignature { get; private set; }
         public uint PendingCompanionSignature { get; private set; }
         public float PendingConfidence { get; private set; }
+        public bool PendingSpontaneous { get; private set; }
         public ExpressionDisposition LastDisposition { get; private set; }
         public bool LastAcknowledgement { get; private set; }
         SensoryFeatureCue _pendingCue;
@@ -59,6 +60,10 @@ namespace DreamMachine.Development
         }
 
         internal ExpressionDisposition Plan(GroundedLexicon lexicon, float neuralConfidence,
+            out uint signature, out byte[] sounds, out float confidence) =>
+            Plan(lexicon, RecalledCue, neuralConfidence, out signature, out sounds, out confidence);
+
+        internal ExpressionDisposition Plan(GroundedLexicon lexicon, in SensoryFeatureCue cue, float neuralConfidence,
             out uint signature, out byte[] sounds, out float confidence)
         {
             signature = 0;
@@ -71,9 +76,9 @@ namespace DreamMachine.Development
             {
                 if (!entry.Acquired || !_forms.TryGetValue(entry.PhonemeSignature, out var form) ||
                     form.Practices < GroundedLexicon.MinCoOccurrences) continue;
-                if (entry.GroundsColor) RememberCandidate(entry.PhonemeSignature, form.Sounds, entry.ColorMatch(RecalledCue), ref color, ref nextColor);
-                if (entry.GroundsShape) RememberCandidate(entry.PhonemeSignature, form.Sounds, entry.ShapeMatch(RecalledCue), ref shape, ref nextShape);
-                float similarity = entry.Prototype.Similarity(RecalledCue);
+                if (entry.GroundsColor) RememberCandidate(entry.PhonemeSignature, form.Sounds, entry.ColorMatch(cue), ref color, ref nextColor);
+                if (entry.GroundsShape) RememberCandidate(entry.PhonemeSignature, form.Sounds, entry.ShapeMatch(cue), ref shape, ref nextShape);
+                float similarity = entry.Prototype.Similarity(cue);
                 if (similarity < .77f) continue;
                 float score = similarity * entry.EvidenceWeight * entry.Specificity *
                     (.8f + .20f * form.Expectation) + neuralConfidence * .15f;
@@ -108,7 +113,7 @@ namespace DreamMachine.Development
         }
 
         internal void Record(int tick, ExpressionDisposition disposition, int utterance, int recipient,
-            uint signature, uint companion, float confidence)
+            uint signature, uint companion, float confidence, in SensoryFeatureCue cue, bool spontaneous)
         {
             LastOpportunityTick = tick;
             LastDisposition = disposition;
@@ -119,7 +124,8 @@ namespace DreamMachine.Development
             PendingSignature = signature;
             PendingCompanionSignature = companion;
             PendingConfidence = confidence;
-            _pendingCue = RecalledCue;
+            _pendingCue = cue;
+            PendingSpontaneous = spontaneous;
         }
 
         internal bool Acknowledge(int utterance, int recipient, in SensoryFeatureCue perceivedResponse, bool learn)
@@ -153,6 +159,7 @@ namespace DreamMachine.Development
                 ["signature"] = PendingSignature.ToString(CultureInfo.InvariantCulture),
                 ["companion"] = PendingCompanionSignature.ToString(CultureInfo.InvariantCulture),
                 ["confidence"] = PendingConfidence, ["disposition"] = (int)LastDisposition,
+                ["spontaneous"] = PendingSpontaneous,
                 ["ack"] = LastAcknowledgement, ["forms"] = forms
             };
         }
@@ -172,6 +179,7 @@ namespace DreamMachine.Development
             };
             uint.TryParse(MiniJson.AsString(data["signature"]), out uint signature);
             state.PendingSignature = signature;
+            state.PendingSpontaneous = data.TryGetValue("spontaneous", out var origin) && MiniJson.AsBool(origin);
             if (data.TryGetValue("companion", out var other) &&
                 uint.TryParse(MiniJson.AsString(other), out uint companion))
                 state.PendingCompanionSignature = companion;
