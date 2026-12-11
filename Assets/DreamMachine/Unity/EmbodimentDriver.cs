@@ -187,6 +187,7 @@ namespace DreamMachine.UnityBridge
         Vector3 _independentUprightGoal;
 
         public int LastOverlaps { get; private set; }
+        public float MaxSelfPenetrationM { get; private set; }
         public int SelectiveCollisionIgnoredPairs { get; private set; }
         public int SelectiveCollisionActivePairs { get; private set; }
         public bool IsSelectiveCollisionVerified => SelectiveCollisionActivePairs > 0 && SelectiveCollisionIgnoredPairs > 0;
@@ -1693,7 +1694,8 @@ namespace DreamMachine.UnityBridge
             if (label != null && _segmented != null)
                 label.position = _root.position + Vector3.up * (_segmented.Dimensions.Height * 0.65f + 0.32f);
 
-            LastOverlaps = CountOverlaps();
+            LastOverlaps = MeasureSelfOverlaps(out float deepestOverlap);
+            MaxSelfPenetrationM = deepestOverlap;
             if (LastOverlaps > 0 && Time.unscaledTime >= _nextReport)
             {
                 _nextReport = Time.unscaledTime + 2f;
@@ -1786,8 +1788,11 @@ namespace DreamMachine.UnityBridge
             return 0f;
         }
 
-        public int CountOverlaps()
+        public int CountOverlaps() => MeasureSelfOverlaps(out _);
+
+        int MeasureSelfOverlaps(out float deepestOverlap)
         {
+            deepestOverlap = 0f;
             if (_bones == null) return 0;
             int count = 0;
             for (int i = 0; i < _bones.Length; i++)
@@ -1799,8 +1804,11 @@ namespace DreamMachine.UnityBridge
                     if (Physics.ComputePenetration(
                         _bones[i].Capsule, _bones[i].Transform.position, _bones[i].Transform.rotation,
                         _bones[j].Capsule, _bones[j].Transform.position, _bones[j].Transform.rotation,
-                        out _, out float depth) && depth > 0.004f)
-                        count++;
+                        out _, out float depth))
+                    {
+                        deepestOverlap = Mathf.Max(deepestOverlap, depth);
+                        if (depth > 0.004f) count++;
+                    }
                 }
             }
             return count;
