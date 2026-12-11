@@ -2419,11 +2419,14 @@ namespace DreamMachine.PlayModeTests
             using var saveFiles = new SaveFileBackup(checkpointPath, checkpointPath + ".previous",
                 Path.Combine(Application.persistentDataPath, "growth_days.csv"));
 
-            _appGo = new GameObject("DreamMachineP1CEmbodiedSensesTest");
-            var app = _appGo.AddComponent<DreamMachineApp>();
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            if (app == null)
+            {
+                _appGo = new GameObject("DreamMachineP1CEmbodiedSensesTest");
+                app = _appGo.AddComponent<DreamMachineApp>();
+            }
             yield return null;
-            ClickRuntimeButton("Reset layout");
-            ClickRuntimeButton("New Life");
+            app.StartNewLife();
             yield return null;
             for (int n = 0; n < 12; n++) yield return new WaitForFixedUpdate();
 
@@ -2512,6 +2515,7 @@ namespace DreamMachine.PlayModeTests
             float peakHandSupportN = 0f;
             float peakRootAbstractionN = 0f;
             float peakFootReactionN = 0f;
+            float peakSelfPenetrationM = 0f;
             int previousAssistedSteps = arthur.StepCount;
             for (int n = 0; n < 25; n++)
             {
@@ -2522,6 +2526,7 @@ namespace DreamMachine.PlayModeTests
                 peakHandSupportN = Mathf.Max(peakHandSupportN, arthur.MeasuredLeftHandSupportN + arthur.MeasuredRightHandSupportN);
                 peakRootAbstractionN = Mathf.Max(peakRootAbstractionN, arthur.MeasuredRootLiftAbstractionN);
                 peakFootReactionN = Mathf.Max(peakFootReactionN, arthur.LeftFootReactionN + arthur.RightFootReactionN);
+                peakSelfPenetrationM = Mathf.Max(peakSelfPenetrationM, arthur.MaxSelfPenetrationM);
                 int currentSteps = arthur.StepCount;
                 sim.RecordAssistedLocomotionStep("son", Time.fixedDeltaTime, arthur.HasLoadedFoot,
                     arthur.CurrentTiltErrorDeg < 55f, currentSteps > previousAssistedSteps,
@@ -2569,6 +2574,7 @@ namespace DreamMachine.PlayModeTests
             csv.AppendLine(System.FormattableString.Invariant($"earned_comfort_caregiver_a,{earnedComfortA:F4}"));
             csv.AppendLine(System.FormattableString.Invariant($"peak_hand_support_n,{peakHandSupportN:F4}"));
             csv.AppendLine(System.FormattableString.Invariant($"peak_foot_reaction_n,{peakFootReactionN:F4}"));
+            csv.AppendLine(System.FormattableString.Invariant($"peak_self_penetration_m,{peakSelfPenetrationM:F4}"));
             csv.AppendLine(System.FormattableString.Invariant($"pure_hand_root_abstraction_n,{peakRootAbstractionN:F4}"));
             csv.AppendLine(System.FormattableString.Invariant($"labeled_root_abstraction_n,{labeledAbstractionN:F4}"));
             csv.AppendLine(System.FormattableString.Invariant($"assisted_standing_sec,{son.State.AssistedLocomotion.AssistedStandingSec:F4}"));

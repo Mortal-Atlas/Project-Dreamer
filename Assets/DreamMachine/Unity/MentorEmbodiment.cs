@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using DreamMachine.Body;
 using DreamMachine.Sim;
+using DreamMachine.Social;
 using UnityEngine;
+using RoutePoint = System.Numerics.Vector2;
 
 namespace DreamMachine.UnityBridge
 {
@@ -50,7 +52,6 @@ namespace DreamMachine.UnityBridge
         Vector3 _pos;
         float _yawDeg;
         float _gaitDistance;
-        const float MaxWalkSpeed = .82f;
         const float LinearAcceleration = 3.6f;
         const float TurnAcceleration = 720f;
         const float MaxTurnSpeed = 175f;
@@ -80,6 +81,23 @@ namespace DreamMachine.UnityBridge
         float _seatedWeight;
         float _activeSeatSurfaceY = 0.40f;
         int _activeSeatItem = -1;
+        internal TownPedestrianWorld TownNavigation { get; set; }
+        internal float TravelEnergy { get; set; } = 1f;
+        internal float CompanionPaceLimit { get; set; } = float.PositiveInfinity;
+        internal bool Speaking { get; set; }
+        float _talkMotionWeight;
+        public int MotionReferenceSamples { get; private set; }
+        readonly List<RoutePoint> _townPath = new();
+        int _townLeg;
+        Vector3 _townGoal;
+        float _townRouteRetry, _townBlockedTime, _townRouteRadius;
+        public int TownRoutePlans { get; private set; }
+        public int TownRouteFailures { get; private set; }
+        public int TownCollisionStops { get; private set; }
+        public float TownSidewalkDistanceM { get; private set; }
+        public float TownCrossingDistanceM { get; private set; }
+        public float TownRoadDistanceM { get; private set; }
+        public float ActualSpeedMps => new Vector2(_moveVelocity.x, _moveVelocity.z).magnitude;
 
         static readonly RaycastHit[] GroundRayHits = new RaycastHit[16];
         static readonly float[] DetourStepAngles = { 35f, -35f, 65f, -65f, 95f, -95f, 125f, -125f, 155f, -155f };
@@ -239,13 +257,17 @@ namespace DreamMachine.UnityBridge
         public void ResetState(Vector3 position, float yawDeg)
         {
             _body = GetComponent<SegmentedBody>();
-            float groundY = SampleGroundY(position.x, position.z);
+            float groundY = GroundY(position.x, position.z);
             _pos = new Vector3(position.x, groundY, position.z);
             _yawDeg = yawDeg;
             _gaitDistance = 0f;
             _moveVelocity = Vector3.zero;
             _turnVelocity = 0f;
             _poseTime = 0f;
+            _talkMotionWeight = 0f;
+            MotionReferenceSamples = 0;
+            TownRoutePlans = TownRouteFailures = TownCollisionStops = 0;
+            TownSidewalkDistanceM = TownCrossingDistanceM = TownRoadDistanceM = 0f;
             _havePreviousPose = false;
             _reachWeight = 0f;
             _crouchWeight = 0f;
@@ -271,6 +293,7 @@ namespace DreamMachine.UnityBridge
             _hasDetourWaypoint = false;
             _detourWaypoint = _pos;
             _detourSideSign = 0;
+            InvalidateTownRoute();
             _bedPhase = MentorBedPhase.Awake;
             _bedApproachLeg = BedApproachLeg.Direct;
             _sleepReclineWeight = 0f;
@@ -319,6 +342,7 @@ namespace DreamMachine.UnityBridge
             _turnVelocity = 0f;
             _poseTime = 0f;
             _havePreviousPose = false;
+            InvalidateTownRoute();
             _reachWeight = 0f;
             _crouchWeight = 0f;
             _gestureWeight = 0f;
@@ -328,7 +352,7 @@ namespace DreamMachine.UnityBridge
             transform.position = _pos;
             Quaternion rot = Quaternion.Euler(0f, _yawDeg, 0f);
             float hipHalf = _body != null && _body.Dimensions.HipWidth > 0.05f ? _body.Dimensions.HipWidth * 0.5f : 0.11f;
-            float baseFootY = SampleGroundY(_pos.x, _pos.z);
+            float baseFootY = GroundY(_pos.x, _pos.z);
             _leftPlantWorld = _leftPlantStart = new Vector3(_pos.x, baseFootY, _pos.z) + rot * new Vector3(-hipHalf, 0f, 0f);
             _rightPlantWorld = _rightPlantStart = new Vector3(_pos.x, baseFootY, _pos.z) + rot * new Vector3(hipHalf, 0f, 0f);
             _prevLeftSupport = true;
@@ -496,7 +520,8 @@ namespace DreamMachine.UnityBridge
                 return;
             }
 
-            float groundY = SampleGroundY(_pos.x, _pos.z);
+            Vector3 startOfStep = _pos;
+            float groundY = GroundY(_pos.x, _pos.z);
             Vector3 targetPos = new Vector3(simGoal.x, groundY, simGoal.z);
             if (_bedPhase == MentorBedPhase.ApproachingSide)
             {
@@ -516,9 +541,19 @@ namespace DreamMachine.UnityBridge
                 targetPos = new Vector3(wpX, SampleGroundY(wpX, wpZ), wpZ);
             }
 
+            bool town = TownNavigation != null && IsOutsideHousehold && _bedPhase == MentorBedPhase.Awake;
+            float radius = _careHolding ? TownPedestrianWorld.CarryRadius : TownPedestrianWorld.AdultRadius;
+            if (town)
+            {
+                var porch = new Vector3(HouseholdNavigationMath.DoorCenterX, 0f, -3.35f);
+                bool awayFromPorch = _pos.z < -3.58f || Mathf.Abs(_pos.x - porch.x) > .26f;
+                if (simGoal.z < -3.4f || awayFromPorch && simGoal.z > HouseholdNavigationMath.DoorWallZ)
+                    targetPos = PlanTownWaypoint(simGoal.z < -3.4f ? simGoal : porch, radius, dt);
+            }
+
             if (!seated && _bedPhase == MentorBedPhase.Awake && obstacles != null && !IsOutsideHousehold && targetPos.z > -2.8f)
                 targetPos = PlanFurnitureWaypoint(_pos, targetPos, obstacles, seatItem, exclusionZones, exclusionCount);
-            if (!seated && _bedPhase == MentorBedPhase.Awake && _detourTimer > 0f)
+            if (!town && !seated && _bedPhase == MentorBedPhase.Awake && _detourTimer > 0f)
             {
                 _detourTimer = Mathf.Max(0f, _detourTimer - dt);
                 Vector3 toGoal = new Vector3(targetPos.x - _pos.x, 0f, targetPos.z - _pos.z);
@@ -539,7 +574,8 @@ namespace DreamMachine.UnityBridge
             Vector3 horiz = new Vector3(delta.x, 0f, delta.z);
             float dist = horiz.magnitude;
             bool activelySeated = seated && !_careHolding && !_careKneeling && dist < .24f;
-            float speedCap = activelySeated ? .55f : MaxWalkSpeed;
+            float speedCap = activelySeated ? .55f : MentorPace.SpeedLimit(town, _careHolding, TravelEnergy,
+                0f, dist, town ? TownNavigation.SpeedLimit(_pos) : float.PositiveInfinity, CompanionPaceLimit);
             Vector3 wantedVelocity = DesiredVelocity(horiz, speedCap, dt);
             _moveVelocity = PlanSafeVelocity(wantedVelocity, targetPos, dt, exclusionZones, exclusionCount);
             float moveSpeed = _moveVelocity.magnitude;
@@ -567,6 +603,22 @@ namespace DreamMachine.UnityBridge
                         if (!canStep) stepDist = 0f;
                     }
                 }
+            }
+
+            if (town)
+            {
+                if (stepDist > .0005f)
+                {
+                    float free = TownNavigation.FreeDistance(_pos, stepDir, stepDist, radius);
+                    if (free + .0005f < stepDist)
+                    {
+                        if (_townBlockedTime == 0f) TownCollisionStops++;
+                        _townBlockedTime += dt;
+                    }
+                    else _townBlockedTime = 0f;
+                    stepDist = free;
+                }
+                else if (_townBlockedTime > 0f) _townBlockedTime += dt;
             }
 
             if (activelySeated)
@@ -620,12 +672,12 @@ namespace DreamMachine.UnityBridge
                     _pos.x = safePos.x;
                     _pos.z = safePos.z;
                 }
-                _pos.y = SampleGroundY(_pos.x, _pos.z);
+                _pos.y = GroundY(_pos.x, _pos.z);
                 float moved = Vector2.Distance(new Vector2(prevPos.x, prevPos.z), new Vector2(_pos.x, _pos.z));
                 _gaitDistance += moved;
 
                 // Blocked-path / stuck detection and gentle lateral detour recovery (no teleportation).
-                if (dist > 0.40f && _detourTimer <= 0f)
+                if (!town && dist > 0.40f && _detourTimer <= 0f)
                 {
                     _stuckTimer += dt;
                     if (_stuckTimer >= 0.65f)
@@ -656,9 +708,31 @@ namespace DreamMachine.UnityBridge
                     _pos.x = safePos.x;
                     _pos.z = safePos.z;
                 }
-                _pos.y = SampleGroundY(_pos.x, _pos.z);
+                _pos.y = GroundY(_pos.x, _pos.z);
             }
             transform.position = _pos;
+
+            Vector3 traveled = _pos - startOfStep;
+            traveled.y = 0f;
+            _moveVelocity = traveled / dt;
+            stepDist = traveled.magnitude;
+            Walking = !activelySeated && stepDist > .0008f;
+            if (town && Walking)
+            {
+                switch (TownNavigation.SurfaceAt(TownPedestrianWorld.Flat((startOfStep + _pos) * .5f)))
+                {
+                    case PedestrianSurface.Sidewalk:
+                    case PedestrianSurface.Path:
+                        TownSidewalkDistanceM += stepDist;
+                        break;
+                    case PedestrianSurface.Crossing:
+                        TownCrossingDistanceM += stepDist;
+                        break;
+                    case PedestrianSurface.Road:
+                        TownRoadDistanceM += stepDist;
+                        break;
+                }
+            }
 
             // Grounded gait with world-locked stance foot anchors validated against infant safety zones.
             HumanoidDimensions dims = _body.Dimensions;
@@ -679,8 +753,8 @@ namespace DreamMachine.UnityBridge
                     _leftPlantWorld = EnsurePointOutsideSafetyZones(_leftPlantWorld, exclusionZones, exclusionCount, .04f);
                     _rightPlantWorld = EnsurePointOutsideSafetyZones(_rightPlantWorld, exclusionZones, exclusionCount, .04f);
                 }
-                _leftPlantWorld.y = SampleGroundY(_leftPlantWorld.x, _leftPlantWorld.z);
-                _rightPlantWorld.y = SampleGroundY(_rightPlantWorld.x, _rightPlantWorld.z);
+                _leftPlantWorld.y = GroundY(_leftPlantWorld.x, _leftPlantWorld.z);
+                _rightPlantWorld.y = GroundY(_rightPlantWorld.x, _rightPlantWorld.z);
             }
             else
             {
@@ -739,6 +813,20 @@ namespace DreamMachine.UnityBridge
 
             // Compute exact cradle anchor and two-arm support points (left hand supports head/neck, right supports torso/pelvis).
             UpdateCradleAnchors(dims, bodyRot, rockAngleDeg);
+            _talkMotionWeight = Mathf.MoveTowards(_talkMotionWeight, Speaking ? 1f : 0f, 3f * dt);
+            if (MentorMotionLibrary.Shared is MentorMotionLibrary motion &&
+                _holdWeight <= .02f && _careKneelWeight <= .15f && !activelySeated)
+            {
+                Vector4 arms = motion.Sample(_gaitDistance / GroundedGait.Stride(dims), ActualSpeedMps, _poseTime, _talkMotionWeight);
+                _body.SetShoulderAbducted("leftShoulder", arms.x, -15f);
+                _body.SetJoint("leftElbow", arms.y);
+                if (_reachWeight <= .001f)
+                {
+                    _body.SetShoulderAbducted("rightShoulder", arms.z, 15f);
+                    _body.SetJoint("rightElbow", arms.w);
+                }
+                MotionReferenceSamples++;
+            }
 
             if (_holdWeight > 0.02f)
             {
@@ -771,7 +859,7 @@ namespace DreamMachine.UnityBridge
             // Measure the resulting pose against the same support surface used by physics.
             Transform leftSole = _body.RigPivot("leftSole");
             Transform rightSole = _body.RigPivot("rightSole");
-            float floorY = SampleGroundY(_pos.x, _pos.z);
+            float floorY = GroundY(_pos.x, _pos.z);
             LeftFootGroundDistanceM = leftSole != null ? Mathf.Max(0f, leftSole.position.y - floorY) : leftSample.Lift;
             RightFootGroundDistanceM = rightSole != null ? Mathf.Max(0f, rightSole.position.y - floorY) : rightSample.Lift;
 
@@ -779,6 +867,49 @@ namespace DreamMachine.UnityBridge
             StanceGroundReactionForceN = anySupport ? 65f * 9.81f : 0f;
             if (!anySupport && stepDist > 0f) UnsupportedTranslationM += stepDist;
             TiltErrorDeg = _crouchWeight * 18f;
+        }
+
+        void InvalidateTownRoute()
+        {
+            _townGoal = new Vector3(float.PositiveInfinity, 0f, 0f);
+            _townLeg = 0;
+            _townPath.Clear();
+            _townRouteRetry = _townBlockedTime = 0f;
+        }
+
+        Vector3 PlanTownWaypoint(Vector3 goal, float radius, float dt)
+        {
+            RoutePoint current = TownPedestrianWorld.Flat(_pos);
+            if ((current - TownPedestrianWorld.Flat(goal)).LengthSquared() < .13f * .13f)
+                return goal;
+            _townRouteRetry -= dt;
+            bool changedGoal = (TownPedestrianWorld.Flat(goal) - TownPedestrianWorld.Flat(_townGoal)).LengthSquared() > .04f;
+            if (changedGoal || _townRouteRadius != radius || _townRouteRetry <= 0f &&
+                (_townPath.Count == 0 || _townBlockedTime > .45f))
+            {
+                bool dynamicObstruction = _townBlockedTime > .45f;
+                _townGoal = goal;
+                _townRouteRadius = radius;
+                _townRouteRetry = 1.1f;
+                _townLeg = 0;
+                _townBlockedTime = 0f;
+                TownRoutePlans++;
+                if (!TownNavigation.TryPlan(_pos, goal, radius, dynamicObstruction, _townPath))
+                    TownRouteFailures++;
+                else
+                    PedestrianRouting.KeepRouteCorners(_townPath);
+            }
+            if (_townPath.Count == 0) return _pos;
+            while (_townLeg < _townPath.Count - 1 && (_townPath[_townLeg] - current).LengthSquared() <= .21f * .21f)
+                _townLeg++;
+            RoutePoint next = _townPath[_townLeg];
+            return new Vector3(next.X, _pos.y, next.Y);
+        }
+
+        float GroundY(float x, float z)
+        {
+            float y = SampleGroundY(x, z);
+            return TownNavigation == null ? y : TownNavigation.GroundHeight(x, z, y);
         }
 
         Vector3 PlanSafeVelocity(Vector3 desired, Vector3 destination, float dt, InfantSafetyZone[] zones, int count)
@@ -865,7 +996,7 @@ namespace DreamMachine.UnityBridge
             Vector3 idealFoot = _pos + bodyRot * new Vector3(sideOffset, 0f, sample.Forward);
             if (exclusionZones != null && exclusionCount > 0)
                 idealFoot = EnsurePointOutsideSafetyZones(idealFoot, exclusionZones, exclusionCount, 0.02f);
-            idealFoot.y = SampleGroundY(idealFoot.x, idealFoot.z);
+            idealFoot.y = GroundY(idealFoot.x, idealFoot.z);
 
             if (sample.Supports && !prevSupport)
             {
