@@ -3,6 +3,7 @@ using DreamMachine.Development;
 using DreamMachine.Libraries;
 using DreamMachine.Mind;
 using DreamMachine.Sim;
+using DreamMachine.Social;
 using DreamMachine.Vision;
 using UnityEngine;
 
@@ -20,6 +21,7 @@ namespace DreamMachine.UnityBridge
             public Vector3 StartObject, StartPalm, FilteredGoal, Direction, PerceivedObject, PerceivedStack, ReachJitter;
             public float Pressure;
             public int SupportAtRelease, ContactAtStart;
+            public int ExpressionSpeaker, ExpressionUtterance;
             public ReachPrediction? ReachPrediction;
             public InquiryDecision? Inquiry;
         }
@@ -546,6 +548,15 @@ namespace DreamMachine.UnityBridge
             if (learner == null) return;
             int contacts = attempt.Palm.ContactCount - attempt.ContactAtStart;
             _sim.RecordHouseholdManipulation(id, attempt.Prop.Id, plan, contacts);
+            if (attempt.ExpressionUtterance > 0 && plan.Grasped)
+            {
+                var observer = _livingActors[attempt.ExpressionSpeaker]?.Body;
+                var eye = observer?.RigPivot("head");
+                if (eye != null && Vector3.Dot(eye.forward, (attempt.Body.position - eye.position).normalized) > .15f &&
+                    SeesProp(observer, eye.position, attempt.Body))
+                    _sim.ObserveExpressionResponse(attempt.ExpressionSpeaker, slot + FamilySeats.Son,
+                        attempt.ExpressionUtterance, PerceivePropFeatures(attempt.Body));
+            }
             if (attempt.ReachPrediction.HasValue)
                 learner.State.ReachModel?.Observe(learner.State.Library, attempt.ReachPrediction.Value, plan, contacts, _sim.TickCount);
             if (attempt.Inquiry.HasValue)

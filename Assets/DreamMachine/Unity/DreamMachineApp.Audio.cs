@@ -131,7 +131,7 @@ namespace DreamMachine.UnityBridge
                     float u = ttsSpeakingThisSeat
                         ? _mentorSpeech.ActiveUtteranceProgress
                         : Mathf.Clamp01((_sim.SimSeconds - activeUtterance.StartSimSeconds) / Mathf.Max(0.25f, activeUtterance.DurationSec));
-                    ApplyPhonemeArticulation(ref frame, activeUtterance, u, size, profile.Expressiveness);
+                    VoiceParams.ApplyPhonemeArticulation(ref frame, activeUtterance, u, size, profile.Expressiveness);
                     if (ttsSpeakingThisSeat)
                     {
                         frame.Loudness = 0f; // Keep audio muted on Pink Trombone channel while visual jaw/lip track TTS progress
@@ -174,7 +174,7 @@ namespace DreamMachine.UnityBridge
                 var frame = VoiceParams.From(home.Mouths[FamilySeats.Mother], home.Voices[FamilySeats.Mother].Shape, size, loud);
                 if (speaking)
                 {
-                    ApplyPhonemeArticulation(ref frame, activeUtterance, progress, size);
+                    VoiceParams.ApplyPhonemeArticulation(ref frame, activeUtterance, progress, size);
                     frame.PitchHz *= VisitorRoster.All[0].VoicePitch / size.RestPitchHz;
                     vocalizingSeat = NeighborSpeechSeat;
                     listenerSeat = FamilySeats.Father;
@@ -327,72 +327,6 @@ namespace DreamMachine.UnityBridge
 
         static string SeatDisplayName(int seat) =>
             seat == 0 ? "Merlin" : seat == 1 ? "Marie" : seat == 2 ? "Arthur" : seat == NeighborSpeechSeat ? "Robin" : "Alice";
-
-        static void ApplyPhonemeArticulation(ref VoiceParams frame, in SpeechUtterance utt, float u,
-            in TractScale size, float expressiveness = 1f)
-        {
-            byte[] phonemes = utt.Phonemes;
-            byte tok = phonemes != null && phonemes.Length > 0
-                ? phonemes[Mathf.Clamp((int)(u * phonemes.Length), 0, phonemes.Length - 1)]
-                : (byte)1;
-
-            float inflection = utt.Prosody switch
-            {
-                SpeechProsody.Encouraging => Mathf.Sin(u * Mathf.PI) * 24f + u * 16f,
-                SpeechProsody.Warm => Mathf.Sin(u * Mathf.PI) * 14f,
-                SpeechProsody.Descriptive => Mathf.Cos(u * Mathf.PI * 1.5f) * 10f,
-                SpeechProsody.Calm => -8f * u,
-                _ => Mathf.Sin(u * Mathf.PI * 2f) * 12f
-            };
-            frame.PitchHz = Mathf.Clamp(size.RestPitchHz + inflection * expressiveness, 75f, 520f);
-            frame.Tenseness = 0.64f;
-
-            if (tok == 0)
-            {
-                frame.Loudness *= 0.12f;
-                frame.LipOpening = 0.15f;
-                frame.Jaw = 0.25f;
-                return;
-            }
-            if (tok <= 5) // Vowels: a, e, i, o, u
-            {
-                frame.TonguePosition = tok == 2 || tok == 3 ? 0.85f : tok == 1 ? 0.42f : 0.18f;
-                frame.TongueDiameter = tok == 1 ? 0.84f : tok == 4 || tok == 5 ? 0.36f : 0.24f;
-                frame.LipOpening = tok == 5 || tok == 4 ? 0.18f : 0.72f;
-                frame.Jaw = tok == 1 ? 0.86f : 0.46f;
-                frame.Velum = 0.02f;
-                frame.Noise = 0.03f;
-            }
-            else if (tok <= 7) // Nasals: m, n
-            {
-                frame.TonguePosition = tok == 6 ? 0.35f : 0.82f;
-                frame.TongueDiameter = 0.15f;
-                frame.LipOpening = tok == 6 ? 0.04f : 0.38f;
-                frame.LipPressure = tok == 6 ? 0.7f : 0.1f;
-                frame.Velum = 0.82f;
-                frame.Noise = 0.02f;
-            }
-            else if (tok <= 10) // Stops: p/b, t/d, k/g
-            {
-                frame.TonguePosition = tok == 8 ? 0.4f : tok == 9 ? 0.86f : 0.22f;
-                frame.TongueDiameter = 0.10f;
-                frame.LipOpening = tok == 8 ? 0.05f : 0.45f;
-                frame.LipPressure = tok == 8 ? 0.85f : 0f;
-                frame.TongueTipPressure = tok == 9 ? 0.85f : 0f;
-                frame.TongueBodyPressure = tok == 10 ? 0.85f : 0f;
-                frame.Velum = 0f;
-                frame.Noise = 0.14f;
-            }
-            else // Fricatives & liquids
-            {
-                frame.TonguePosition = tok == 12 ? 0.78f : 0.56f;
-                frame.TongueDiameter = 0.28f;
-                frame.LipOpening = 0.42f;
-                frame.Jaw = 0.38f;
-                frame.Velum = 0.02f;
-                frame.Noise = tok == 12 ? 0.32f : 0.16f;
-            }
-        }
 
         void RegisterAudioTray()
         {

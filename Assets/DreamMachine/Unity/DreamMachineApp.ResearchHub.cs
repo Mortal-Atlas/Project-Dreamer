@@ -174,6 +174,13 @@ namespace DreamMachine.UnityBridge
             {
                 int slot = _sim.Home != null ? _sim.Home.FindPerson(child.Spec.Id) - FamilySeats.Son : -1;
                 body += $"\nAcoustic associations {child.State.Lexicon.VocabularyCount}";
+                var expression = child.State.Expression;
+                if (expression.HasEvidence)
+                {
+                    body += $"\nExpressive forms practiced {expression.PracticedForms}. Opportunities {expression.AttemptCount}. " +
+                        $"Articulated {expression.ArticulatedCount}. Observed responses {expression.ReceivedFeedbackCount}." +
+                        $"\nLatest intention source {expression.SourceMemoryId}. Disposition {expression.LastDisposition}.";
+                }
                 if ((uint)slot < (uint)_referentReadouts.Length && ReferenceEquals(_referentWorlds[slot], _sim))
                     body += "\n" + _referentReadouts[slot];
             }

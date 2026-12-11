@@ -109,6 +109,8 @@ namespace DreamMachine.Vision
         public List<string> SourceMemoryIds = new List<string>();
         public bool IsFragmented;
         public DreamApproach Approach;
+        public uint ImaginedVocalForm;
+        public byte[] ImaginedAcousticTokens = Array.Empty<byte>();
 
         public DreamSequenceFrame Clone()
         {
@@ -116,6 +118,7 @@ namespace DreamMachine.Vision
             copy.VisualEntities = new List<string>(VisualEntities);
             copy.SourceMemoryIds = new List<string>(SourceMemoryIds);
             copy.Approach = Approach?.Clone();
+            copy.ImaginedAcousticTokens = (byte[])ImaginedAcousticTokens.Clone();
             return copy;
         }
 
@@ -135,7 +138,9 @@ namespace DreamMachine.Vision
             { "aro", EmotionalArousal },
             { "mems", SourceMemoryIds.Select(m => (object)m).ToList() },
             { "frag", IsFragmented },
-            { "approach", Approach?.ToData() }
+            { "approach", Approach?.ToData() },
+            { "imaginedVocalForm", ImaginedVocalForm.ToString(CultureInfo.InvariantCulture) },
+            { "imaginedAcousticTokens", Convert.ToBase64String(ImaginedAcousticTokens) }
         };
 
         public static DreamSequenceFrame FromData(Dictionary<string, object> d)
@@ -161,6 +166,10 @@ namespace DreamMachine.Vision
                 foreach (var row in MiniJson.AsArray(mems)) f.SourceMemoryIds.Add(MiniJson.AsString(row));
             if (d.TryGetValue("approach", out var approach) && approach != null)
                 f.Approach = DreamApproach.FromData(MiniJson.AsObject(approach));
+            if (d.TryGetValue("imaginedVocalForm", out var vocal))
+                uint.TryParse(MiniJson.AsString(vocal), out f.ImaginedVocalForm);
+            if (d.TryGetValue("imaginedAcousticTokens", out var sounds))
+                f.ImaginedAcousticTokens = Convert.FromBase64String(MiniJson.AsString(sounds));
             return f;
         }
     }
@@ -362,6 +371,15 @@ namespace DreamMachine.Vision
             {
                 if (!frame.SourceMemoryIds.Contains(approach.SourceRecordId)) frame.SourceMemoryIds.Add(approach.SourceRecordId);
                 if (!frame.VisualEntities.Contains(approach.EntityId)) frame.VisualEntities.Add(approach.EntityId);
+                if (approach.Inspected && (f == 0 || session.ConstructedFrames[f - 1].Approach?.Inspected != true) &&
+                    individual.Expression.SourceMemoryId == approach.SourceRecordId &&
+                    individual.Expression.Plan(individual.Lexicon, 0f, out uint imagined, out byte[] sounds, out _) ==
+                        ExpressionDisposition.Articulated)
+                {
+                    frame.ImaginedVocalForm = imagined;
+                    frame.ImaginedAcousticTokens = (byte[])sounds.Clone();
+                    frame.AudioCue = FormattableString.Invariant($"imagined-vocal-form:{imagined}");
+                }
             }
             session.ConstructedFrames.Add(frame);
             session.NextFrameAvailableAtMs = currentSimMs + session.FrameIntervalMs;

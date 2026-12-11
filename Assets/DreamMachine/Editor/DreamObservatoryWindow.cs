@@ -322,6 +322,8 @@ namespace DreamMachine.EditorTools
                             if (frame.Approach is DreamApproach approach)
                                 EditorGUILayout.LabelField(approach.Inspected ? "Inspected" : "Approaching",
                                     $"{approach.EntityId}  ·  position ({approach.ActorX:0.00}, {approach.ActorZ:0.00})");
+                            if (frame.ImaginedVocalForm != 0)
+                                EditorGUILayout.LabelField("Imagined vocal form", frame.ImaginedVocalForm.ToString());
                         }
                     }
                 }

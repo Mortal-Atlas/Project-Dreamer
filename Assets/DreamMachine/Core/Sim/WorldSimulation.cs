@@ -505,12 +505,11 @@ namespace DreamMachine.Sim
                     SimChild child = (uint)childIdx < (uint)Children.Count ? Children[childIdx] : Find(seat == FamilySeats.Son ? "son" : "daughter");
                     if (child != null)
                     {
-                        uint[] wordSigs = PhonemeWordCodec.SegmentAcousticWords(utt.Phonemes);
                         var cue = attendedCue.Value;
-                        for (int w = 0; w < wordSigs.Length; w++)
+                        foreach (var form in PhonemeWordCodec.SegmentAcousticForms(utt.Phonemes))
                         {
-                            child.State.Lexicon.ObserveGroundedUtterance(TickCount, wordSigs[w], heardLevel,
-                                cue, true, distractors);
+                            if (child.State.Lexicon.ObserveGroundedUtterance(TickCount, form.Signature, heardLevel, cue, true, distractors))
+                                child.State.Expression.Practice(form.Signature, form.Tokens);
                         }
                     }
                 }
@@ -652,11 +651,13 @@ namespace DreamMachine.Sim
             var child = Find(learnerId);
             if (child == null || result == null || !result.Completed) return;
             var library = child.State.Library;
-            string provenance = result.Initiation == ManipulationInitiation.SelfInitiated
-                ? "independent-learner-manipulation"
-                : result.Initiation == ManipulationInitiation.MentorPrompted
-                    ? "mentor-prompted-attempt"
-                    : "controlled-motor-execution";
+            string provenance = result.Initiation switch
+            {
+                ManipulationInitiation.SelfInitiated => "independent-learner-manipulation",
+                ManipulationInitiation.MentorPrompted => "mentor-prompted-attempt",
+                ManipulationInitiation.PeerPrompted => "peer-prompted-attempt",
+                _ => "controlled-motor-execution"
+            };
             library.AppendExperience($"grasp:{objectId}", $"{result.Intent}: {result.Outcome}",
                 FormattableString.Invariant($"initiation={result.Initiation}, touches={contacts}, grasp={result.Grasped}, lift={result.LiftMetres:F3}m, carried={result.CarryMetres:F3}m, release={result.ReleaseSpeed:F3}m/s, impact={result.HadImpact}"),
                 result.Grasped && result.LiftMetres >= HouseholdManipulation.LiftClearanceMetres ? .68f : .28f, TickCount, provenance);

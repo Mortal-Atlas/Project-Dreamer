@@ -70,6 +70,72 @@ namespace DreamMachine.Audio
         public float BodySize;
         public int Wave;
 
+        public static void ApplyPhonemeArticulation(ref VoiceParams frame, in SpeechUtterance utt, float u,
+            in TractScale size, float expressiveness = 1f)
+        {
+            byte[] phonemes = utt.Phonemes;
+            byte tok = phonemes != null && phonemes.Length > 0
+                ? phonemes[Math.Clamp((int)(u * phonemes.Length), 0, phonemes.Length - 1)]
+                : (byte)1;
+
+            float inflection = utt.Prosody switch
+            {
+                SpeechProsody.Encouraging => MathF.Sin(u * MathF.PI) * 24f + u * 16f,
+                SpeechProsody.Warm => MathF.Sin(u * MathF.PI) * 14f,
+                SpeechProsody.Descriptive => MathF.Cos(u * MathF.PI * 1.5f) * 10f,
+                SpeechProsody.Calm => -8f * u,
+                _ => MathF.Sin(u * MathF.PI * 2f) * 12f
+            };
+            frame.PitchHz = Math.Clamp(size.RestPitchHz + inflection * expressiveness, 75f, 520f);
+            frame.Tenseness = 0.64f;
+
+            if (tok == 0)
+            {
+                frame.Loudness *= 0.12f;
+                frame.LipOpening = 0.15f;
+                frame.Jaw = 0.25f;
+                return;
+            }
+            if (tok <= 5) // Vowels: a, e, i, o, u
+            {
+                frame.TonguePosition = tok == 2 || tok == 3 ? 0.85f : tok == 1 ? 0.42f : 0.18f;
+                frame.TongueDiameter = tok == 1 ? 0.84f : tok == 4 || tok == 5 ? 0.36f : 0.24f;
+                frame.LipOpening = tok == 5 || tok == 4 ? 0.18f : 0.72f;
+                frame.Jaw = tok == 1 ? 0.86f : 0.46f;
+                frame.Velum = 0.02f;
+                frame.Noise = 0.03f;
+            }
+            else if (tok <= 7) // Nasals: m, n
+            {
+                frame.TonguePosition = tok == 6 ? 0.35f : 0.82f;
+                frame.TongueDiameter = 0.15f;
+                frame.LipOpening = tok == 6 ? 0.04f : 0.38f;
+                frame.LipPressure = tok == 6 ? 0.7f : 0.1f;
+                frame.Velum = 0.82f;
+                frame.Noise = 0.02f;
+            }
+            else if (tok <= 10) // Stops: p/b, t/d, k/g
+            {
+                frame.TonguePosition = tok == 8 ? 0.4f : tok == 9 ? 0.86f : 0.22f;
+                frame.TongueDiameter = 0.10f;
+                frame.LipOpening = tok == 8 ? 0.05f : 0.45f;
+                frame.LipPressure = tok == 8 ? 0.85f : 0f;
+                frame.TongueTipPressure = tok == 9 ? 0.85f : 0f;
+                frame.TongueBodyPressure = tok == 10 ? 0.85f : 0f;
+                frame.Velum = 0f;
+                frame.Noise = 0.14f;
+            }
+            else // Fricatives & liquids
+            {
+                frame.TonguePosition = tok == 12 ? 0.78f : 0.56f;
+                frame.TongueDiameter = 0.28f;
+                frame.LipOpening = 0.42f;
+                frame.Jaw = 0.38f;
+                frame.Velum = 0.02f;
+                frame.Noise = tok == 12 ? 0.32f : 0.16f;
+            }
+        }
+
         public static VoiceParams From(in MouthState mouth, in TractShape shape, TractScale scale, float loudness)
         {
             var frame = new VoiceParams();

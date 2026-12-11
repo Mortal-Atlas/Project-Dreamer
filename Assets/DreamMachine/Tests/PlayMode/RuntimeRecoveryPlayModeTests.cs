@@ -1722,23 +1722,31 @@ namespace DreamMachine.PlayModeTests
 
             var world = app.Simulation;
             var child = world.Find("son");
-            var state = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint()).Find("son").State;
+            var isolated = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var state = isolated.Find("son").State;
             var prop = GameObject.Find("Block A");
             Assert.IsNotNull(prop);
             Vector3 propPosition = prop.transform.position;
-            const string record = "dream-fixture:seen-block";
-            state.Library.AppendExperience(record, "Saw a block on the floor", "observed household prop",
-                .8f, world.TickCount, "isolated dream preview fixture");
+            var cue = app.BuildSensoryCueForProp(HouseholdBody.BlockA);
+            var foil = app.BuildSensoryCueForProp(HouseholdBody.RoundPiece);
+            for (int k = 0; k < 4; k++)
+                isolated.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son,
+                    UtteranceKind.MentorToLearner, SpeechProsody.Descriptive, "dax", cue, new[] { foil }, loudness: .85f);
+            Assert.IsTrue(isolated.ObserveExpressiveReferent(FamilySeats.Son, cue));
+            string record = state.Expression.SourceMemoryId;
             state.EnsureMentalCanvas().ObserveMultimodalReality("preview-block", "Block A", "play-object",
                 propPosition.x, propPosition.y, propPosition.z, .95f, .3f, .2f, world.CoordinateMilliseconds,
                 new DreamMachine.Mind.SensoryCanvasPayload(), record);
             var dream = DreamMachine.Vision.MultimodalDreamBuilder.BeginProgressiveDreamSession(
-                state, 1, world.CoordinateMilliseconds);
+                state, 1, world.CoordinateMilliseconds, frameIntervalMs: 500);
+            dream.TargetFrameCount = 9;
             while (!dream.IsComplete)
                 DreamMachine.Vision.MultimodalDreamBuilder.AdvanceProgressiveDreamSession(state, dream, dream.NextFrameAvailableAtMs);
             var episode = state.Dreams.Episodes[state.Dreams.Episodes.Count - 1];
             Assert.IsTrue(episode.ConstructedFrames[episode.ConstructedFrames.Count - 1].Approach.Inspected);
             Assert.IsNull(child.State.Library.GetOrNull(record));
+            Assert.AreEqual(0, state.Expression.ArticulatedCount);
+            var voice = System.Linq.Enumerable.Single(episode.ConstructedFrames, f => f.ImaginedVocalForm != 0);
 
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) yield break;
             foreach (var wakingRig in Object.FindObjectsByType<SegmentedBody>(FindObjectsSortMode.None))
@@ -1763,7 +1771,7 @@ namespace DreamMachine.PlayModeTests
             camera.transform.position = center + new Vector3(-.11f, .44f, -2.6f);
             camera.transform.LookAt(center);
             yield return null;
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-two", "unity-dream-preview"));
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-three", "unity-dream-preview"));
             Directory.CreateDirectory(output);
             float lastX = firstX;
             int frameCount = 0;
@@ -1771,23 +1779,154 @@ namespace DreamMachine.PlayModeTests
             {
                 var previous = sequence[segment - 1].Approach;
                 var next = sequence[segment].Approach;
-                for (int subframe = 0; subframe < 6; subframe++)
+                for (int subframe = 0; subframe < 12; subframe++)
                 {
-                    float x = Mathf.Lerp(previous.ActorX, next.ActorX, subframe / 5f);
+                    float x = Mathf.Lerp(previous.ActorX, next.ActorX, subframe / 11f);
                     puppet.transform.position = new Vector3(x, 0f, next.ActorZ);
                     puppet.ApplyGroundedGait(x - firstX, x - lastX, 90f);
-                    if (subframe == 5 && next.Inspected)
+                    if (next.Inspected)
                         puppet.ApplyHouseholdPose(propPosition, false, false, false, .05f, frameCount / 24f);
                     lastX = x;
                     CaptureCameraPng(camera, Path.Combine(output, $"frame-{frameCount++:0000}.png"), 640, 360);
                 }
             }
-            for (int hold = 0; hold < 12; hold++)
+            for (int hold = 0; hold < 24; hold++)
                 CaptureCameraPng(camera, Path.Combine(output, $"frame-{frameCount++:0000}.png"), 640, 360);
             File.WriteAllText(Path.Combine(output, "episode.json"), DreamMachine.Util.MiniJson.Stringify(episode.ToData()));
+            WriteImaginedVoice(voice, sequence[0].AvailableAtMs, frameCount / 24f, world.ReadVocalIdentity(FamilySeats.Son),
+                Path.Combine(output, "imagined-voice.wav"));
             Assert.IsFalse(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(Path.Combine(output, "frame-0000.png")),
                 File.ReadAllBytes(Path.Combine(output, $"frame-{frameCount - 1:0000}.png"))));
             Assert.AreEqual(propPosition, prop.transform.position, "Render playback must preserve the waking object.");
+        }
+
+        static void WriteImaginedVoice(DreamMachine.Vision.DreamSequenceFrame voice, long firstTime, float videoSeconds,
+            DreamMachine.Audio.VocalIdentity identity, string path)
+        {
+            const int rate = 22050;
+            const int block = 128;
+            int total = Mathf.RoundToInt(videoSeconds * rate);
+            int start = Mathf.RoundToInt((voice.AvailableAtMs - firstTime) * (rate / 1000f));
+            int count = Mathf.Min(total - start, Mathf.RoundToInt((.35f + .13f * voice.ImaginedAcousticTokens.Length) * rate));
+            var samples = new float[total];
+            var synth = new DreamMachine.Audio.VoiceSynth(rate);
+            var utterance = new SpeechUtterance { Phonemes = voice.ImaginedAcousticTokens, Prosody = SpeechProsody.Calm };
+            for (int i = 0; i < count; i += block)
+            {
+                float phase = (float)i / count;
+                var frame = DreamMachine.Audio.VoiceParams.From(default, identity.Articulation, identity.Tract,
+                    .50f * Mathf.Sin(Mathf.PI * phase));
+                DreamMachine.Audio.VoiceParams.ApplyPhonemeArticulation(ref frame, utterance, phase,
+                    identity.Tract, identity.Expressiveness);
+                synth.Render(frame, samples, start + i, Mathf.Min(block, count - i));
+            }
+            using var writer = new BinaryWriter(File.Create(path));
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("RIFF")); writer.Write(36 + total * 2);
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt ")); writer.Write(16);
+            writer.Write((short)1); writer.Write((short)1); writer.Write(rate); writer.Write(rate * 2);
+            writer.Write((short)2); writer.Write((short)16);
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("data")); writer.Write(total * 2);
+            foreach (float sample in samples) writer.Write((short)(Mathf.Clamp(sample, -1f, 1f) * short.MaxValue));
+        }
+
+        [UnityTest]
+        public IEnumerator SquireExpressesAnAbsentReferentAndPeerActs()
+        {
+            string root = Application.persistentDataPath;
+            string checkpoint = Path.Combine(root, "world.checkpoint");
+            string outing = Path.Combine(root, "outing_world_state.json");
+            using var files = new SaveFileBackup(checkpoint, checkpoint + ".previous",
+                Path.Combine(root, "growth_days.csv"), outing, outing + ".bak");
+            yield return null;
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            _appGo = app != null ? app.gameObject : new GameObject("ReciprocalExpressionTrial");
+            if (app == null)
+            {
+                app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+            }
+            app.StartNewLife();
+            for (int i = 0; i < 12; i++) yield return new WaitForFixedUpdate();
+            var world = app.Simulation;
+            EmbodimentDriver arthur = null, alice = null;
+            foreach (var driver in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+            {
+                string id = driver.GetComponent<SegmentedBody>().PersonId;
+                if (id == "son") arthur = driver;
+                if (id == "daughter") alice = driver;
+            }
+            Assert.IsNotNull(arthur);
+            Assert.IsNotNull(alice);
+            foreach (string id in new[] { "son", "daughter" })
+            {
+                var infant = world.GetInfantState(id);
+                world.Find(id).Body.Hunger = infant.Loneliness = infant.TimeSinceCareSeconds = infant.Discomfort = 0f;
+                infant.PrimaryNeed = InfantNeedKind.None;
+            }
+            var original = GameObject.Find("Block A").GetComponent<Rigidbody>();
+            var unfamiliar = GameObject.Find("Block B").GetComponent<Rigidbody>();
+            var distractor = GameObject.Find("Round piece").GetComponent<Rigidbody>();
+            var aRig = arthur.GetComponent<SegmentedBody>();
+            var bRig = alice.GetComponent<SegmentedBody>();
+            var theirEye = bRig.RigPivot("head");
+            Vector3 aForward = FlatForward(aRig.RigPivot("head"));
+            Vector3 bForward = FlatForward(theirEye);
+            Place(original, aRig.RigPivot("head").position + aForward * .28f);
+            Physics.SyncTransforms();
+            Assert.IsTrue(app.ObserveVisibleExpressiveProp("son", HouseholdBody.BlockA), "Arthur must first see the object.");
+            var targetCue = app.BuildSensoryCueForProp(HouseholdBody.BlockA);
+            var foilCue = app.BuildSensoryCueForProp(HouseholdBody.RoundPiece);
+            for (int i = 0; i < 4; i++)
+            foreach (int learner in new[] { FamilySeats.Son, FamilySeats.Daughter })
+            {
+                var pos = learner == FamilySeats.Son ? arthur.WorldPosition : alice.WorldPosition;
+                world.SpeakHouseholdUtterance(FamilySeats.Mother, learner, UtteranceKind.MentorToLearner,
+                    SpeechProsody.Descriptive, "dax", targetCue, new[] { foilCue },
+                    pos.x, pos.z, pos.x, pos.z, loudness: .8f);
+            }
+            Place(original, arthur.WorldPosition + new Vector3(-2.5f, 0f, 2.5f));
+            var hand = bRig.RigPivot("rightHand").GetComponent<GraspPoint>();
+            Vector3 nearest = hand.transform.TransformPoint(hand.GetComponent<CapsuleCollider>().center);
+            Place(unfamiliar, nearest + bForward * .09f);
+            Place(distractor, theirEye.position + bForward * .28f - Vector3.Cross(Vector3.up, bForward) * .21f);
+            Physics.SyncTransforms();
+            int initial = unfamiliar.GetComponent<HouseholdPropContact>().CharacterContactCount;
+            int utterance = app.OfferPeerExpression("son", "daughter", respectTurn: false);
+            var speech = world.Conversation.LastUtterance;
+            Assert.Greater(utterance, 0);
+            Assert.IsFalse(app.ReadPeerInterpretation("daughter").Started, "The response must wait for the transmitted sound.");
+            for (int n = 0; n < 110 && app.ReadPeerInterpretation("daughter").Heard == 0; n++)
+                yield return new WaitForFixedUpdate();
+            var choice = app.ReadPeerInterpretation("daughter");
+            for (int n = 0; choice.Started && n < 180 && app.LastManipulation("daughter") == ManipulationOutcome.None; n++)
+                yield return new WaitForFixedUpdate();
+            int contacts = unfamiliar.GetComponent<HouseholdPropContact>().CharacterContactCount - initial;
+            var expression = world.Find("son").State.Expression;
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-three"));
+            Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(output, "native-exchange.csv"),
+                "origin,heard,recognized,selected,motor_started,outcome,contacts,observed_feedback,display_text_length\n" +
+                $"{expression.LastDisposition},{choice.Heard},{choice.Recognized},{choice.Selected},{choice.Started},{app.LastManipulation("daughter")},{contacts},{expression.ReceivedFeedbackCount},{speech.Text.Length}\n");
+            Assert.AreEqual(FamilySeats.Son, speech.SpeakerSeat, "The utterance must originate from Arthur.");
+            Assert.AreEqual("", speech.Text, "No Mentor-authored transcript should route the communication.");
+            Assert.IsTrue(choice.Recognized);
+            Assert.AreEqual(HouseholdBody.BlockB, choice.Selected);
+            Assert.IsTrue(choice.Started);
+            Assert.Greater(contacts, 0);
+
+            static Vector3 FlatForward(Transform pivot)
+            {
+                Vector3 direction = Vector3.ProjectOnPlane(pivot.forward, Vector3.up).normalized;
+                return direction.sqrMagnitude > .1f ? direction : Vector3.forward;
+            }
+            static void Place(Rigidbody body, Vector3 position)
+            {
+                position.y = .074f;
+                body.transform.SetPositionAndRotation(position, Quaternion.identity);
+                body.position = position;
+                body.rotation = Quaternion.identity;
+                if (!body.isKinematic) body.linearVelocity = body.angularVelocity = Vector3.zero;
+            }
         }
 
         [UnityTest]

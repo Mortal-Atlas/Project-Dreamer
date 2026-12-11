@@ -141,25 +141,53 @@ namespace DreamMachine.Development
         public static uint[] SegmentAcousticWords(byte[] phonemes)
         {
             if (phonemes == null || phonemes.Length == 0) return Array.Empty<uint>();
-            var sigs = new List<uint>(6);
+            var signatures = new List<uint>(6);
             uint hash = 2166136261u;
-            int len = 0;
+            int length = 0;
+            foreach (byte token in phonemes)
+            {
+                if (token == 0)
+                {
+                    if (length >= 2) signatures.Add(hash);
+                    length = 0;
+                    hash = 2166136261u;
+                }
+                else
+                {
+                    hash = (hash ^ token) * 16777619u;
+                    length++;
+                }
+            }
+            if (length >= 2) signatures.Add(hash);
+            return signatures.ToArray();
+        }
+
+        public static IEnumerable<(uint Signature, byte[] Tokens)> SegmentAcousticForms(byte[] phonemes)
+        {
+            if (phonemes == null || phonemes.Length == 0) yield break;
+            uint hash = 2166136261u;
+            int start = 0;
             for (int i = 0; i < phonemes.Length; i++)
             {
                 byte tok = phonemes[i];
                 if (tok == 0)
                 {
-                    if (len >= 2) sigs.Add(hash);
+                    if (i - start >= 2) yield return (hash, CopyTokens(phonemes, start, i - start));
                     hash = 2166136261u;
-                    len = 0;
+                    start = i + 1;
                     continue;
                 }
                 hash ^= tok;
                 hash *= 16777619u;
-                len++;
             }
-            if (len >= 2) sigs.Add(hash);
-            return sigs.ToArray();
+            if (phonemes.Length - start >= 2) yield return (hash, CopyTokens(phonemes, start, phonemes.Length - start));
+        }
+
+        static byte[] CopyTokens(byte[] input, int start, int length)
+        {
+            var copy = new byte[length];
+            Array.Copy(input, start, copy, 0, length);
+            return copy;
         }
     }
 
@@ -175,6 +203,33 @@ namespace DreamMachine.Development
         public bool Acquired;
         public bool VerifiedPostSleep;
         public int LastSeenTick;
+        internal SensoryFeatureCue MinCue;
+        internal SensoryFeatureCue MaxCue;
+        internal int CueSamples;
+
+        internal float ColorSpread => (MaxCue.ColorR - MinCue.ColorR + MaxCue.ColorG - MinCue.ColorG +
+            MaxCue.ColorB - MinCue.ColorB) / 3f;
+        internal float ShapeSpread => MaxCue.Roundness - MinCue.Roundness;
+        internal bool GroundsColor => CueSamples >= 4 && ColorSpread <= .12f && ShapeSpread >= .36f;
+        internal bool GroundsShape => CueSamples >= 4 && ColorSpread >= .30f && ShapeSpread <= .12f;
+
+        internal float ColorMatch(in SensoryFeatureCue cue) => 1f -
+            (Math.Abs(cue.ColorR - Prototype.ColorR) + Math.Abs(cue.ColorG - Prototype.ColorG) +
+             Math.Abs(cue.ColorB - Prototype.ColorB)) / 3f;
+        internal float ShapeMatch(in SensoryFeatureCue cue) => 1f - Math.Abs(cue.Roundness - Prototype.Roundness);
+
+        internal void ObserveVariation(in SensoryFeatureCue cue)
+        {
+            if (CueSamples == 0) MinCue = MaxCue = cue;
+            else
+            {
+                MinCue = new SensoryFeatureCue(Math.Min(MinCue.ColorR, cue.ColorR), Math.Min(MinCue.ColorG, cue.ColorG),
+                    Math.Min(MinCue.ColorB, cue.ColorB), 0f, Math.Min(MinCue.Roundness, cue.Roundness));
+                MaxCue = new SensoryFeatureCue(Math.Max(MaxCue.ColorR, cue.ColorR), Math.Max(MaxCue.ColorG, cue.ColorG),
+                    Math.Max(MaxCue.ColorB, cue.ColorB), 0f, Math.Max(MaxCue.Roundness, cue.Roundness));
+            }
+            CueSamples++;
+        }
     }
 
     /// <summary>
@@ -247,6 +302,7 @@ namespace DreamMachine.Development
             }
 
             bool conflictingReferent = entry.CoOccurrences > 0 && entry.Prototype.Similarity(attendedCue) < 0.68f;
+            if (!conflictingReferent) entry.ObserveVariation(attendedCue);
             float alpha = conflictingReferent ? 0.12f : 1f / (entry.CoOccurrences + 1f);
             entry.Prototype = BlendCue(entry.Prototype, attendedCue, Math.Max(0.12f, alpha));
             entry.CoOccurrences++;
@@ -328,6 +384,15 @@ namespace DreamMachine.Development
             confidence = 0f;
             if (heardWords == null) return false;
             bool enoughCandidates = visibleCandidates != null && visibleCandidates.Length >= 2;
+            if (enoughCandidates)
+            {
+                bool compound = SelectComposition(heardWords, visibleCandidates, out selected, out confidence, out bool attempted);
+                if (attempted)
+                {
+                    recognized = true;
+                    return compound;
+                }
+            }
             foreach (uint word in heardWords)
             {
                 var known = FindBySignature(word);
@@ -344,6 +409,44 @@ namespace DreamMachine.Development
                 confidence = Math.Max(confidence, score);
             }
             return selected >= 0;
+        }
+
+        bool SelectComposition(uint[] words, SensoryFeatureCue[] candidates, out int selected, out float confidence, out bool attempted)
+        {
+            selected = -1;
+            confidence = 0f;
+            attempted = false;
+            if (words == null || candidates == null || candidates.Length < 2) return false;
+            LexiconEntry color = null, shape = null;
+            foreach (uint word in words)
+            {
+                var entry = FindBySignature(word);
+                if (entry?.Acquired != true) continue;
+                if (entry.GroundsColor)
+                {
+                    if (color != null && color != entry) return false;
+                    color = entry;
+                }
+                else if (entry.GroundsShape)
+                {
+                    if (shape != null && shape != entry) return false;
+                    shape = entry;
+                }
+                else return false;
+            }
+            if (color == null || shape == null) return false;
+            attempted = true;
+            float second = 0f;
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                var cue = candidates[i];
+                float score = Math.Min(color.ColorMatch(cue), shape.ShapeMatch(cue));
+                if (score > confidence) { second = confidence; selected = i; confidence = score; }
+                else second = Math.Max(second, score);
+            }
+            if (selected >= 0 && confidence >= .78f && confidence - second >= .07f) return true;
+            selected = -1;
+            return false;
         }
 
         public List<LexiconEntry> ConsolidateOvernight(int tick)
@@ -396,7 +499,10 @@ namespace DreamMachine.Development
                     { "spec", e.Specificity },
                     { "acq", e.Acquired },
                     { "ret", e.VerifiedPostSleep },
-                    { "tick", e.LastSeenTick }
+                    { "tick", e.LastSeenTick },
+                    { "cueSamples", e.CueSamples },
+                    { "cueMin", new List<object> { e.MinCue.ColorR, e.MinCue.ColorG, e.MinCue.ColorB, e.MinCue.Roundness } },
+                    { "cueMax", new List<object> { e.MaxCue.ColorR, e.MaxCue.ColorG, e.MaxCue.ColorB, e.MaxCue.Roundness } }
                 });
             }
             return rows;
@@ -432,8 +538,23 @@ namespace DreamMachine.Development
                     VerifiedPostSleep = row.TryGetValue("ret", out object ret) && MiniJson.AsBool(ret),
                     LastSeenTick = row.TryGetValue("tick", out object tk) ? MiniJson.AsInt(tk) : 0
                 };
+                if (row.TryGetValue("cueSamples", out object samples) &&
+                    row.TryGetValue("cueMin", out object min) && row.TryGetValue("cueMax", out object max))
+                {
+                    entry.CueSamples = MiniJson.AsInt(samples);
+                    entry.MinCue = ReadVariation(min);
+                    entry.MaxCue = ReadVariation(max);
+                }
                 _entries.Add(entry);
             }
+        }
+
+        static SensoryFeatureCue ReadVariation(object data)
+        {
+            var raw = MiniJson.AsArray(data);
+            if (raw == null || raw.Count != 4) return default;
+            return new SensoryFeatureCue(MiniJson.AsFloat(raw[0]), MiniJson.AsFloat(raw[1]), MiniJson.AsFloat(raw[2]),
+                0f, MiniJson.AsFloat(raw[3]));
         }
 
         static SensoryFeatureCue BlendCue(in SensoryFeatureCue a, in SensoryFeatureCue b, float t)

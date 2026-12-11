@@ -10,7 +10,8 @@ namespace DreamMachine.Body
         ControlledMotor = 0,
         MentorPrompted = 1,
         SelfInitiated = 2,
-        IndependentLearner = SelfInitiated
+        IndependentLearner = SelfInitiated,
+        PeerPrompted = 3
     }
 
     // The controller receives only measured contact, motion and support. A request to

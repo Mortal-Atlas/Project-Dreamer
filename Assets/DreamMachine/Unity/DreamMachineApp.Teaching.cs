@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DreamMachine.Body;
 using DreamMachine.Development;
 using DreamMachine.Sim;
@@ -15,6 +16,10 @@ namespace DreamMachine.UnityBridge
         readonly HouseholdBody[] _learnedAttemptProp = { HouseholdBody.BlockA, HouseholdBody.BlockA };
         readonly string[] _referentReadouts = new string[2];
         readonly WorldSimulation[] _referentWorlds = new WorldSimulation[2];
+        readonly (WorldSimulation World, int Speaker, HeardExpression Heard)[] _incomingPeerExpressions =
+            new (WorldSimulation, int, HeardExpression)[2];
+        readonly (int Heard, bool Recognized, HouseholdBody? Selected, bool Started)[] _peerInterpretations =
+            new (int, bool, HouseholdBody?, bool)[2];
 
         // An assessment provides speech and candidate visibility. Only the learner selects a body.
         public (bool Recognized, HouseholdBody? Selected, bool Started, float Confidence, int Heard, int Visible) OfferSquireReferentChoice(
@@ -37,8 +42,30 @@ namespace DreamMachine.UnityBridge
             Vector3 speaker = mentor.Pos;
             uint[] words = _sim.DeliverReferentPrompt(mentorSeat, seat, spokenPrompt,
                 speaker.x, speaker.z, listener.x, listener.z);
-            var props = new System.Collections.Generic.List<HouseholdBody>();
-            var cues = new System.Collections.Generic.List<SensoryFeatureCue>();
+            var (props, cues) = ReadVisibleReferents(rig, eye);
+            int slot = seat - FamilySeats.Son;
+            _referentWorlds[slot] = _sim;
+            if (!learner.State.Lexicon.TryChooseSpokenReferent(words, cues,
+                    out int selected, out bool recognized, out float confidence))
+            {
+                _referentReadouts[slot] = $"Heard {words.Length} acoustic units. Visible candidates {cues.Length}. No referent selected.";
+                return (recognized, null, false, 0f, words.Length, cues.Length);
+            }
+
+            HouseholdBody choice = props[selected];
+            bool started = BeginManipulation(seat, driver, infant, ManipulationIntent.Drop, choice,
+                initiationOverride: ManipulationInitiation.MentorPrompted);
+            _referentReadouts[slot] = FormattableString.Invariant(
+                $"Selected {choice} from {cues.Length} visible candidates at confidence {confidence:0.00}. ") +
+                (started ? "Physical attempt started." : "Motor controller could not start the reach.");
+            return (recognized, choice, started, confidence, words.Length, cues.Length);
+        }
+
+        (List<HouseholdBody> Bodies, SensoryFeatureCue[] Cues) ReadVisibleReferents(SegmentedBody rig, Transform eye)
+        {
+            var props = new List<HouseholdBody>();
+            var cues = new List<SensoryFeatureCue>();
+            Vector3 listener = eye.position;
             for (int i = 0; i < _householdBodies.Length; i++)
             {
                 var body = _householdBodies[i];
@@ -53,22 +80,84 @@ namespace DreamMachine.UnityBridge
                 props.Add(id);
                 cues.Add(PerceivePropFeatures(body));
             }
-            int slot = seat - FamilySeats.Son;
-            _referentWorlds[slot] = _sim;
-            if (!learner.State.Lexicon.TryChooseSpokenReferent(words, cues.ToArray(),
-                    out int selected, out bool recognized, out float confidence))
-            {
-                _referentReadouts[slot] = $"Heard {words.Length} acoustic units. Visible candidates {cues.Count}. No referent selected.";
-                return (recognized, null, false, 0f, words.Length, cues.Count);
-            }
+            return (props, cues.ToArray());
+        }
 
-            HouseholdBody choice = props[selected];
-            bool started = BeginManipulation(seat, driver, infant, ManipulationIntent.Drop, choice,
-                initiationOverride: ManipulationInitiation.MentorPrompted);
-            _referentReadouts[slot] = FormattableString.Invariant(
-                $"Selected {choice} from {cues.Count} visible candidates at confidence {confidence:0.00}. ") +
-                (started ? "Physical attempt started." : "Motor controller could not start the reach.");
-            return (recognized, choice, started, confidence, words.Length, cues.Count);
+        public bool ObserveVisibleExpressiveProp(string learnerId, HouseholdBody prop)
+        {
+            int seat = _sim?.Home?.FindPerson(learnerId) ?? -1;
+            if (seat < FamilySeats.Son || seat >= FamilySeats.Count) return false;
+            var rig = _livingActors[seat]?.Body;
+            var eye = rig?.RigPivot("head");
+            if (eye == null) return false;
+            var (bodies, cues) = ReadVisibleReferents(rig, eye);
+            int index = bodies.IndexOf(prop);
+            return index >= 0 && _sim.ObserveExpressiveReferent(seat, cues[index]);
+        }
+
+        public int OfferPeerExpression(
+            string speakerId, string recipientId, bool respectTurn = true)
+        {
+            if (_sim?.Home == null || _sim.IsNight || _governor.Paused) return 0;
+            int speaker = _sim.Home.FindPerson(speakerId);
+            int recipient = _sim.Home.FindPerson(recipientId);
+            if (speaker < FamilySeats.Son || recipient < FamilySeats.Son || speaker >= FamilySeats.Count ||
+                recipient >= FamilySeats.Count || speaker == recipient) return 0;
+            int slot = recipient - FamilySeats.Son;
+            if (ReferenceEquals(_incomingPeerExpressions[slot].World, _sim)) return 0;
+            var speakerEye = _livingActors[speaker]?.Body?.RigPivot("head");
+            var receiver = _livingActors[recipient]?.Body;
+            var eye = receiver?.RigPivot("head");
+            if (speakerEye == null || eye == null) return 0;
+            Vector3 a = speakerEye.position, b = eye.position;
+            var sample = _sim.OfferExpressionOpportunity(speaker, recipient, true, a.x, a.z, b.x, b.z, respectTurn);
+            if (sample.Utterance == 0) return 0;
+            _peerInterpretations[slot] = default;
+            _incomingPeerExpressions[slot] = (_sim, speaker, sample);
+            return sample.Utterance;
+        }
+
+        public (int Heard, bool Recognized, HouseholdBody? Selected, bool Started) ReadPeerInterpretation(string recipient)
+        {
+            int slot = (_sim?.Home?.FindPerson(recipient) ?? -1) - FamilySeats.Son;
+            return (uint)slot < (uint)_peerInterpretations.Length ? _peerInterpretations[slot] : default;
+        }
+
+        void StepPeerInterpretation(int slot)
+        {
+            var incoming = _incomingPeerExpressions[slot];
+            if (incoming.World == null) return;
+            if (!ReferenceEquals(incoming.World, _sim))
+            {
+                _incomingPeerExpressions[slot] = default;
+                _peerInterpretations[slot] = default;
+                return;
+            }
+            var sample = incoming.Heard;
+            if (_sim.SimSeconds < sample.AvailableAtSimSeconds) return;
+            _incomingPeerExpressions[slot] = default;
+            if (sample.HeardUnits == 0 || _sim.IsNight) return;
+            int recipient = sample.Listener;
+            var receiver = _livingActors[recipient]?.Body;
+            var eye = receiver?.RigPivot("head");
+            if (eye == null) return;
+            var (bodies, cues) = ReadVisibleReferents(receiver, eye);
+            if (!_sim.InterpretExpression(sample, cues, out int selected, out bool recognized, out _))
+            {
+                _peerInterpretations[slot] = (sample.HeardUnits, recognized, null, false);
+                return;
+            }
+            var body = bodies[selected];
+            bool started = BeginManipulation(recipient, receiver.GetComponent<EmbodimentDriver>(),
+                _sim.GetInfantStateBySeat(recipient), ManipulationIntent.Drop, body,
+                initiationOverride: ManipulationInitiation.PeerPrompted);
+            if (started)
+            {
+                var attempt = _squireAttempts[recipient - FamilySeats.Son];
+                attempt.ExpressionSpeaker = incoming.Speaker;
+                attempt.ExpressionUtterance = sample.Utterance;
+            }
+            _peerInterpretations[slot] = (sample.HeardUnits, recognized, body, started);
         }
 
         public bool TryStartActiveLesson(int mentorSeat, string learnerId, HouseholdBody prop,
@@ -124,6 +213,7 @@ namespace DreamMachine.UnityBridge
 
             for (int slot = 0; slot < 2; slot++)
             {
+                StepPeerInterpretation(slot);
                 int seat = FamilySeats.Son + slot;
                 ActiveLessonSession session = _sim.ActiveLessons[slot];
                 session.TickCooldown(dt);
@@ -137,6 +227,18 @@ namespace DreamMachine.UnityBridge
 
                 if (!session.IsActive)
                 {
+                    var expression = child.State.Expression;
+                    int peerSeat = seat == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son;
+                    var peerDriver = _livingActors[peerSeat]?.Body?.GetComponent<EmbodimentDriver>();
+                    bool opportunity = (_sim.TickCount % 45) == 0 && !_sim.IsNight && !_governor.Paused &&
+                        _squireAttempts[slot] == null && !infant.BeingHeld && !infant.NeedsCaregiverAttention &&
+                        peerDriver != null && peerDriver.HasGroundContact &&
+                        Vector3.Distance(driver.WorldPosition, peerDriver.WorldPosition) < 1.2f &&
+                        !_sim.Conversation.TryGetActive(_sim.SimSeconds, out _) &&
+                        (expression.LastOpportunityTick < 0 || _sim.TickCount - expression.LastOpportunityTick >= 200);
+                    if (opportunity && (expression.ObservedTick > expression.LastOpportunityTick ||
+                        (child.State.Emotions.Valence >= .38f && child.State.Emotions.Curiosity >= .40f)))
+                        OfferPeerExpression(learnerId, _sim.Home.PersonId(peerSeat));
                     if (!_sim.IsNight && !_governor.Paused && !_sim.Home.BallTransferRunning &&
                         !(_sim.PhysicalPractice?.Active == true) && session.AutonomyCooldownSec <= 0f &&
                         _sim.SimSeconds > 8.0f && !infant.BeingHeld && !infant.NeedsCaregiverAttention &&
@@ -225,6 +327,7 @@ namespace DreamMachine.UnityBridge
                             _sim.SpeakHouseholdUtterance(session.MentorSeat, seat, UtteranceKind.MentorToLearner,
                                 SpeechProsody.Descriptive, session.SpokenConcept, cue, distractors,
                                 mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: joint);
+                            if (joint) _sim.ObserveExpressiveReferent(seat, cue);
                             session.Phase = LessonPhase.WaitForProcessing;
                             session.PhaseElapsed = 0f;
                         }

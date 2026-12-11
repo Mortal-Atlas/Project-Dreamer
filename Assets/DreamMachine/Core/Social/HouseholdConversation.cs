@@ -94,6 +94,18 @@ namespace DreamMachine.Social
         {
             byte[] phonemes = PhonemeWordCodec.EncodePhrase(text);
             if (phonemes.Length == 0) phonemes = new byte[] { 1 };
+            return EmitSound(tick, simSeconds, speakerSeat, listenerSeat, kind, prosody, text, phonemes,
+                PhonemeWordCodec.ComputeWordSignature(text), loudness);
+        }
+
+        internal SpeechUtterance EmitLearnerSounds(int tick, float simSeconds, int speakerSeat, int listenerSeat,
+            SpeechProsody prosody, byte[] phonemes, float loudness) =>
+            EmitSound(tick, simSeconds, speakerSeat, listenerSeat, UtteranceKind.LearnerVocalization, prosody,
+                "", (byte[])phonemes.Clone(), 0u, loudness);
+
+        SpeechUtterance EmitSound(int tick, float simSeconds, int speakerSeat, int listenerSeat, UtteranceKind kind,
+            SpeechProsody prosody, string text, byte[] phonemes, uint signature, float loudness)
+        {
             float duration = Math.Max(0.50f, Math.Min(8.0f, 0.35f + phonemes.Length * 0.055f));
             float startSec = Math.Max(simSeconds, _lastDialogueEndSimSec + 0.20f);
             if (startSec - simSeconds > 1.2f) startSec = simSeconds;
@@ -107,7 +119,7 @@ namespace DreamMachine.Social
                 Kind = kind,
                 Prosody = prosody,
                 Text = text ?? "",
-                PhonemeSignature = PhonemeWordCodec.ComputeWordSignature(text),
+                PhonemeSignature = signature,
                 Phonemes = phonemes,
                 StartSimSeconds = startSec,
                 DurationSec = duration,

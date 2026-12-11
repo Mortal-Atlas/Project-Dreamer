@@ -17,6 +17,82 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void RecipientGroundingAndPendingFeedbackSurviveSeparateLearnerCheckpoints()
+        {
+            var world = CreateWorld();
+            var target = new SensoryFeatureCue(.9f, .15f, .2f, .35f, .10f);
+            var foil = new SensoryFeatureCue(.1f, .4f, .9f, .60f, .90f);
+            var candidates = new[] { foil, target };
+            for (int i = 0; i < 4; i++)
+                world.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son,
+                    UtteranceKind.MentorToLearner, SpeechProsody.Descriptive, "dax", target,
+                    new[] { foil }, 0f, 1.5f, 0f, 1.4f);
+            Assert.IsTrue(world.ObserveExpressiveReferent(FamilySeats.Son, target));
+            world.RunTicks(25);
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var unknown = world.OfferExpressionOpportunity(FamilySeats.Son, FamilySeats.Daughter,
+                true, -.44f, 1.4f, .44f, 1.4f, respectTurn: false);
+            Assert.Greater(unknown.HeardUnits, 0);
+            Assert.AreEqual("", world.Conversation.LastUtterance.Text);
+            Assert.IsFalse(world.InterpretExpression(unknown, candidates, out _, out _, out _));
+            while (world.SimSeconds < unknown.AvailableAtSimSeconds) world.Tick();
+            Assert.IsFalse(world.InterpretExpression(unknown, candidates, out _, out bool recognized, out _));
+            Assert.IsFalse(recognized);
+
+            for (int i = 0; i < 4; i++)
+                world.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Daughter,
+                    UtteranceKind.MentorToLearner, SpeechProsody.Descriptive, "dax", target,
+                    new[] { foil }, 0f, 1.5f, 0f, 1.4f);
+            world.RunTicks(20);
+            var known = world.OfferExpressionOpportunity(FamilySeats.Son, FamilySeats.Daughter,
+                true, -.44f, 1.4f, .44f, 1.4f, respectTurn: false);
+            while (world.SimSeconds < known.AvailableAtSimSeconds) world.Tick();
+            Assert.IsTrue(world.InterpretExpression(known, candidates, out int selected, out _, out _));
+            Assert.AreEqual(1, selected);
+
+            // An intervening perception cannot silently become the earlier utterance's intended referent.
+            world.ObserveExpressiveReferent(FamilySeats.Son, foil);
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            Assert.IsTrue(world.ObserveExpressionResponse(FamilySeats.Son, FamilySeats.Daughter, known.Utterance, candidates[selected]));
+            Assert.IsTrue(world.Find("son").State.Expression.LastAcknowledgement);
+            Assert.IsFalse(world.ObserveExpressionResponse(FamilySeats.Son, FamilySeats.Daughter, known.Utterance, candidates[selected]));
+        }
+
+        [Test]
+        public void IndependentlyGroundedColorAndShapeSelectHeldOutCombination()
+        {
+            var world = CreateWorld();
+            var redBlock = new SensoryFeatureCue(.9f, .12f, .1f, .37f, .1f);
+            var blueRound = new SensoryFeatureCue(.12f, .19f, .92f, .36f, .91f);
+            var redRound = new SensoryFeatureCue(.9f, .12f, .1f, .36f, .91f);
+            var redOval = new SensoryFeatureCue(.9f, .12f, .1f, .37f, .55f);
+            var greenRound = new SensoryFeatureCue(.14f, .88f, .13f, .36f, .91f);
+            for (int i = 0; i < 4; i++)
+            foreach (int seat in new[] { FamilySeats.Son, FamilySeats.Daughter })
+            {
+                world.SpeakHouseholdUtterance(FamilySeats.Father, seat, UtteranceKind.MentorToLearner,
+                    SpeechProsody.Descriptive, "red", i % 2 == 0 ? redBlock : redOval, loudness: .85f);
+                world.SpeakHouseholdUtterance(FamilySeats.Mother, seat, UtteranceKind.MentorToLearner,
+                    SpeechProsody.Descriptive, "round", i % 2 == 0 ? blueRound : greenRound, loudness: .85f);
+            }
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            uint[] heard = world.DeliverReferentPrompt(FamilySeats.Mother, FamilySeats.Son, "Find red round.",
+                0f, 1.5f, 0f, 1.4f);
+            var lexicon = world.Find("son").State.Lexicon;
+            Assert.IsTrue(lexicon.TryChooseSpokenReferent(heard, new[] { redBlock, blueRound, redRound }, out int choice, out _, out _));
+            Assert.AreEqual(2, choice);
+            Assert.IsFalse(lexicon.TryChooseSpokenReferent(heard, new[] { redBlock, blueRound }, out _, out _, out _));
+            Assert.IsTrue(world.ObserveExpressiveReferent(FamilySeats.Son, redRound));
+            var composed = world.OfferExpressionOpportunity(FamilySeats.Son, FamilySeats.Daughter,
+                true, -.44f, 1.4f, .44f, 1.4f, respectTurn: false);
+            Assert.AreEqual(2, composed.HeardUnits);
+            while (world.SimSeconds < composed.AvailableAtSimSeconds) world.Tick();
+            Assert.IsTrue(world.InterpretExpression(composed, new[] { redBlock, blueRound, redRound },
+                out int fromPeer, out _, out _));
+            Assert.AreEqual(2, fromPeer);
+        }
+
+        [Test]
         public void MentorToMentorAndMentorToSquireConversationsTakeTurnsWithoutLeakingTranscripts()
         {
             var sim = CreateWorld();
