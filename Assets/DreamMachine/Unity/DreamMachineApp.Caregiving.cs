@@ -307,6 +307,7 @@ namespace DreamMachine.UnityBridge
 
                 int chosenParent = PickAvailableParentForInfant(seat);
                 if (chosenParent < 0) continue;
+                _sim.Home.NotifyCaregiverInterrupt(chosenParent);
 
                 Actor babyActor = _livingActors[seat];
                 var driver = babyActor?.Body?.GetComponent<EmbodimentDriver>();
@@ -346,6 +347,7 @@ namespace DreamMachine.UnityBridge
 
                 int chosenParent = PickAvailableParentForInfant(seat);
                 if (chosenParent < 0) continue;
+                _sim.Home.NotifyCaregiverInterrupt(chosenParent);
 
                 CareTeachingMode mode = SelectStageAdaptiveTeachingMode(infant, child);
                 CaregivingPhase startPhase = mode == CareTeachingMode.AllowRest || mode == CareTeachingMode.PresentToy

@@ -1,6 +1,23 @@
 # Continuation checkpoint
 
-Updated December 7, 2026.
+Updated December 10, 2026.
+
+## PD3 — Optimization, Cleanup, Runtime Hardening & Autonomous Verification (`feature/pd3-optimization-hardening`)
+
+- **PD3 Systems & Fixes Delivered (`c8997c1` -> `feature/pd3-optimization-hardening`):**
+  - **PD3.2 Cleanup Manifest (`docs/PD3_CLEANUP_MANIFEST.md`):** 10-category inventory with SHA-256 duplicate scan (`0` duplicates in `Assets/DreamMachine`), preserving `Assets/DreamMachineLocalAvatars/` (`88.07 MB`), dormant architectural modules, saved lives, `.meta` files, and `git stash@{0..7}`.
+  - **PD3.3 Multi-Observer Region Streaming (`WorldLocationRegistry.cs`, `LocationSceneLoader.cs`, `DreamMachineApp.TownWorld.cs`):** Cached `CachedDecorEntry` renderers (`8/47` distant props culled by distance band while retaining `7/7` physical and audio sectors); spectator camera decoupled from physical/audio residency and learner cognition (`137.3 FPS` away vs `132.7 FPS` full residency).
+  - **PD3.4 Offline Speech Hardening (`MentorSpeechBackend.cs`, `MentorSpeechPlayer.cs`, `DreamMachineApp.Audio.cs`, `DreamMachineApp.LifeFlow.cs`):** Bounded pending/ready speech queues (`MaxQueuedRequests=6`, `MaxReadyBuffers=4`), generation-token staleness rejection, natural completion vs interruption telemetry, spatial voice alignment, phonetic acoustic segmentation without text leakage, and explicit `TemporaryPlatformFallback` classification for Windows SAPI alongside GPL/MIT `espeak-ng` and `piper` adapters.
+  - **PD3.5 Atomic Checkpointing (`WorldCheckpointCodec.cs`, `DreamMachineApp.TownWorld.cs`):** Full 64-hex SHA-256 checksums, `File.Replace` atomic swap with `.bak` previous generation preservation, two-phase validate-before-mutate loader, and stale-generation rejection.
+  - **PD3.6 Resource Governor & Sleep/Dream Queue Regressions (`AdaptiveSimulationScheduler.cs`, `HouseholdLife.cs`, `DreamMachineApp.Living.cs`, `DreamRenderQueue.cs`, `DreamMachineApp.ResearchHub.cs`):** 6-stage `SleepStage` coordination with `SleepingWhileCarried` and physical bed posture checks; avenue/porch entrance routing preventing `StoreWallNorth` corner collisions; idempotent `DreamRenderJobState` (`Deferred` backpressure + `HasValidConditioning` deferral/rehydration instead of eviction loops or zero-width upload crashes).
+  - **Autonomous Runtime Test Infrastructure (`RuntimeSupervisorContracts.cs`, `AutonomousRuntimeSupervisor.cs`, `scripts/runtime_watchdog.ps1`):** Persistent per-stage evidence store (`run_manifest.json`, `heartbeat.json`, `stage_results.json`, `runtime_telemetry.csv`, `runtime_events.jsonl`, `failure_report.json`, `final_summary.json`) and process-independent watchdog with thermal (`85°C`) and free-RAM (`250 MB`) guards.
+- **Post-Final-Edit Verification Results:**
+  - `scripts/verify_slice.ps1`: Meta/GUID (`0 duplicates, 0 missing, 0 orphans`), JSON schemas (`3/3 OK`), and full `.NET` Release (`417 passed, 0 failed, 0 skipped`, 3 `[Explicit]` `LoadedNetworkThroughput` skipped, `43 s`).
+  - Full Unity `6000.3.19f1` EditMode suite (`job 8f302bd8586e45b992eab3e41f9756ef`): **`418 passed, 0 failed, 3 skipped`** (`421` total, `164.00 s`, `Passed`).
+  - Decoupled Play Mode suite (`pd3-decoupled-ak-v3`, `A_MentorSpeech` through `K_ResearchHubTelemetry`): **`11/11 passed, 0 failed, 0 timed out, 0 Unity exceptions`** (`146.19 s`, `maxTemp=72°C`).
+  - Progressive continuous Play Mode soak ladder (`L_SustainedSoak`): **`60s`** (`+1,199` ticks), **`5m`** (`+5,943` ticks, `124.3 FPS`), **`15m`** (`+17,871` ticks, `134.9 FPS`), and **`30m`** (`+35,647` ticks across 14 simulated days, `1,782.91` sim sec in `1,800.01 s` wall, avg `132.8 FPS`, heap `1,078.71–1,265.20 MB`, peak GPU `72°C`, min free RAM `1,516.3 MB`, `0` exceptions).
+  - Standalone `10x` accelerated Play Mode (`pd3-accel-10x`, `SetSimulationSpeed(10f, coordinatedNative: true)`): **`+4,596` ticks / `229.81` sim sec in `25.01 s` wall (`9.19x` avg, `9.93x` steady-state, `73.0 FPS`, GPU `71°C`)**.
+  - Full details archived in [PD3 Final Acceptance Report](PD3_FINAL_ACCEPTANCE_REPORT.md). **Dreaming Machines v83** and the 264-entry master research register govern next phases (**PD5 genuine object interactions**, **PD6 social intelligence**, and isolated post-PD3 **OpenPI** sensorimotor research).
 
 ## Main Branch Consolidation — Original Directory & `main` Authoritative (`d5af907`)
 

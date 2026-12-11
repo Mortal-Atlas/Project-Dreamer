@@ -35,10 +35,52 @@ namespace DreamMachine.Sim
         public bool AsyncObserverVideoEnabled { get; set; } = true;
         public bool GpuRenderPausedUnderBackpressure { get; set; } = true;
         public double ThermalThrottleFactor { get; set; } = 1.0;
+        public double MemoryPressure { get; private set; }
+        public double ThermalPressure { get; private set; }
+        public long DeferredOptionalWorkCount { get; private set; }
+        public string LastGovernorNote { get; private set; } = "Nominal";
         public bool BackpressureActive { get; private set; }
         public long BackpressureEventsCount { get; private set; }
         public double SmoothedWallMsPerTick { get; private set; } = 0.15;
-        public bool AllowAsyncGpuRenderNow => AsyncObserverVideoEnabled && (!BackpressureActive || !GpuRenderPausedUnderBackpressure);
+        public bool AllowAsyncGpuRenderNow =>
+            AsyncObserverVideoEnabled &&
+            (!GpuRenderPausedUnderBackpressure || (!BackpressureActive && ThermalPressure < 0.70 && MemoryPressure < 0.90));
+
+        public void EvaluateResourceGovernor(
+            long managedBytes,
+            long softManagedLimitBytes,
+            float gpuTempCelsius,
+            float thermalSoftC = 78f,
+            float thermalHardC = 86f)
+        {
+            long limit = Math.Max(64L * 1024L * 1024L, softManagedLimitBytes);
+            MemoryPressure = Math.Clamp((double)Math.Max(0L, managedBytes) / limit, 0.0, 1.0);
+
+            if (gpuTempCelsius > 0f)
+            {
+                float span = Math.Max(1f, thermalHardC - thermalSoftC);
+                ThermalPressure = Math.Clamp((gpuTempCelsius - thermalSoftC) / span, 0.0, 1.0);
+            }
+            else
+            {
+                ThermalPressure = 0.0;
+            }
+
+            double memThrottle = MemoryPressure > 0.85 ? (MemoryPressure - 0.85) * 3.0 : 0.0;
+            double thermThrottle = ThermalPressure * 0.65;
+            ThermalThrottleFactor = Math.Clamp(1.0 - Math.Max(memThrottle, thermThrottle), 0.25, 1.0);
+
+            if (!AllowAsyncGpuRenderNow)
+                LastGovernorNote = $"Conserving (mem={MemoryPressure:P0}, thermal={ThermalPressure:P0}, backpressure={BackpressureActive})";
+            else
+                LastGovernorNote = "Nominal";
+        }
+
+        public void RecordDeferredOptionalWork(string reason = null)
+        {
+            DeferredOptionalWorkCount++;
+            if (!string.IsNullOrEmpty(reason)) LastGovernorNote = reason;
+        }
 
         double _partialTickCredit;
 

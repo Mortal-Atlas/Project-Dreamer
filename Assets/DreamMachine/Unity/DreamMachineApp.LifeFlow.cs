@@ -45,6 +45,7 @@ namespace DreamMachine.UnityBridge
         {
             if (_remote != null && _remote.Active) return;
             ClearPracticeNative();
+            if (_mentorSpeech != null) _mentorSpeech.StopAndClear();
             _sim = CreateFreshNewLifeSimulation();
             _pop = _sim.Population;
             _preset = _sim.Preset;
@@ -98,6 +99,7 @@ namespace DreamMachine.UnityBridge
                 if (loaded == null) return false;
 
                 ClearPracticeNative();
+                if (_mentorSpeech != null) _mentorSpeech.StopAndClear();
                 _sim = loaded;
                 if (_sim.Skeleton != null) _sim.Skeleton.Outing.ReciprocalVisitEnabled = true;
                 EnableLivingPresentation();
@@ -113,6 +115,7 @@ namespace DreamMachine.UnityBridge
                 _governor = new TimeGovernor { Paused = false, TargetScale = 1f };
 
                 RebindSceneToCurrentSimulation(resetBodiesToNewborn: false);
+                RestoreWorldOutingState();
                 ShowFamilyRigs();
                 HideLifeChoiceOverlay();
                 _practiceStatus = $"Continued saved life at Day {_sim.DayIndex + 1}, tick {_sim.TickCount}.";

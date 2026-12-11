@@ -1064,12 +1064,13 @@ namespace DreamMachine.UnityBridge
             try
             {
                 if (_remote != null && _remote.Active) return;
-                if (FamilyOutingActive || _careAssignments[0].BedTransfer || _careAssignments[1].BedTransfer)
+                if (_careAssignments[0].BedTransfer || _careAssignments[1].BedTransfer)
                 {
-                    _practiceStatus = "Save after the current family carry is finished.";
+                    _practiceStatus = "Save after the current bed transfer is finished.";
                     RefreshPractice();
                     return;
                 }
+                SaveWorldOutingState();
                 if (_sim.Home?.BallTransferRunning == true || _sim.Home?.ActiveLookRunning == true || _sim.PhysicalPractice?.AttemptRunning == true ||
                     _sim.PhysicalPractice?.Active == true && _practiceHand != null && !_practiceHand.Settled)
                 {

@@ -16,7 +16,8 @@ namespace DreamMachine.Vision
             string preset, bool backendReachable, string backendNote, string query, HouseholdOutingDirector outing,
             System.Collections.Generic.IReadOnlyList<DreamRenderJob> jobs = null,
             NightProcessingTelemetry night = null, VisualPerceptionSettings visualSettings = null,
-            VisualPerformanceGovernor visualGovernor = null, string observatoryLabel = "")
+            VisualPerformanceGovernor visualGovernor = null, string observatoryLabel = "",
+            DreamRenderQueue renderQueue = null)
         {
             var sb = new StringBuilder(1600);
             sb.Append(mind == null ? "(no individual)" : mind.AgentId);
@@ -41,7 +42,7 @@ namespace DreamMachine.Vision
             if (page == "Dream" || page == "Vision" || page == "Performance")
                 AppendNightTelemetry(sb, night);
             if (page == "Dream" || page == "Performance")
-                AppendJobs(sb, jobs, backendReachable);
+                AppendJobs(sb, mind, jobs, backendReachable, renderQueue);
             if (page == "Performance") sb.AppendLine(EyeRenderBudget.CostNote);
             return sb.ToString();
         }
@@ -114,25 +115,71 @@ namespace DreamMachine.Vision
             sb.AppendLine("Note: Object-ID camera is FilterMode.Point diagnostic only and never enters learner cognition.");
         }
 
-        static void AppendJobs(StringBuilder sb, System.Collections.Generic.IReadOnlyList<DreamRenderJob> jobs, bool backendReachable)
+        static void AppendJobs(StringBuilder sb, IndividualMindView mind, System.Collections.Generic.IReadOnlyList<DreamRenderJob> jobs,
+            bool backendReachable, DreamRenderQueue renderQueue)
         {
-            int queued = 0;
-            int playable = 0;
-            if (jobs != null)
+            int cognitiveGenerated = mind?.Dream?.Episodes?.Count ?? 0;
+            int consolidated = 0;
+            if (mind?.Dream?.Episodes != null)
+            {
+                for (int i = 0; i < mind.Dream.Episodes.Count; i++)
+                    if (!string.Equals(mind.Dream.Episodes[i].RenderStatus, "stale-rejected", StringComparison.OrdinalIgnoreCase))
+                        consolidated++;
+            }
+
+            int deferred = renderQueue?.DeferredCount ?? 0;
+            int queued = renderQueue?.QueuedCount ?? 0;
+            int active = renderQueue?.ProcessingCount ?? 0;
+            int complete = renderQueue?.CompletedCount ?? 0;
+            int failed = renderQueue?.FailedCount ?? 0;
+            int duplicatesPrevented = renderQueue?.DuplicateSubmissionsPrevented ?? 0;
+            int totalRetries = renderQueue?.TotalRetries ?? 0;
+
+            if (renderQueue == null && jobs != null)
             {
                 for (int i = 0; i < jobs.Count; i++)
                 {
+                    var st = jobs[i].State;
+                    if (st == DreamRenderJobState.Deferred || jobs[i].Phase == "deferred") deferred++;
+                    else if (st == DreamRenderJobState.Queued || jobs[i].Phase == "queued") queued++;
+                    else if (st == DreamRenderJobState.Processing || jobs[i].Phase == "submitted" || jobs[i].Phase == "progress" || jobs[i].Phase == "retry-wait" || jobs[i].Phase == "processing") active++;
+                    else if (st == DreamRenderJobState.Completed || jobs[i].Phase == "complete") complete++;
+                    else if (st == DreamRenderJobState.Failed || jobs[i].Phase == "failed") failed++;
+                    totalRetries += jobs[i].Retries;
+                }
+            }
+
+            int uniqueJobs = jobs?.Count ?? 0;
+            sb.Append("Cognitive dreams: generated=").Append(cognitiveGenerated)
+              .Append(" consolidated=").Append(consolidated)
+              .Append(" | Render jobs unique=").Append(uniqueJobs)
+              .Append(" deferred=").Append(deferred)
+              .Append(" queued=").Append(queued)
+              .Append(" processing=").Append(active)
+              .Append(" complete=").Append(complete)
+              .Append(" failed=").Append(failed)
+              .Append(" | dupPrevented=").Append(duplicatesPrevented)
+              .Append(" retries=").Append(totalRetries)
+              .Append(" backend=").Append(backendReachable ? "online" : "offline")
+              .Append('\n');
+
+            if (jobs != null && jobs.Count > 0)
+            {
+                int start = Math.Max(0, jobs.Count - 6);
+                if (start > 0)
+                    sb.Append("  (").Append(start).Append(" earlier unique jobs omitted for clarity)\n");
+                for (int i = start; i < jobs.Count; i++)
+                {
                     DreamRenderJob job = jobs[i];
-                    if (job.Phase == "queued" || job.Phase == "submitted" || job.Phase == "progress" || job.Phase == "retry-wait") queued++;
-                    if (job.Phase == "complete") playable++;
-                    sb.Append(job.Phase).Append(' ').Append((job.Progress * 100f).ToString("0")).Append("% ");
-                    sb.Append(job.EpisodeId).Append(" retries=").Append(job.Retries);
+                    sb.Append("  [").Append(job.State).Append("] ").Append(job.EpisodeId)
+                      .Append(' ').Append((job.Progress * 100f).ToString("0")).Append("% retries=").Append(job.Retries);
                     if (job.Diagnostic) sb.Append(" diagnostic");
-                    if (!string.IsNullOrEmpty(job.Error)) sb.Append(" ").Append(job.Error);
+                    if (!string.IsNullOrEmpty(job.Error)) sb.Append(" — ").Append(job.Error);
                     sb.Append('\n');
                 }
             }
-            string cause = DreamRenderQueue.UnavailableCause(backendReachable, queued, playable);
+
+            string cause = DreamRenderQueue.UnavailableCause(backendReachable, queued + active, complete);
             if (cause.Length > 0) sb.AppendLine(cause);
         }
 

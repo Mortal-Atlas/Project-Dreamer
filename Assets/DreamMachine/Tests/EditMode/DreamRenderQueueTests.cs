@@ -63,22 +63,30 @@ namespace DreamMachine.Tests
         }
 
         [Test]
-        public void QueueDropsTheOldestAndBacksOff()
+        public void QueueDefersExcessBackpressuresWithoutEvictionAndBacksOff()
         {
             AgentPersistentState state = GroundedSquire();
-            for (int i = 0; i < 4; i++)
-                state.Dreams.RecordSleepDreamEpisode(state, 1, 10, 20, 0.5f, new[] { "again" }, new string[0], false);
+            for (int i = 0; i < 6; i++)
+                state.Dreams.RecordSleepDreamEpisode(state, 1, 10 + i, 20 + i, 0.5f, new[] { "again" }, new string[0], false);
             var queue = new DreamRenderQueue();
-            queue.Collect(state, AgentInterfaceReader.Read(state, 10L), Path.GetTempPath(), false);
+            IndividualMindView mind = AgentInterfaceReader.Read(state, 10L);
+            queue.Collect(state, mind, Path.GetTempPath(), false);
             Assert.LessOrEqual(queue.ActiveDepth, DreamRenderQueue.MaxDepth);
-            StringAssert.Contains("dropped oldest", string.Join("\n", queue.Log.ToArray()));
+            Assert.Greater(queue.DeferredCount, 0);
+            Assert.AreEqual(state.Dreams.Episodes.Count, queue.Jobs.Count);
+
+            // Re-collecting repeatedly must be strictly idempotent (zero dropped/duplicate churn).
+            int prevJobs = queue.Jobs.Count;
+            queue.Collect(state, mind, Path.GetTempPath(), false);
+            Assert.AreEqual(prevJobs, queue.Jobs.Count);
+            Assert.AreEqual(prevJobs, queue.DuplicateSubmissionsPrevented);
 
             var failing = new ScriptTransport(_ => new ComfyHttpResponse { Status = 0, Error = "connection refused" });
             long now = 1_000_000;
             queue.AdvanceSync(failing, "http://127.0.0.1:9", Path.GetTempPath(), now, state.Dreams);
-            Assert.AreEqual("retry-wait", queue.Jobs[queue.Jobs.Count - 1].Phase == "dropped"
-                ? FirstLive(queue).Phase : FirstLive(queue).Phase);
             DreamRenderJob live = FirstLive(queue);
+            Assert.AreEqual("retry-wait", live.Phase);
+            Assert.AreEqual(DreamRenderJobState.Processing, live.State);
             Assert.AreEqual(1, live.Retries);
             Assert.Greater(live.NextAttemptUnixMs, now);
             queue.AdvanceSync(failing, "http://127.0.0.1:9", Path.GetTempPath(), now + 10, state.Dreams);

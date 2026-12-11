@@ -19,11 +19,17 @@ namespace DreamMachine.UnityBridge
         public LocationLoader Loader = new LocationLoader();
 
         SetPreviewWalker _walker;
+        Transform[] _householdActors;
         Image _fade;
         bool _busy;
         bool _loadDone;
         float _elapsed;
         float _fadeSeconds;
+
+        public void BindHouseholdActors(Transform[] actors)
+        {
+            _householdActors = actors;
+        }
 
         void Awake()
         {
@@ -35,6 +41,9 @@ namespace DreamMachine.UnityBridge
         {
             if (!LocationSets.IsId(Loader.LoadedScene))
                 Loader.LoadedScene = locationId;
+            // Integrate real household actors when DreamMachineApp is active; never substitute SetPreviewWalker.
+            if (DreamMachineApp.Active != null || (_householdActors != null && _householdActors.Length > 0))
+                return;
             if (_walker == null)
                 _walker = SetPreviewWalker.Create(SpawnPoint(LocationSets.DefaultSpawn(locationId)));
         }
@@ -54,6 +63,29 @@ namespace DreamMachine.UnityBridge
             _fadeSeconds = Loader.BlendSeconds;
             EnsureFade();
             StartCoroutine(LoadThenWait(target));
+        }
+
+        /// <summary>
+        /// PD3.3: Non-blocking asynchronous prefetch for predicted outing destinations with duplicate-manager stripping.
+        /// </summary>
+        public bool PrefetchDestination(string target)
+        {
+            if (string.IsNullOrWhiteSpace(target) || !LocationSets.HasBuiltScene(target)) return false;
+            Scene loaded = SceneManager.GetSceneByName(target);
+            if (loaded.isLoaded) return true;
+            StartCoroutine(PrefetchAsync(target));
+            return true;
+        }
+
+        IEnumerator PrefetchAsync(string target)
+        {
+            Scene loaded = SceneManager.GetSceneByName(target);
+            if (loaded.isLoaded) yield break;
+            AsyncOperation op = SceneManager.LoadSceneAsync(target, LoadSceneMode.Additive);
+            while (op != null && !op.isDone) yield return null;
+            loaded = SceneManager.GetSceneByName(target);
+            if (loaded.isLoaded && DreamMachineApp.Active != null)
+                StripDuplicateSceneManagers(loaded);
         }
 
         public Vector3 SpawnPoint(string spawnId)
@@ -90,9 +122,46 @@ namespace DreamMachine.UnityBridge
                 {
                     AsyncOperation op = SceneManager.LoadSceneAsync(target, LoadSceneMode.Additive);
                     while (op != null && !op.isDone) yield return null;
+                    loaded = SceneManager.GetSceneByName(target);
                 }
+                if (loaded.isLoaded && DreamMachineApp.Active != null)
+                    StripDuplicateSceneManagers(loaded);
             }
             _loadDone = true;
+        }
+
+        static void StripDuplicateSceneManagers(Scene scene)
+        {
+            var roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                // Role-aware camera check: preserve explicit SensorCamera / learner eye cameras; disable duplicate MainCameras only.
+                var cams = roots[i].GetComponentsInChildren<Camera>(true);
+                for (int c = 0; c < cams.Length; c++)
+                {
+                    if (cams[c] == Camera.main) continue;
+                    if (cams[c].CompareTag("MainCamera"))
+                        cams[c].gameObject.SetActive(false);
+                }
+                // Keep single observer AudioListener; actor-local AudioSources remain intact.
+                var listeners = roots[i].GetComponentsInChildren<AudioListener>(true);
+                for (int l = 0; l < listeners.Length; l++)
+                    listeners[l].enabled = false;
+                var events = roots[i].GetComponentsInChildren<UnityEngine.EventSystems.EventSystem>(true);
+                for (int e = 0; e < events.Length; e++)
+                    events[e].gameObject.SetActive(false);
+            }
+        }
+
+        bool IsAnyHouseholdActorInScene(Scene scene)
+        {
+            if (_householdActors == null || !scene.IsValid()) return false;
+            for (int i = 0; i < _householdActors.Length; i++)
+            {
+                if (_householdActors[i] != null && _householdActors[i].gameObject.scene == scene)
+                    return true;
+            }
+            return false;
         }
 
         void Update()
@@ -110,7 +179,7 @@ namespace DreamMachine.UnityBridge
             if (Loader.PreviousUnloaded && LocationSets.HasBuiltScene(previous))
             {
                 Scene old = SceneManager.GetSceneByName(previous);
-                if (old.isLoaded) SceneManager.UnloadSceneAsync(previous);
+                if (old.isLoaded && !IsAnyHouseholdActorInScene(old)) SceneManager.UnloadSceneAsync(previous);
             }
             if (_fade != null) _fade.color = new Color(1f, 1f, 1f, 0f);
             _busy = false;

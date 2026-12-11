@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using DreamMachine.Sim;
+using DreamMachine.Social;
 using DreamMachine.Vision;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -29,9 +31,17 @@ namespace DreamMachine.UnityBridge
         Text[] _shellNames;
         Text[] _shellActs;
         Transform _shellRing;
+        Mesh _shellRingMesh;
+        Material _shellRingMaterial;
+        readonly RaycastHit[] _shellGroundHits = new RaycastHit[32];
         GameObject _shellInspector;
         GameObject _shellMapPanel;
         GameObject _shellSettingsPanel;
+        string _selectedMapLocationId = "store";
+        string _mapActionNote = "";
+        Text _shellMapBody;
+        readonly List<Image> _mapLocButtonImages = new List<Image>();
+        readonly List<string> _mapLocIds = new List<string>();
 
         void BuildHouseholdShell()
         {
@@ -206,12 +216,11 @@ namespace DreamMachine.UnityBridge
             scroller.content = bodyRect;
 
             _shellMapPanel = SidePanel(canvasGo.transform, "Map panel");
+            var mapRect = _shellMapPanel.GetComponent<RectTransform>();
+            mapRect.anchorMin = new Vector2(0.015f, 0.14f);
+            mapRect.anchorMax = new Vector2(0.36f, 0.90f);
+            BuildInteractiveWorldMap(_shellMapPanel.transform);
             _shellSettingsPanel = SidePanel(canvasGo.transform, "Settings panel");
-            var mapText = UiText(_shellMapPanel.transform, "MapText", UiTheme.Body, FontStyle.Normal);
-            mapText.alignment = TextAnchor.UpperLeft;
-            mapText.rectTransform.anchorMin = Vector2.zero;
-            mapText.rectTransform.anchorMax = Vector2.one;
-            mapText.name = "MapBody";
             var settings = UiText(_shellSettingsPanel.transform, "SettingsText", UiTheme.Body, FontStyle.Normal);
             settings.alignment = TextAnchor.UpperLeft;
             settings.text = "Audio and the simulation clock stay here.\nPractice is in the research workstation and does not start by itself.";
@@ -220,14 +229,17 @@ namespace DreamMachine.UnityBridge
             TextButton(_shellSettingsPanel.transform, "Clock", 0.36f, 0.66f, ToggleSimulationTray);
             TextButton(_shellSettingsPanel.transform, "Cam", 0.67f, 0.95f, CycleShellCamera);
 
-            var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            ring.name = "Selection ring";
-            var col = ring.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            ring.transform.localScale = new Vector3(0.7f, 0.02f, 0.7f);
-            var rend = ring.GetComponent<Renderer>();
-            rend.material = new Material(_unlit != null ? _unlit : Shader.Find("Universal Render Pipeline/Unlit"));
-            rend.material.color = Color.white;
+            var ring = new GameObject("Selection ring");
+            var mf = ring.AddComponent<MeshFilter>();
+            _shellRingMesh = BuildSelectionRingMesh(0.27f, 0.34f, 48);
+            mf.sharedMesh = _shellRingMesh;
+            var rend = ring.AddComponent<MeshRenderer>();
+            _shellRingMaterial = _unlit != null ? new Material(_unlit) : new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            _shellRingMaterial.color = new Color(1f, 1f, 1f, 0.92f);
+            rend.sharedMaterial = _shellRingMaterial;
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+            ring.SetActive(false);
             _shellRing = ring.transform;
             RefreshHouseholdShell();
         }
@@ -259,7 +271,7 @@ namespace DreamMachine.UnityBridge
                 var spec = _pop != null ? _pop.Find(id) : null;
                 string name = spec != null ? LivingName(spec) : id;
                 _shellNames[i].text = name;
-                _shellActs[i].text = person.Activity.ToString();
+                _shellActs[i].text = FormatCoordinatedActivityLabel(i, person);
                 _shellCards[i].color = i == _shellSeat ? Color.white : UiTheme.Card;
                 if (_shellNames[i] != null) _shellNames[i].color = i == _shellSeat ? new Color(0.12f, 0.14f, 0.16f, 1f) : UiTheme.Ink;
             }
@@ -269,7 +281,7 @@ namespace DreamMachine.UnityBridge
             string selectedName = selectedSpec != null ? LivingName(selectedSpec) : selectedId;
             var child = _sim.Find(selectedId);
             _shellTitle.text = selectedName;
-            _shellSub.text = (_shellSeat < 2 ? "Mentor" : "Squire") + " · " + selected.Activity;
+            _shellSub.text = (_shellSeat < 2 ? "Mentor" : "Squire") + " · " + FormatCoordinatedActivityLabel(_shellSeat, selected);
             _shellBody.text = ShellTab(selectedName, selected, child);
             if (_shellInspector != null)
             {
@@ -283,8 +295,7 @@ namespace DreamMachine.UnityBridge
             if (_shellMapPanel != null)
             {
                 _shellMapPanel.SetActive(_shellMap);
-                var mapBody = _shellMapPanel.transform.Find("MapBody");
-                if (mapBody != null) mapBody.GetComponent<Text>().text = HouseholdShellText.Map(place);
+                if (_shellMap) RefreshInteractiveWorldMap();
             }
             if (_shellSettingsPanel != null) _shellSettingsPanel.SetActive(_shellSettings);
             for (int i = 0; i < ShellTabs.Length; i++)
@@ -296,12 +307,131 @@ namespace DreamMachine.UnityBridge
                     tab.GetComponent<Image>().color = i == _shellTab ? UiTheme.TabOn : UiTheme.TabOff;
                 }
             }
-            if (_shellRing != null && _livingActors != null && _shellSeat < _livingActors.Length && _livingActors[_shellSeat] != null)
+            UpdateSelectionRing();
+        }
+
+        string FormatCoordinatedActivityLabel(int seat, HomePersonView person)
+        {
+            if (person.SleepingWhileCarried) return "Sleeping (carried)";
+            if (seat < FamilySeats.Son && FamilyOutingActive && person.SleepStage == SleepStage.SeekingRest)
+                return "Returning home to rest";
+            return person.SleepStage switch
             {
-                Vector3 feet = _livingActors[_shellSeat].Pos;
-                _shellRing.position = feet + Vector3.up * 0.03f;
-                _shellRing.gameObject.SetActive(true);
+                SleepStage.Tired => $"{person.Activity} (tired)",
+                SleepStage.SeekingRest => "Seeking rest",
+                SleepStage.PreparingToSleep => "Going to bed",
+                SleepStage.Sleeping => "Sleeping",
+                SleepStage.Waking => "Waking",
+                _ => person.Activity.ToString()
+            };
+        }
+
+        void UpdateSelectionRing()
+        {
+            if (_shellRing == null) return;
+            if (_livingActors == null || _shellSeat < 0 || _shellSeat >= _livingActors.Length || _livingActors[_shellSeat] == null)
+            {
+                if (_shellRing.gameObject.activeSelf) _shellRing.gameObject.SetActive(false);
+                return;
             }
+            Actor selectedActor = _livingActors[_shellSeat];
+            Vector3 anchor = selectedActor.Pos;
+            if (selectedActor.Body != null)
+            {
+                Transform pelvis = selectedActor.Body.RigPivot("pelvis");
+                anchor = pelvis != null ? pelvis.position : selectedActor.Body.transform.position;
+            }
+            if (TryProjectSelectionGround(anchor, out RaycastHit groundHit))
+            {
+                _shellRing.position = groundHit.point + groundHit.normal * 0.015f;
+                _shellRing.rotation = Quaternion.FromToRotation(Vector3.up, groundHit.normal);
+                if (!_shellRing.gameObject.activeSelf) _shellRing.gameObject.SetActive(true);
+            }
+            else if (_shellRing.gameObject.activeSelf)
+            {
+                _shellRing.gameObject.SetActive(false);
+            }
+        }
+
+        bool TryProjectSelectionGround(Vector3 characterPosition, out RaycastHit bestHit)
+        {
+            bestHit = default;
+            Vector3 origin = new Vector3(characterPosition.x, characterPosition.y + 0.15f, characterPosition.z);
+            int hitCount = Physics.RaycastNonAlloc(origin, Vector3.down, _shellGroundHits, 12f, ~0, QueryTriggerInteraction.Ignore);
+            float bestDist = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < hitCount; i++)
+            {
+                RaycastHit hit = _shellGroundHits[i];
+                Collider col = hit.collider;
+                if (col == null || col.isTrigger) continue;
+                if (hit.normal.y < 0.45f) continue;
+                if (IsIgnoredSelectionCollider(col)) continue;
+                if (hit.distance < bestDist)
+                {
+                    bestDist = hit.distance;
+                    bestHit = hit;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        bool IsIgnoredSelectionCollider(Collider col)
+        {
+            Transform tr = col.transform;
+            if (_peopleRoot != null && tr.IsChildOf(_peopleRoot)) return true;
+            if (col.GetComponentInParent<SegmentedBody>() != null) return true;
+            if (col.GetComponentInParent<ArticulationBody>() != null) return true;
+            if (col.GetComponentInParent<Animator>() != null) return true;
+            if (col.attachedRigidbody != null && !col.attachedRigidbody.isKinematic) return true;
+            if (_livingActors != null)
+            {
+                for (int i = 0; i < _livingActors.Length; i++)
+                {
+                    Actor a = _livingActors[i];
+                    if (a?.Body != null && tr.IsChildOf(a.Body.transform)) return true;
+                }
+            }
+            foreach (Transform prop in _props.Values)
+            {
+                if (prop != null && (tr == prop || tr.IsChildOf(prop))) return true;
+            }
+            return false;
+        }
+
+        static Mesh BuildSelectionRingMesh(float innerRadius, float outerRadius, int segments)
+        {
+            int count = Mathf.Max(12, segments);
+            var verts = new Vector3[count * 2];
+            var normals = new Vector3[count * 2];
+            var tris = new int[count * 6];
+            for (int i = 0; i < count; i++)
+            {
+                float angle = (i / (float)count) * Mathf.PI * 2f;
+                float cos = Mathf.Cos(angle);
+                float sin = Mathf.Sin(angle);
+                int v = i * 2;
+                verts[v] = new Vector3(cos * innerRadius, 0f, sin * innerRadius);
+                verts[v + 1] = new Vector3(cos * outerRadius, 0f, sin * outerRadius);
+                normals[v] = Vector3.up;
+                normals[v + 1] = Vector3.up;
+
+                int next = ((i + 1) % count) * 2;
+                int t = i * 6;
+                tris[t] = v;
+                tris[t + 1] = next + 1;
+                tris[t + 2] = v + 1;
+                tris[t + 3] = v;
+                tris[t + 4] = next;
+                tris[t + 5] = next + 1;
+            }
+            var mesh = new Mesh { name = "SelectionRingMesh" };
+            mesh.vertices = verts;
+            mesh.normals = normals;
+            mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         string ShellTab(string name, HomePersonView person, SimChild child)
@@ -391,10 +521,11 @@ namespace DreamMachine.UnityBridge
                 if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject())
                 {
                     if (DreamInput.PointerHeld)
-                        _freeLook += new Vector3(DreamInput.PointerDelta.x, 0f, DreamInput.PointerDelta.y) * 0.02f;
+                        _freeLook += new Vector3(DreamInput.PointerDelta.x, 0f, DreamInput.PointerDelta.y) * 0.04f;
                 }
-                Camera.main.transform.position = Vector3.Lerp(Camera.main.transform.position, _freeLook + Vector3.up * 1.6f, 0.2f);
-                Camera.main.transform.LookAt(_freeLook);
+                Vector3 desiredCam = _freeLook + new Vector3(0f, 8.5f, 10.5f);
+                Camera.main.transform.position = Vector3.Lerp(Camera.main.transform.position, desiredCam, 0.2f);
+                Camera.main.transform.LookAt(_freeLook + Vector3.up * 0.9f);
                 return;
             }
             Vector3 target = actor + Vector3.up * 0.9f;
@@ -469,6 +600,136 @@ namespace DreamMachine.UnityBridge
         void SpeedButton(Transform parent, string label, float x, UnityEngine.Events.UnityAction act)
         {
             TextButton(parent, label, x, x + 0.055f, act);
+        }
+
+        void BuildInteractiveWorldMap(Transform panel)
+        {
+            _mapLocButtonImages.Clear();
+            _mapLocIds.Clear();
+            var title = UiText(panel, "MapTitle", UiTheme.Title, FontStyle.Bold);
+            title.text = "World Map — Interactive Locations";
+            Place(title.rectTransform, 0.03f, 0.92f, 0.97f, 0.99f);
+
+            var all = WorldLocations.All;
+            int cols = 3;
+            int rows = Mathf.CeilToInt(all.Count / (float)cols);
+            float topY = 0.91f;
+            float gridH = 0.34f;
+            float cellH = gridH / Mathf.Max(1, rows);
+            float cellW = 0.94f / cols;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var loc = all[i];
+                int r = i / cols;
+                int c = i % cols;
+                float x0 = 0.03f + c * cellW;
+                float x1 = x0 + cellW - 0.01f;
+                float y1 = topY - r * cellH;
+                float y0 = y1 - cellH + 0.01f;
+                string id = loc.Id;
+                var go = new GameObject("MapLoc_" + id);
+                go.transform.SetParent(panel, false);
+                var rect = go.AddComponent<RectTransform>();
+                Place(rect, x0, y0, x1, y1);
+                var img = go.AddComponent<Image>();
+                img.color = id == _selectedMapLocationId ? UiTheme.TabOn : UiTheme.TabOff;
+                var btn = go.AddComponent<Button>();
+                btn.targetGraphic = img;
+                btn.onClick.AddListener(() => { _selectedMapLocationId = id; _mapActionNote = ""; RefreshInteractiveWorldMap(); });
+                var lbl = UiText(go.transform, "Lbl", 12, FontStyle.Bold);
+                lbl.alignment = TextAnchor.MiddleCenter;
+                lbl.text = loc.DisplayName;
+                Place(lbl.rectTransform, 0f, 0f, 1f, 1f);
+                _mapLocButtonImages.Add(img);
+                _mapLocIds.Add(id);
+            }
+
+            // 4 Distinct Actions: Observe, Follow Resident, Request Outing, [Research] Force Travel
+            var actRow1 = new GameObject("MapActions1");
+            actRow1.transform.SetParent(panel, false);
+            Place(actRow1.AddComponent<RectTransform>(), 0.03f, 0.48f, 0.97f, 0.56f);
+            TextButton(actRow1.transform, "Observe location", 0.00f, 0.49f, () => ObserveMapLocation(_selectedMapLocationId));
+            TextButton(actRow1.transform, "Follow resident", 0.51f, 1.00f, () => FollowResidentAtLocation(_selectedMapLocationId));
+
+            var actRow2 = new GameObject("MapActions2");
+            actRow2.transform.SetParent(panel, false);
+            Place(actRow2.AddComponent<RectTransform>(), 0.03f, 0.39f, 0.97f, 0.47f);
+            TextButton(actRow2.transform, "Request outing", 0.00f, 0.49f, () =>
+            {
+                bool ok = RequestOutingToLocation(_selectedMapLocationId);
+                _mapActionNote = ok ? $"Outing requested to {_selectedMapLocationId} via scheduler." : $"Could not schedule outing to {_selectedMapLocationId} right now.";
+                RefreshInteractiveWorldMap();
+            });
+            TextButton(actRow2.transform, "[Research] Force", 0.51f, 1.00f, () =>
+            {
+                bool ok = ResearchForceOutingToLocation(_selectedMapLocationId);
+                _mapActionNote = ok ? $"[Research Intervention] Forced travel to {_selectedMapLocationId}." : $"Location '{_selectedMapLocationId}' is unfinished or unavailable.";
+                RefreshInteractiveWorldMap();
+            });
+
+            _shellMapBody = UiText(panel, "MapBody", 13, FontStyle.Normal);
+            _shellMapBody.alignment = TextAnchor.UpperLeft;
+            _shellMapBody.verticalOverflow = VerticalWrapMode.Overflow;
+            Place(_shellMapBody.rectTransform, 0.03f, 0.02f, 0.97f, 0.38f);
+        }
+
+        void RefreshInteractiveWorldMap()
+        {
+            if (_shellMapBody == null) return;
+            for (int i = 0; i < _mapLocIds.Count && i < _mapLocButtonImages.Count; i++)
+                _mapLocButtonImages[i].color = _mapLocIds[i] == _selectedMapLocationId ? UiTheme.TabOn : UiTheme.TabOff;
+
+            WorldLocationInfo loc = WorldLocations.Find(_selectedMapLocationId) ?? WorldLocations.Find("home");
+            var sb = new System.Text.StringBuilder(400);
+            if (loc != null)
+            {
+                sb.Append(loc.DisplayName).Append("  [").Append(loc.Status).Append("]\n");
+                sb.Append("Accessible: ").Append(loc.HasFunctionalEnvironment ? "Yes" : "No (Unfinished)");
+                sb.Append("  ·  Visited in gameplay: ").Append(loc.VisitedInGameplay ? "Yes" : "No").Append('\n');
+                sb.Append("Entrance: ").Append(loc.EntranceLabel).Append('\n');
+                sb.Append("Residents/Visitors: ").Append(loc.CurrentOccupants.Count > 0 ? string.Join(", ", loc.CurrentOccupants) : "None currently").Append('\n');
+                sb.Append("Activities: ").Append(string.Join(", ", loc.AvailableActivities)).Append('\n');
+            }
+            string travelPhase = _sim?.Skeleton?.Outing != null ? _sim.Skeleton.Outing.Phase.ToString() : "Idle";
+            sb.Append("Travel status: ").Append(_familyOuting).Append(" (target=").Append(ActiveOutingDestinationId).Append(", director=").Append(travelPhase).Append(")\n");
+            sb.Append("Pantry: ").Append(TownActivities.Inventory.HomePantryStock)
+              .Append(" at home · Carrying: ").Append(TownActivities.Inventory.GroceriesCarried)
+              .Append(" · Trips: ").Append(TownActivities.Inventory.TotalGroceryTripsCompleted).Append('\n');
+            if (!string.IsNullOrEmpty(TownActivities.LastActivitySummary))
+                sb.Append("Last activity: ").Append(TownActivities.LastActivitySummary).Append('\n');
+            if (!string.IsNullOrEmpty(_mapActionNote))
+                sb.Append(_mapActionNote).Append('\n');
+            _shellMapBody.text = sb.ToString();
+        }
+
+        public void ObserveMapLocation(string locationId)
+        {
+            WorldLocationInfo loc = WorldLocations.Find(locationId);
+            if (loc == null) return;
+            _selectedMapLocationId = loc.Id;
+            // Observer camera only — never moves characters.
+            _shellCamera = "Free";
+            _freeLook = new Vector3(loc.WorldX, 0f, loc.WorldZ);
+            _mapActionNote = $"Observing {loc.DisplayName} (spectator camera only; no character moved).";
+            RefreshInteractiveWorldMap();
+        }
+
+        public void FollowResidentAtLocation(string locationId)
+        {
+            WorldLocationInfo loc = WorldLocations.Find(locationId);
+            if (loc == null || _livingActors == null) return;
+            int bestSeat = _shellSeat;
+            float bestDist = float.MaxValue;
+            for (int i = 0; i < _livingActors.Length; i++)
+            {
+                if (_livingActors[i] == null) continue;
+                float d = Vector2.Distance(new Vector2(_livingActors[i].Pos.x, _livingActors[i].Pos.z), new Vector2(loc.WorldX, loc.WorldZ));
+                if (d < bestDist) { bestDist = d; bestSeat = i; }
+            }
+            _shellCamera = "Follow";
+            SelectShellSeat(bestSeat);
+            _mapActionNote = $"Following resident seat {bestSeat} (camera tracks across doors & town sectors).";
+            RefreshInteractiveWorldMap();
         }
 
         static void Place(RectTransform rect, float x0, float y0, float x1, float y1)

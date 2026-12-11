@@ -200,7 +200,7 @@ namespace DreamMachine.UnityBridge
         public bool Muted { get; private set; }
         public int ActiveVoiceCount { get; private set; }
 
-        public float EffectiveVoiceGain => Muted ? 0f : Mathf.Clamp01(MasterVolume) * Mathf.Clamp01(VoiceVolume) * 0.48f;
+        public float EffectiveVoiceGain => Muted ? 0f : Mathf.Clamp01(MasterVolume) * Mathf.Clamp01(VoiceVolume) * 0.95f;
         public float EffectiveAmbienceGain => Muted ? 0f : Mathf.Clamp01(MasterVolume) * Mathf.Clamp01(AmbienceVolume) * 0.25f;
         public float EffectiveMusicGain => Muted ? 0f : Mathf.Clamp01(MasterVolume) * Mathf.Clamp01(MusicVolume) * 0.35f;
 

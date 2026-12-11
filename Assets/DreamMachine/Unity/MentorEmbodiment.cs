@@ -129,8 +129,14 @@ namespace DreamMachine.UnityBridge
         internal Vector3 MotionVelocity => _moveVelocity;
         internal Vector3 MotionAngularVelocity => Vector3.up * (_turnVelocity * Mathf.Deg2Rad);
         public Vector3 WorldPosition => _pos;
+        public bool IsOutsideHousehold => DreamMachine.Social.HouseholdNavigationMath.IsOutsideHousehold(_pos.z);
         public bool AllowSouthDoorPassage { get; set; }
-        internal float SouthDoorTravelLimit { get; set; } = -3.6f;
+        internal float SouthDoorTravelLimit { get; set; } = DreamMachine.Social.HouseholdNavigationMath.WorldMinZ;
+        public int StuckRecoveries { get; private set; }
+        float _stuckTimer;
+        Vector3 _stuckRefPos;
+        float _detourTimer;
+        float _detourSign = 1f;
         public float YawDegrees => _yawDeg;
         public bool Walking { get; private set; }
         enum BedApproachLeg { Direct, ClearFoot, CrossAisle }
@@ -502,8 +508,27 @@ namespace DreamMachine.UnityBridge
                 };
             }
 
-            if (!seated && _bedPhase == MentorBedPhase.Awake && obstacles != null)
+            bool allowDoorNow = AllowSouthDoorPassage || IsOutsideHousehold;
+            if (!seated && _bedPhase == MentorBedPhase.Awake && allowDoorNow)
+            {
+                DreamMachine.Social.HouseholdNavigationMath.PlanDoorwayWaypoint(
+                    _pos.x, _pos.z, targetPos.x, targetPos.z, true, out float wpX, out float wpZ);
+                targetPos = new Vector3(wpX, SampleGroundY(wpX, wpZ), wpZ);
+            }
+
+            if (!seated && _bedPhase == MentorBedPhase.Awake && obstacles != null && !IsOutsideHousehold && targetPos.z > -2.8f)
                 targetPos = PlanFurnitureWaypoint(_pos, targetPos, obstacles, seatItem, exclusionZones, exclusionCount);
+            if (!seated && _bedPhase == MentorBedPhase.Awake && _detourTimer > 0f)
+            {
+                _detourTimer = Mathf.Max(0f, _detourTimer - dt);
+                Vector3 toGoal = new Vector3(targetPos.x - _pos.x, 0f, targetPos.z - _pos.z);
+                if (toGoal.sqrMagnitude > 0.04f)
+                {
+                    Vector3 fwd = toGoal.normalized;
+                    Vector3 side = new Vector3(-fwd.z * _detourSign, 0f, fwd.x * _detourSign);
+                    targetPos = _pos + (fwd * 0.65f + side * 0.95f);
+                }
+            }
             if (exclusionZones != null && exclusionCount > 0)
             {
                 targetPos = EnsurePointOutsideSafetyZones(targetPos, exclusionZones, exclusionCount, .09f);
@@ -577,16 +602,17 @@ namespace DreamMachine.UnityBridge
 
             if (stepDist > 0f && stepDir.sqrMagnitude > 0.0001f)
             {
+                Vector3 prevPos = _pos;
                 Vector3 move = stepDir * stepDist;
                 Vector3 candidate = new Vector3(_pos.x + move.x, _pos.y, _pos.z + move.z);
-                if (obstacles != null && obstacles.Count > 0)
+                if (obstacles != null && obstacles.Count > 0 && !IsOutsideHousehold)
                     candidate = Vector3.MoveTowards(_pos,
                         PushOutOfFurniture(candidate, obstacles, ownSeat, seatItem, _bedPhase != MentorBedPhase.Awake), stepDist);
-                _pos.x = Mathf.Clamp(candidate.x, -3.75f, 3.75f);
-                // Keep adult body clearance inside the opening between the two south wall segments.
-                bool usingDoor = AllowSouthDoorPassage &&
-                    _pos.x >= -.55f && _pos.x <= .95f && candidate.x >= -.55f && candidate.x <= .95f;
-                _pos.z = Mathf.Clamp(candidate.z, usingDoor ? SouthDoorTravelLimit : -2.05f, 4.45f);
+                DreamMachine.Social.HouseholdNavigationMath.ClampMovementPreservingOutdoorFreedom(
+                    _pos.x, _pos.z, candidate.x, candidate.z,
+                    AllowSouthDoorPassage || IsOutsideHousehold,
+                    SouthDoorTravelLimit,
+                    out _pos.x, out _pos.z);
                 if (exclusionZones != null && exclusionCount > 0)
                 {
                     // The infant can be placed into the current space between samples during a handoff.
@@ -595,7 +621,31 @@ namespace DreamMachine.UnityBridge
                     _pos.z = safePos.z;
                 }
                 _pos.y = SampleGroundY(_pos.x, _pos.z);
-                _gaitDistance += stepDist;
+                float moved = Vector2.Distance(new Vector2(prevPos.x, prevPos.z), new Vector2(_pos.x, _pos.z));
+                _gaitDistance += moved;
+
+                // Blocked-path / stuck detection and gentle lateral detour recovery (no teleportation).
+                if (dist > 0.40f && _detourTimer <= 0f)
+                {
+                    _stuckTimer += dt;
+                    if (_stuckTimer >= 0.65f)
+                    {
+                        float progress = Vector2.Distance(new Vector2(_stuckRefPos.x, _stuckRefPos.z), new Vector2(_pos.x, _pos.z));
+                        if (progress < 0.06f)
+                        {
+                            _detourSign = -_detourSign;
+                            _detourTimer = 0.85f;
+                            StuckRecoveries++;
+                        }
+                        _stuckTimer = 0f;
+                        _stuckRefPos = _pos;
+                    }
+                }
+                else
+                {
+                    _stuckTimer = 0f;
+                    _stuckRefPos = _pos;
+                }
             }
             else
             {
@@ -988,8 +1038,16 @@ namespace DreamMachine.UnityBridge
                 }
 
                 Vector2 cand2 = bc + offsetDir * bypassR;
-                cand2.x = Mathf.Clamp(cand2.x, -3.4f, 3.4f);
-                cand2.y = Mathf.Clamp(cand2.y, -1.8f, 4.2f);
+                if (!IsOutsideHousehold)
+                {
+                    cand2.x = Mathf.Clamp(cand2.x, -3.4f, 3.4f);
+                    cand2.y = Mathf.Clamp(cand2.y, -1.8f, 4.2f);
+                }
+                else
+                {
+                    cand2.x = Mathf.Clamp(cand2.x, DreamMachine.Social.HouseholdNavigationMath.WorldMinX, DreamMachine.Social.HouseholdNavigationMath.WorldMaxX);
+                    cand2.y = Mathf.Clamp(cand2.y, DreamMachine.Social.HouseholdNavigationMath.WorldMinZ, DreamMachine.Social.HouseholdNavigationMath.WorldMaxZ);
+                }
                 Vector3 cand3 = new Vector3(cand2.x, cur.y, cand2.y);
 
                 bool blocked = false;
@@ -1126,6 +1184,11 @@ namespace DreamMachine.UnityBridge
 
             bool CanRouteVia(Vector3 corner)
             {
+                if (IsOutsideHousehold)
+                    return corner.x >= DreamMachine.Social.HouseholdNavigationMath.WorldMinX &&
+                           corner.x <= DreamMachine.Social.HouseholdNavigationMath.WorldMaxX &&
+                           corner.z >= DreamMachine.Social.HouseholdNavigationMath.WorldMinZ &&
+                           corner.z <= DreamMachine.Social.HouseholdNavigationMath.WorldMaxZ;
                 bool doorway = AllowSouthDoorPassage && corner.x >= -.55f && corner.x <= .95f;
                 return corner.x >= -3.75f && corner.x <= 3.75f && corner.z <= 4.45f &&
                     corner.z >= (doorway ? SouthDoorTravelLimit : -2.05f);

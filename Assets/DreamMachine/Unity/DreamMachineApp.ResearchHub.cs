@@ -164,11 +164,26 @@ namespace DreamMachine.UnityBridge
             string preset = DreamRenderPresets.Names[_presetIndex];
             string page = string.IsNullOrEmpty(_hub.Page) ? "Dream" : _hub.Page;
             var outing = _sim.Skeleton != null ? _sim.Skeleton.Outing : null;
-            ServiceDreamRenders();
+            // Read-only observer inspection: do NOT invoke ServiceDreamRenders() inside RefreshResearchHub().
             string body = ResearchHubReadout.Page(
                 page, mind, image, _playRateReport, preset, _backendReachable, _backendNote,
                 _hub.Query, outing, _renders.Jobs, GetNightTelemetry(), VisualSettings, VisualGovernor,
-                ActiveObservatoryChannel.ToString());
+                ActiveObservatoryChannel.ToString(), _renders);
+            if (page == "Performance")
+            {
+                var sched = _sim.Scheduler;
+                var sp = _mentorSpeech != null ? _mentorSpeech.Telemetry : null;
+                body += "\n--- PD3 Runtime Telemetry ---\n" +
+                    GetResidencySummary() + "\n" +
+                    $"Checkpoint: gen={WorldCheckpointGeneration} usedBak={LastRestoreUsedBackup}" +
+                    (string.IsNullOrEmpty(LastOutingPersistenceError) ? "" : $" ({LastOutingPersistenceError})") + "\n" +
+                    (sched != null
+                        ? $"Resource Governor: {sched.LastGovernorNote} | throttle={sched.ThermalThrottleFactor:0.00} | deferred={sched.DeferredOptionalWorkCount} | memP={sched.MemoryPressure:0.00} | thermP={sched.ThermalPressure:0.00}\n"
+                        : "") +
+                    (sp != null
+                        ? $"Speech [{sp.BackendKindLabel}]: intent={sp.IntentCreated} synth={sp.PcmReady} start={sp.AudioSourceStarted} done={sp.PlaybackCompleted} int={sp.PlaybackInterrupted} avail={sp.AcousticallyAvailable} heard={sp.LearnerHeard} comp={sp.LearnerComprehended} evicted={sp.PendingEvicted} stale={sp.StaleDiscarded}\n"
+                        : "");
+            }
             string name = selectedName;
             string phase = "";
             var jobs = _renders.Jobs;
@@ -217,16 +232,11 @@ namespace DreamMachine.UnityBridge
 
         int CountActiveExternalRenders()
         {
-            int active = 0;
-            var jobs = _renders.Jobs;
-            for (int i = 0; i < jobs.Count; i++)
-            {
-                string ph = jobs[i].Phase;
-                if (ph == "queued" || ph == "submitted" || ph == "progress" || ph == "retry-wait")
-                    active++;
-            }
-            return active;
+            return _renders.ActiveDepth;
         }
+
+        bool _renderManifestLoaded;
+        int _lastManifestSignature = -1;
 
         void ServiceDreamRenders()
         {
@@ -234,11 +244,29 @@ namespace DreamMachine.UnityBridge
             PumpBackendProbe();
             if (string.IsNullOrEmpty(_renderRoot))
                 _renderRoot = System.IO.Path.Combine(Application.persistentDataPath, "dream-renders");
+            string manifestPath = System.IO.Path.Combine(_renderRoot, "render_queue_manifest.json");
+            if (!_renderManifestLoaded)
+            {
+                _renderManifestLoaded = true;
+                _renders.LoadManifest(manifestPath);
+            }
+
             _renders.Preset = DreamRenderPresets.Names[Math.Abs(_presetIndex) % DreamRenderPresets.Names.Length];
+            bool governorAllows = true;
+            if (_sim.Scheduler != null)
+            {
+                _sim.Scheduler.EvaluateResourceGovernor(GC.GetTotalMemory(false), 1200L * 1024L * 1024L, -1f);
+                governorAllows = _sim.Scheduler.AllowAsyncGpuRenderNow;
+            }
+            _renders.BackendReachable = _backendReachable;
+            _renders.ResourceGovernorDeferred = !governorAllows;
+
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _renders.Pump(_renderRoot, now, null);
             if (Time.unscaledTime < _nextRenderService && !_renderDiagnostic) return;
-            _nextRenderService = Time.unscaledTime + 0.4f;
+            _nextRenderService = Time.unscaledTime + 0.5f;
+
+            _renders.PromoteDeferredIfCapacity(_backendReachable && governorAllows, now);
             for (int i = 0; i < _sim.Children.Count; i++)
             {
                 SimChild person = _sim.Children[i];
@@ -247,6 +275,20 @@ namespace DreamMachine.UnityBridge
                 _renders.Collect(person.State, seen, _renderRoot, _renderDiagnostic && i == _hubPerson);
             }
             _renderDiagnostic = false;
+
+            int sig = (_renders.Jobs.Count * 397) ^ (_renders.CompletedCount * 31) ^ (_renders.FailedCount * 17) ^ (_renders.QueuedCount * 7) ^ (_renders.DeferredCount * 3);
+            if (sig != _lastManifestSignature && _renders.Jobs.Count > 0)
+            {
+                _lastManifestSignature = sig;
+                try { _renders.SaveManifest(manifestPath); } catch { }
+            }
+
+            if (!governorAllows)
+            {
+                _sim.Scheduler?.RecordDeferredOptionalWork("Optional LTX dream render deferred under resource pressure");
+                return;
+            }
+            if (!_backendReachable) return;
             _renders.BeginStep(_comfy, RenderProbeUrl, now);
         }
 

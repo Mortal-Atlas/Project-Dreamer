@@ -11,6 +11,7 @@ namespace DreamMachine.Sim
 {
     public enum HomeActivity { Rest, Inspect, Roll, Stack, Open, Close, Watch, Eat, Drink, Sleep, Sort, Tidy, FindToy }
     public enum HomePhase { Resting, Approach, Act, Observe, Scan }
+    public enum SleepStage : byte { Awake = 0, Tired = 1, SeekingRest = 2, PreparingToSleep = 3, Sleeping = 4, Waking = 5 }
     public enum HomeEvidence { Firsthand, Demonstration, Witnessed, Imitation, Failed, Replay, SocketDecision, ToySighting, SearchCandidate, ToyAbsent, ToyFound, SearchInterrupted, SearchOutcome }
     public enum HomeReason { Resting, Curiosity, Practice, ObservedExample, Teach, Hunger, Thirst, Night, Blocked, Search }
 
@@ -37,17 +38,21 @@ namespace DreamMachine.Sim
 
     public readonly struct HomePersonView
     {
-        public readonly float X, Z, Yaw, Thirst;
+        public readonly float X, Z, Yaw, Thirst, SleepPressure;
         public readonly HomeActivity Activity, Prediction, Knowledge;
         public readonly HomePhase Phase;
         public readonly HomeReason Reason;
+        public readonly SleepStage SleepStage;
+        public readonly bool SleepingWhileCarried;
         public readonly int Item, Person, Attempts, Successes, Observed, Imitated, Last, Replay, KnowledgeEvidence;
 
         internal HomePersonView(HouseholdLife.Person p)
         {
-            X = p.X; Z = p.Z; Yaw = p.Yaw; Thirst = p.Thirst;
+            X = p.X; Z = p.Z; Yaw = p.Yaw; Thirst = p.Thirst; SleepPressure = p.SleepPressure;
             Activity = p.Activity; Prediction = p.Prediction; Knowledge = p.Knowledge;
-            Phase = p.Phase; Reason = p.Reason; Item = p.Item; Person = p.Watch;
+            Phase = p.Phase; Reason = p.Reason;
+            SleepStage = p.SleepStage; SleepingWhileCarried = p.SleepingWhileCarried;
+            Item = p.Item; Person = p.Watch;
             Attempts = p.Attempts; Successes = p.Successes; Observed = p.Observed; Imitated = p.Imitated;
             Last = p.Last; Replay = p.Replay; KnowledgeEvidence = p.KnowledgeEvidence;
         }
@@ -68,6 +73,59 @@ namespace DreamMachine.Sim
         readonly Item[] _items = new Item[ItemCount];
         readonly List<HomeExperience> _memory = new List<HomeExperience>();
         bool _wasNight;
+        int _nightStartTick = -1;
+        bool _embodiedContextActive;
+        bool _embodiedOutingActive;
+        readonly bool[] _embodiedCarrying = new bool[2];
+        readonly bool[] _embodiedChildCarried = new bool[2];
+        readonly bool[] _embodiedAtBed = new bool[4];
+
+        public void SetEmbodiedOutingContext(
+            bool familyOutingActive,
+            bool mentor0Carrying,
+            bool mentor1Carrying,
+            bool child0BeingCarried,
+            bool child1BeingCarried,
+            bool mentor0AtBed,
+            bool mentor1AtBed,
+            bool child0InBed,
+            bool child1InBed)
+        {
+            _embodiedContextActive = true;
+            _embodiedOutingActive = familyOutingActive;
+            _embodiedCarrying[0] = mentor0Carrying;
+            _embodiedCarrying[1] = mentor1Carrying;
+            _embodiedChildCarried[0] = child0BeingCarried;
+            _embodiedChildCarried[1] = child1BeingCarried;
+            _embodiedAtBed[0] = mentor0AtBed;
+            _embodiedAtBed[1] = mentor1AtBed;
+            _embodiedAtBed[2] = child0InBed;
+            _embodiedAtBed[3] = child1InBed;
+        }
+
+        public void NotifyCaregiverInterrupt(int mentorIndex)
+        {
+            if (mentorIndex < 0 || mentorIndex >= 2) return;
+            Person p = _people[mentorIndex];
+            if (p.SleepStage == SleepStage.Sleeping || p.SleepStage == SleepStage.PreparingToSleep || p.SleepStage == SleepStage.SeekingRest)
+            {
+                p.SleepStage = SleepStage.Waking;
+                if (p.Activity == HomeActivity.Sleep)
+                {
+                    p.Activity = HomeActivity.Rest;
+                    p.Phase = HomePhase.Resting;
+                    p.Reason = HomeReason.Resting;
+                    p.Item = -1;
+                }
+                p.Until = _world.TickCount + 4;
+            }
+        }
+
+        public void SetSleepPressureForTest(int index, float pressure)
+        {
+            if (index < 0 || index >= _people.Length) return;
+            _people[index].SleepPressure = Math.Max(0f, Math.Min(1f, pressure));
+        }
 
         public int PersonCount => _people.Length;
         public int ExperienceCount => _memory.Count;
@@ -134,45 +192,174 @@ namespace DreamMachine.Sim
                 ball.X = Math.Max(-1.20f, Math.Min(1.23f, next));
                 ball.V = next == ball.X ? ball.V * .95f : 0f;
             }
-            if (_wasNight != night && !night)
+            if (_wasNight != night)
             {
-                Refill(4, 6);
-                Refill(5, 8);
+                _nightStartTick = night ? tick : -1;
+                if (!night)
+                {
+                    Refill(4, 6);
+                    Refill(5, 8);
+                }
             }
+            int nightElapsedTicks = night && _nightStartTick >= 0 ? tick - _nightStartTick : 0;
             int ballActor = _ballIntent?.Actor ?? -1;
             for (int index = 0; index < _people.Length; index++)
             {
                 Person p = _people[index];
                 p.Thirst = Math.Min(1f, p.Thirst + .0005f);
                 p.Eating = false;
+
+                // Individual circadian & homeostatic sleep pressure evolution (different chronotypes per seat).
+                float childEnergyPressure = p.Child != null ? Math.Max(0f, Math.Min(1f, 1f - p.Child.Body.Energy)) : 0f;
+                if (p.SleepStage == SleepStage.Sleeping)
+                    p.SleepPressure = Math.Max(0f, p.SleepPressure - (night ? 0.0025f : 0.0075f));
+                else if (night)
+                    p.SleepPressure = Math.Min(1f, Math.Max(p.SleepPressure, Math.Max(childEnergyPressure * 0.85f, p.SleepPressure + 0.0045f)));
+                else if (_embodiedContextActive)
+                    p.SleepPressure = p.SleepPressure < 0.55f
+                        ? Math.Min(0.55f, Math.Max(childEnergyPressure * 0.85f, p.SleepPressure + 0.00025f))
+                        : Math.Min(1f, p.SleepPressure);
+
+                float personalOnsetPressure = index == 2 ? 0.50f : index == 3 ? 0.54f : index == 0 ? 0.62f : 0.66f;
+                int personalNightDelay = _embodiedContextActive ? (index == 2 ? 0 : index == 3 ? 10 : index == 0 ? 18 : 28) : 0;
+                bool isMentor = index < 2;
+                bool carrying = _embodiedContextActive && isMentor && _embodiedCarrying[index];
+                bool beingCarried = _embodiedContextActive && !isMentor && _embodiedChildCarried[index - 2];
+                bool awayOrCarrying = _embodiedContextActive && (_embodiedOutingActive || carrying);
+
                 if (index == SearchActor && _world.PhysicalPractice?.Active == true) continue;
                 if (ballActor == index || HasActiveLook(index)) continue;
-                if (night && p.Activity != HomeActivity.Sleep)
+
+                if (!_embodiedContextActive)
                 {
-                    p.Child?.State.Concentration?.Cancel();
-                    if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick);
-                    else if (p.Phase == HomePhase.Approach || p.Phase == HomePhase.Act || p.Phase == HomePhase.Scan)
+                    // Deterministic headless reference path preserves exact night/wake activity boundaries for longitudinal unit tests.
+                    if (night && p.Activity != HomeActivity.Sleep)
                     {
-                        int interruptedEvent = Record(index, HomeEvidence.Failed, p.Source, false);
-                        RecordNavigationOutcome(p, p.Item, p.Activity, tick, false, false, interruptedEvent,
-                            DecisionLifecycleStatus.Interrupted, "night-onset");
+                        p.SleepingWhileCarried = false;
+                        p.Child?.State.Concentration?.Cancel();
+                        if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick);
+                        else if (p.Phase == HomePhase.Approach || p.Phase == HomePhase.Act || p.Phase == HomePhase.Scan)
+                        {
+                            int interruptedEvent = Record(index, HomeEvidence.Failed, p.Source, false);
+                            RecordNavigationOutcome(p, p.Item, p.Activity, tick, false, false, interruptedEvent,
+                                DecisionLifecycleStatus.Interrupted, "night-onset");
+                        }
+                        else
+                        {
+                            SupersedeActiveNavigation(p, DecisionLifecycleStatus.Interrupted, "night-onset", tick);
+                        }
+                        Assign(p, HomeActivity.Sleep, 8 + index, HomeReason.Night, tick);
+                        p.SleepStage = SleepStage.PreparingToSleep;
+                        if (p.LastActual >= 0)
+                        {
+                            p.Replay = p.LastActual;
+                            var remembered = _memory[p.Replay];
+                            Append(index, remembered.Activity, remembered.Target, HomeEvidence.Replay, p.Replay, remembered.Revision, false);
+                            p.Child?.State.Library.NoteIdea("home:replay:" + remembered.Activity, "revisit " + ItemName(remembered.Target),
+                                .25f, tick, "library-II-household-replay");
+                        }
                     }
-                    else
+                    if (!night && (p.Activity == HomeActivity.Sleep || (p.Phase == HomePhase.Resting && tick >= p.Until)))
                     {
-                        SupersedeActiveNavigation(p, DecisionLifecycleStatus.Interrupted, "night-onset", tick);
-                    }
-                    Assign(p, HomeActivity.Sleep, 8 + index, HomeReason.Night, tick);
-                    if (p.LastActual >= 0)
-                    {
-                        p.Replay = p.LastActual;
-                        var remembered = _memory[p.Replay];
-                        Append(index, remembered.Activity, remembered.Target, HomeEvidence.Replay, p.Replay, remembered.Revision, false);
-                        p.Child?.State.Library.NoteIdea("home:replay:" + remembered.Activity, "revisit " + ItemName(remembered.Target),
-                            .25f, tick, "library-II-household-replay");
+                        p.SleepStage = SleepStage.Awake;
+                        p.SleepingWhileCarried = false;
+                        Select(index, tick);
                     }
                 }
-                if (!night && (p.Activity == HomeActivity.Sleep || (p.Phase == HomePhase.Resting && tick >= p.Until)))
-                    Select(index, tick);
+                else
+                {
+                    bool wantsSleepByNight = night && nightElapsedTicks >= personalNightDelay;
+                    bool wantsSleepByFatigue = !night && (p.SleepPressure >= personalOnsetPressure + 0.22f ||
+                        ((p.SleepStage == SleepStage.Sleeping || p.SleepStage == SleepStage.PreparingToSleep) && p.SleepPressure > personalOnsetPressure * 0.55f));
+                    bool shouldSeekRest = wantsSleepByNight || wantsSleepByFatigue;
+
+                    if (shouldSeekRest)
+                    {
+                        if (p.SleepStage == SleepStage.Awake || p.SleepStage == SleepStage.Waking)
+                        {
+                            if (p.Activity != HomeActivity.Sleep && p.Activity != HomeActivity.Rest)
+                                p.InterruptedActivity = p.Activity;
+                            p.SleepStage = p.SleepPressure >= personalOnsetPressure * 0.7f ? SleepStage.SeekingRest : SleepStage.Tired;
+                        }
+                        else if (p.SleepStage == SleepStage.Tired && (wantsSleepByNight || p.SleepPressure >= personalOnsetPressure))
+                        {
+                            p.SleepStage = SleepStage.SeekingRest;
+                        }
+
+                        // Mentors on an outing or physically carrying a Squire NEVER enter Sleep upright;
+                        // they enter SeekingRest (Activity = Rest) to guide safe return and unloading first.
+                        if (isMentor && awayOrCarrying)
+                        {
+                            p.SleepingWhileCarried = false;
+                            if (p.SleepStage == SleepStage.PreparingToSleep || p.SleepStage == SleepStage.Sleeping || p.Activity == HomeActivity.Sleep)
+                                Rest(p, tick + 20, night ? HomeReason.Night : HomeReason.Resting);
+                            if (p.Activity != HomeActivity.Rest)
+                                Rest(p, tick + 20, night ? HomeReason.Night : HomeReason.Resting);
+                            p.SleepStage = SleepStage.SeekingRest;
+                        }
+                        else if (!isMentor && beingCarried)
+                        {
+                            // Carried infants can fall asleep safely in caregiver arms while returning home.
+                            p.SleepingWhileCarried = true;
+                            p.SleepStage = SleepStage.Sleeping;
+                            p.Activity = HomeActivity.Sleep;
+                            p.Phase = HomePhase.Resting;
+                            p.Reason = night ? HomeReason.Night : HomeReason.Resting;
+                            p.Until = tick + 200;
+                        }
+                        else if (p.Activity != HomeActivity.Sleep && (p.SleepStage == SleepStage.SeekingRest || wantsSleepByNight))
+                        {
+                            p.SleepingWhileCarried = false;
+                            p.Child?.State.Concentration?.Cancel();
+                            if (p.Activity == HomeActivity.FindToy) InterruptSearch(index, tick);
+                            else if (p.Phase == HomePhase.Approach || p.Phase == HomePhase.Act || p.Phase == HomePhase.Scan)
+                            {
+                                int interruptedEvent = Record(index, HomeEvidence.Failed, p.Source, false);
+                                RecordNavigationOutcome(p, p.Item, p.Activity, tick, false, false, interruptedEvent,
+                                    DecisionLifecycleStatus.Interrupted, night ? "night-onset" : "sleep-pressure");
+                            }
+                            else
+                            {
+                                SupersedeActiveNavigation(p, DecisionLifecycleStatus.Interrupted, night ? "night-onset" : "sleep-pressure", tick);
+                            }
+                            Assign(p, HomeActivity.Sleep, 8 + index, night ? HomeReason.Night : HomeReason.Resting, tick);
+                            p.SleepStage = SleepStage.PreparingToSleep;
+                            if (p.LastActual >= 0)
+                            {
+                                p.Replay = p.LastActual;
+                                var remembered = _memory[p.Replay];
+                                Append(index, remembered.Activity, remembered.Target, HomeEvidence.Replay, p.Replay, remembered.Revision, false);
+                                p.Child?.State.Library.NoteIdea("home:replay:" + remembered.Activity, "revisit " + ItemName(remembered.Target),
+                                    .25f, tick, "library-II-household-replay");
+                            }
+                        }
+                    }
+                    else if (!night)
+                    {
+                        if (p.SleepStage == SleepStage.Sleeping || p.SleepStage == SleepStage.PreparingToSleep ||
+                            p.SleepStage == SleepStage.SeekingRest || p.SleepStage == SleepStage.Tired)
+                        {
+                            p.SleepStage = SleepStage.Waking;
+                            p.SleepingWhileCarried = false;
+                            if (p.Activity == HomeActivity.Sleep)
+                            {
+                                p.Activity = HomeActivity.Rest;
+                                p.Phase = HomePhase.Resting;
+                                p.Until = tick + 4;
+                            }
+                        }
+                        else if (p.SleepStage == SleepStage.Waking && (p.Phase != HomePhase.Resting || tick >= p.Until))
+                        {
+                            p.SleepStage = SleepStage.Awake;
+                            Select(index, tick);
+                        }
+                        else if (p.SleepStage == SleepStage.Awake && (p.Activity == HomeActivity.Sleep || (p.Phase == HomePhase.Resting && tick >= p.Until)))
+                        {
+                            Select(index, tick);
+                        }
+                    }
+                }
+
                 if (p.Phase == HomePhase.Approach) Approach(index, tick);
                 if (p.Phase == HomePhase.Scan && tick >= p.Until) ScanSockets(index, tick);
                 if (p.Phase == HomePhase.Act && tick >= p.Until) Execute(index, tick);
@@ -689,10 +876,19 @@ namespace DreamMachine.Sim
             float distance = (float)Math.Sqrt(dx * dx + dz * dz);
             Face(p, goalX, goalZ);
             float reach = p.Activity == HomeActivity.Sleep || p.Activity == HomeActivity.Rest ? .10f : p.Child == null ? .54f : .32f;
-            if (distance <= reach + .004f)
+            bool physicalBedReady = p.Activity != HomeActivity.Sleep || !_embodiedContextActive ||
+                (!_embodiedOutingActive && _embodiedAtBed[index]);
+            bool arrivedAtSleepBed = (distance <= reach + .004f || (_embodiedContextActive && p.Activity == HomeActivity.Sleep && _embodiedAtBed[index])) && physicalBedReady;
+            if (arrivedAtSleepBed)
             {
+                if (_embodiedContextActive && p.Activity == HomeActivity.Sleep)
+                {
+                    p.X = goalX;
+                    p.Z = goalZ;
+                }
                 bool inspect = p.Activity == HomeActivity.Sort && p.Child != null;
                 p.Phase = inspect ? HomePhase.Scan : HomePhase.Act;
+                if (p.Activity == HomeActivity.Sleep) p.SleepStage = SleepStage.Sleeping;
                 int actDuration = 18;
                 if (p.Child != null && !inspect && p.Activity != HomeActivity.Sleep &&
                     p.Child.State.Navigation != null && p.Child.State.Navigation.ActiveTraceSequence >= 0)
@@ -979,9 +1175,12 @@ namespace DreamMachine.Sim
             public readonly PersonSpec Spec;
             public readonly SimChild Child;
             public float X, Z, Yaw, Thirst = .15f;
-            public HomeActivity Activity, Prediction, Knowledge;
+            public HomeActivity Activity, Prediction, Knowledge, InterruptedActivity;
             public HomePhase Phase;
             public HomeReason Reason;
+            public SleepStage SleepStage;
+            public float SleepPressure;
+            public bool SleepingWhileCarried;
             public int Item = -1, Watch = -1, Until, Source = -1, Last = -1, LastActual = -1, Replay = -1, Sequence,
                 Attempts, Successes, Observed, Imitated, LastItem = -1, ObservedSource = -1, LastImitation = -1, LastWatched = -1, KnowledgeEvidence = -1,
                 RestAllowedAfter;
@@ -1046,6 +1245,9 @@ namespace DreamMachine.Sim
                 p.LastWatched = reader.ReadInt32(); p.KnowledgeEvidence = reader.ReadInt32(); p.RestAllowedAfter = reader.ReadInt32();
                 for (int i = 0; i < itemCount; i++) p.Practice[i] = reader.ReadInt32();
                 if (version >= 4) p.ActiveScan = reader.ReadInt32();
+                p.SleepStage = p.Activity == HomeActivity.Sleep
+                    ? (p.Phase == HomePhase.Act ? SleepStage.Sleeping : SleepStage.PreparingToSleep)
+                    : SleepStage.Awake;
                 if (p.Item < -1 || p.Item >= ItemCount || p.Watch < -1 || p.Watch >= PersonCount ||
                     !Enum.IsDefined(typeof(HomePhase), p.Phase) || !Enum.IsDefined(typeof(HomeActivity), p.Activity) ||
                     ((p.Phase == HomePhase.Approach || p.Phase == HomePhase.Act || p.Phase == HomePhase.Scan) && p.Item < 0) ||
