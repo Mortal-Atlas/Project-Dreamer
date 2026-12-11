@@ -135,6 +135,7 @@ namespace DreamMachine.Vision
         public string ProceduralReconstructionSummary = "";
         public string ProceduralRgbaBase64 = "";
         public List<string> AcousticOrMusicalFragments = new List<string>();
+        public List<DreamSequenceFrame> ConstructedFrames = new List<DreamSequenceFrame>();
         public float EmotionalValence;
         public float EmotionalArousal;
         public float SleepPressureAtOnset;
@@ -163,6 +164,7 @@ namespace DreamMachine.Vision
                 ProceduralReconstructionSummary = ProceduralReconstructionSummary ?? "",
                 ProceduralRgbaBase64 = ProceduralRgbaBase64 ?? "",
                 AcousticOrMusicalFragments = new List<string>(AcousticOrMusicalFragments),
+                ConstructedFrames = ConstructedFrames.Select(frame => frame.Clone()).ToList(),
                 EmotionalValence = EmotionalValence,
                 EmotionalArousal = EmotionalArousal,
                 SleepPressureAtOnset = SleepPressureAtOnset,
@@ -207,6 +209,8 @@ namespace DreamMachine.Vision
                 { "wakingInfluenceSummary", WakingInfluenceSummary ?? "" }
             };
             if (!string.IsNullOrEmpty(ImageProvenance)) data["imageProvenance"] = ImageProvenance;
+            if (ConstructedFrames.Count > 0)
+                data["constructedFrames"] = ConstructedFrames.Select(frame => (object)frame.ToData()).ToList();
             return data;
         }
 
@@ -240,6 +244,9 @@ namespace DreamMachine.Vision
                 ep.LibraryTwoPossibilities = ReadStringArray(l2);
             if (d.TryGetValue("acousticFragments", out object af) && af != null)
                 ep.AcousticOrMusicalFragments = ReadStringArray(af);
+            if (d.TryGetValue("constructedFrames", out object frames) && frames != null)
+                foreach (object frame in MiniJson.AsArray(frames))
+                    ep.ConstructedFrames.Add(DreamSequenceFrame.FromData(MiniJson.AsObject(frame)));
             if (d.TryGetValue("neuralSummary", out object ns) && ns != null)
                 ep.NeuralSummary = DreamNeuralSummary.FromData(MiniJson.AsObject(ns));
             if (d.TryGetValue("media", out object med) && med != null)
@@ -317,7 +324,8 @@ namespace DreamMachine.Vision
             float sleepPressureAtOnset,
             IList<string> possibilities,
             IList<string> acousticFragments,
-            bool queueExternalRender = false)
+            bool queueExternalRender = false,
+            IReadOnlyList<DreamSequenceFrame> constructedFrames = null)
         {
             if (owner == null) throw new ArgumentNullException(nameof(owner));
 
@@ -325,7 +333,12 @@ namespace DreamMachine.Vision
             string episodeId = $"{owner.AgentId ?? "squire"}:dream:{day}:{seq}";
 
             var sourceIds = new List<string>();
-            if (owner.Library != null)
+            if (constructedFrames != null)
+            {
+                sourceIds.AddRange(constructedFrames.SelectMany(frame => frame.SourceMemoryIds)
+                    .Distinct(StringComparer.Ordinal));
+            }
+            else if (owner.Library != null)
             {
                 foreach (BeliefRecord rec in owner.Library.All())
                 {
@@ -346,6 +359,8 @@ namespace DreamMachine.Vision
 
             string rgbaB64 = Convert.ToBase64String(rgba);
             string procSha = ComputeSha256Hex(episodeId + "|" + rgbaB64);
+            string inputSha = constructedFrames == null ? procSha : ComputeSha256Hex(
+                procSha + "|" + MiniJson.Stringify(constructedFrames.Select(frame => (object)frame.ToData()).ToList()));
 
             var neural = new DreamNeuralSummary
             {
@@ -367,12 +382,13 @@ namespace DreamMachine.Vision
                 Day = day,
                 StartTimestampMs = startMs,
                 EndTimestampMs = Math.Max(startMs, endMs),
-                InputChecksumSha256 = procSha,
+                InputChecksumSha256 = inputSha,
                 SourceMemoryIds = sourceIds,
                 LibraryTwoPossibilities = possibilities != null ? new List<string>(possibilities) : new List<string>(),
-                ProceduralReconstructionSummary = $"16x12 procedural reconstruction ({sourceIds.Count} lived sources, sleepPressure={sleepPressureAtOnset:F2})",
+                ProceduralReconstructionSummary = $"16x12 procedural reconstruction ({sourceIds.Count} sources, sleepPressure={sleepPressureAtOnset:F2})",
                 ProceduralRgbaBase64 = rgbaB64,
                 AcousticOrMusicalFragments = acousticFragments != null ? new List<string>(acousticFragments) : new List<string>(),
+                ConstructedFrames = constructedFrames?.Select(frame => frame.Clone()).ToList() ?? new List<DreamSequenceFrame>(),
                 EmotionalValence = owner.Emotions != null ? owner.Emotions.Valence : 0f,
                 EmotionalArousal = owner.Emotions != null ? owner.Emotions.Arousal : 0f,
                 SleepPressureAtOnset = sleepPressureAtOnset,

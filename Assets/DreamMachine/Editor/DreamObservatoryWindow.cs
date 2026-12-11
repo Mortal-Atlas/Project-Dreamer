@@ -301,9 +301,26 @@ namespace DreamMachine.EditorTools
                     EditorGUILayout.LabelField("Status", selected.RenderStatus.ToString());
                     if (!string.IsNullOrEmpty(selected.RenderError))
                         EditorGUILayout.LabelField("Render Error", selected.RenderError);
-                    EditorGUILayout.LabelField("L3 Sources", selected.SourceMemoryIds.Count > 0 ? string.Join(", ", selected.SourceMemoryIds) : "(none)");
+                    EditorGUILayout.LabelField("Source Records", selected.SourceMemoryIds.Count > 0 ? string.Join(", ", selected.SourceMemoryIds) : "(none)");
                     EditorGUILayout.LabelField("L2 Recombinations", selected.LibraryTwoPossibilities.Count > 0 ? string.Join(", ", selected.LibraryTwoPossibilities) : "(none)");
                     EditorGUILayout.LabelField("Acoustic/Music", selected.AcousticOrMusicalFragments.Count > 0 ? string.Join(", ", selected.AcousticOrMusicalFragments) : "(none)");
+                }
+
+                if (selected.ConstructedFrames.Count > 0)
+                {
+                    using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                    {
+                        EditorGUILayout.LabelField("Dream Timeline", EditorStyles.boldLabel);
+                        foreach (DreamSequenceFrame frame in selected.ConstructedFrames)
+                        {
+                            double seconds = (frame.TimestampMs - selected.StartTimestampMs) / 1000.0;
+                            EditorGUILayout.LabelField($"{seconds:0.00}s  {frame.NarrativeSummary}", EditorStyles.wordWrappedLabel);
+                            if (frame.VisualEntities.Count > 0)
+                                EditorGUILayout.LabelField("Entities", string.Join(", ", frame.VisualEntities));
+                            if (frame.SourceMemoryIds.Count > 0)
+                                EditorGUILayout.LabelField("Sources", string.Join(", ", frame.SourceMemoryIds));
+                        }
+                    }
                 }
 
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))

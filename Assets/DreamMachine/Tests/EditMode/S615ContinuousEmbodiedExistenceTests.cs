@@ -29,6 +29,9 @@ namespace DreamMachine.Tests.EditMode
             canvas.ObserveMultimodalReality(
                 "stage-amp", "Stage Amplifier", "audio-equipment",
                 1.2f, 0.6f, 0.8f, 0.9f, 0.3f, 0.2f, 900L, new SensoryCanvasPayload(), "env:amp");
+            agent.EnsureExperienceQueue().Enqueue(900L, ExperienceItemKind.UnprocessedExperience,
+                CanvasSourceKind.ObservedReality, "Observed the stage amplifier", "env:amp",
+                0.8f, 0.4f, 0.3f, 0.1f, 0f);
 
             ProgressiveDreamSession session = MultimodalDreamBuilder.BeginProgressiveDreamSession(
                 agent, day: 1, startSimMs: 1000L, allowFragmentation: false, renderConfig: null, frameIntervalMs: 250L);
@@ -71,6 +74,17 @@ namespace DreamMachine.Tests.EditMode
             MultimodalDreamSequence finalized = restored.ActiveDreamSession.ToMultimodalSequence();
             Assert.AreEqual(restored.ActiveDreamSession.TargetFrameCount, finalized.Frames.Count);
             Assert.GreaterOrEqual(finalized.Frames.Count, 2);
+
+            DreamEpisodeRecord episode = restored.Dreams.Episodes.Single();
+            CollectionAssert.AreEqual(new[] { "env:amp" }, episode.SourceMemoryIds);
+            Assert.AreEqual(finalized.Frames.Count, episode.ConstructedFrames.Count);
+            Assert.AreNotSame(finalized.Frames[0].VisualEntities, episode.ConstructedFrames[0].VisualEntities);
+            restored.ActiveDreamSession = null;
+            AgentPersistentState reopened = AgentPersistentState.FromJson(restored.ToJson(), beginNewSession: false);
+            DreamEpisodeRecord archived = reopened.Dreams.Episodes.Single();
+            Assert.AreEqual(episode.InputChecksumSha256, archived.InputChecksumSha256);
+            CollectionAssert.AreEqual(episode.ConstructedFrames.Select(frame => MiniJson.Stringify(frame.ToData())),
+                archived.ConstructedFrames.Select(frame => MiniJson.Stringify(frame.ToData())));
         }
 
         [Test]

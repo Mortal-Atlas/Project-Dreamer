@@ -59,6 +59,14 @@ namespace DreamMachine.Vision
         public List<string> SourceMemoryIds = new List<string>();
         public bool IsFragmented;
 
+        public DreamSequenceFrame Clone()
+        {
+            var copy = (DreamSequenceFrame)MemberwiseClone();
+            copy.VisualEntities = new List<string>(VisualEntities);
+            copy.SourceMemoryIds = new List<string>(SourceMemoryIds);
+            return copy;
+        }
+
         public Dictionary<string, object> ToData() => new Dictionary<string, object>
         {
             { "idx", FrameIndex },
@@ -300,7 +308,8 @@ namespace DreamMachine.Vision
                     var acFragments = session.ConstructedFrames.Select(fr => string.IsNullOrEmpty(fr.MusicalMotif) ? fr.AudioCue : fr.MusicalMotif).Distinct().ToList();
                     float sp = individual.Physiology != null ? individual.Physiology.Melatonin : 0.65f;
                     individual.EnsureDreams().RecordSleepDreamEpisode(
-                        individual, session.Day, session.StartSimMs, currentSimMs, sp, possibilities, acFragments, queueExternalRender: false);
+                        individual, session.Day, session.StartSimMs, currentSimMs, sp, possibilities, acFragments,
+                        constructedFrames: session.ConstructedFrames);
                 }
             }
             return true;
@@ -358,7 +367,8 @@ namespace DreamMachine.Vision
                 var acFragments = seq.Frames.Select(fr => string.IsNullOrEmpty(fr.MusicalMotif) ? fr.AudioCue : fr.MusicalMotif).Distinct().ToList();
                 float sp = individual.Physiology != null ? individual.Physiology.Melatonin : 0.65f;
                 individual.EnsureDreams().RecordSleepDreamEpisode(
-                    individual, day, simMs, simMs + frameTotal * 250L, sp, possibilities, acFragments, queueExternalRender: false);
+                    individual, day, simMs, simMs + frameTotal * 250L, sp, possibilities, acFragments,
+                    constructedFrames: seq.Frames);
             }
 
             return seq;
