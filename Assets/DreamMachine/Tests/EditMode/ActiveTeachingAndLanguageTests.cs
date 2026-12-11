@@ -115,6 +115,29 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void SleepRehearsesAcousticIdentityWithoutPromotingAnArchivedTranscript()
+        {
+            var world = CreateWorld();
+            var child = world.Find("son");
+            uint signature = PhonemeWordCodec.ComputeWordSignature("dax");
+            var cue = new SensoryFeatureCue(.78f, .26f, .20f, .35f, .10f);
+            for (int i = 0; i < 5; i++)
+                child.State.Lexicon.ObserveGroundedUtterance(i, signature, .9f, cue, true,
+                    debugHint: "archived mentor transcript");
+            world.ConsolidateNightLearning();
+
+            Assert.That(child.State.Lexicon.FindBySignature(signature).DebugHint,
+                Is.EqualTo("archived mentor transcript"));
+            var unit = child.State.LinguisticAtlas.Nodes[$"word:sig_{signature}"];
+            Assert.That(unit.Label, Is.EqualTo($"sig_{signature}"));
+            Assert.That(unit.Comprehension, Is.Zero);
+            var memory = child.State.Library.GetOrNull($"lang:grounded:{signature}");
+            Assert.That(memory.Statement, Does.Not.Contain("archived mentor transcript"));
+            foreach (var appendix in memory.Appendices)
+                Assert.That(appendix.Evidence, Does.Not.Contain("archived mentor transcript"));
+        }
+
+        [Test]
         public void LearnerSelfEvaluationImprovesStrategyAutonomouslyAndBeatsFrozenBaseline()
         {
             var adaptiveWorld = CreateWorld(91);

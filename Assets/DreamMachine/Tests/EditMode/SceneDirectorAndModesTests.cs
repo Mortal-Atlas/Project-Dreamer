@@ -40,9 +40,11 @@ namespace DreamMachine.Tests
             Assert.AreEqual(1, report.SimulatedEpisodesExecuted);
             Assert.AreEqual(1, report.AttributedBackgroundEpisodes);
             Assert.AreEqual(2, report.ExecutedActionCount);
-            Assert.IsTrue(report.EarnedCompetencyIds.Contains("comp-continuity"));
-            Assert.IsFalse(report.EarnedCompetencyIds.Contains("comp-lecture"), "Non-lived episodes must not grant firsthand lived competency.");
-            Assert.AreEqual(ExperienceOrigin.Lived, arthur.Library.GetOrNull("prior:lived:ep-circuit-practice").Origin);
+            Assert.IsEmpty(report.EarnedCompetencyIds, "Neither practice nor testimony can award unassessed competence.");
+            BeliefRecord practice = arthur.Library.GetOrNull("prior:lived:ep-circuit-practice");
+            Assert.AreEqual(ExperienceOrigin.Lived, practice.Origin);
+            StringAssert.DoesNotContain("measured-drop", practice.Statement);
+            Assert.IsTrue(practice.Appendices.Any(entry => entry.Evidence.Contains("action=")));
             Assert.AreEqual(ExperienceOrigin.ExternalCommunicated, arthur.Library.GetOrNull("prior:attr:ep-audio-lecture").Origin);
 
             // Arrival check succeeds for festival after developmental progression.
@@ -68,6 +70,26 @@ namespace DreamMachine.Tests
             Assert.AreEqual(arthurFingerprint, arthur.Navigation.BirthSeed.Fingerprint);
             Assert.IsNotNull(arthur.Library.GetOrNull("prior:lived:ep-circuit-practice"));
             Assert.GreaterOrEqual(arthur.Library.Count, arthurRecordsBeforeStation);
+        }
+
+        [Test]
+        public void AcceleratedHistoryWithNoAffordancesCannotRecordLivedPractice()
+        {
+            var episode = new FoundationEpisode(
+                "ep-no-affordance", 1.0, FoundationSource.Lived, "curriculum",
+                "pick up a cup", "cup lifted", Array.Empty<string>());
+            var foundation = new DevelopmentalFoundation(
+                "son", 18.0, new[] { episode }, Array.Empty<FoundationCompetency>());
+            SceneWorldBuilder.BuildWorld(FunctionalScenarios.BuildUniversityFestivalSpec(), out var cast);
+            AgentPersistentState arthur = cast["son"];
+
+            var report = DevelopmentalHistoryRunner.RunAcceleratedHistory(
+                arthur, foundation, new FunctionalUniverseEngine(new UniverseWorldState()));
+
+            Assert.AreEqual(0, report.ExecutedActionCount);
+            Assert.AreEqual(0, report.SimulatedEpisodesExecuted);
+            Assert.IsNull(arthur.Library.GetOrNull("prior:lived:ep-no-affordance"));
+            Assert.IsEmpty(report.EarnedCompetencyIds);
         }
 
         [Test]

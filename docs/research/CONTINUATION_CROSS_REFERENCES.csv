@@ -1,0 +1,54 @@
+Domain,Requested candidate,Base IDs matched by name
+Neural and cognitive,Brian2,D067
+Neural and cognitive,NGC-Learn,D079
+Neural and cognitive,Nengo,D070
+Neural and cognitive,NEST,D069
+Neural and cognitive,NetPyNE,D078
+Neural and cognitive,FlyWire,D072
+Neural and cognitive,FlyGym,D074
+Neural and cognitive,NeuroMechFly,D074
+Neural and cognitive,Avalanche,D088
+Neural and cognitive,Monty,D087
+Neural and cognitive,DreamCoder,D106
+Neural and cognitive,PySR,D107
+Neural and cognitive,PySINDy,D108
+Neural and cognitive,Soar,D092
+Neural and cognitive,OpenNARS,D094
+Neural and cognitive,IMGEP,D097
+Neural and cognitive,CURIOUS,D100
+Robotics and embodiment,OpenPI,D264
+Robotics and embodiment,MuJoCo,D001 D013 D014 D032
+Robotics and embodiment,MyoSuite,D015
+Robotics and embodiment,SCONE,D021
+Robotics and embodiment,LeRobot,D256
+Robotics and embodiment,ToddlerBot,D009
+Robotics and embodiment,Unitree,D001
+Robotics and embodiment,GR00T WholeBodyControl,D010
+Robotics and embodiment,SONIC,D010 D011
+Robotics and embodiment,ProtoMotions,D012
+Robotics and embodiment,ManiSkill,D031
+Language and sensory,Kokoro,D060
+Language and sensory,Piper,D059
+Language and sensory,Pink Trombone,D057
+Language and sensory,VocalTractLab,D058
+Language and sensory,CARFAC,D056
+Language and sensory,Brian2Hears,D055
+Language and sensory,music21,D064
+Language and sensory,MusPy,D065
+Language and sensory,FluidSynth,D063
+Social intelligence and education,FAtiMA Toolkit,D116
+Social intelligence and education,Neighborly,D117
+Social intelligence and education,SocialAI,D126
+Social intelligence and education,Talk of the Town,D119
+Social intelligence and education,ScienceWorld,D178
+Social intelligence and education,OpenSpiel,D181
+Living world,OpenAlea,D157
+Living world,Madingley,D161
+Living world,GAMA,D202
+Living world,Mesa,D132
+Physical reference,Cantera,D163
+Physical reference,Modelica,D155
+Physical reference,FMPy,D259
+Physical reference,Pulse,D189
+Physical reference,COBRApy,D194
+Physical reference,PhysiCell,D192

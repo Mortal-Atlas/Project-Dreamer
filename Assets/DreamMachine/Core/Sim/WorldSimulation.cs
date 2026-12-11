@@ -489,7 +489,7 @@ namespace DreamMachine.Sim
                         for (int w = 0; w < wordSigs.Length; w++)
                         {
                             child.State.Lexicon.ObserveGroundedUtterance(TickCount, wordSigs[w], heardLevel,
-                                cue, true, distractors, utt.Text);
+                                cue, true, distractors);
                         }
                     }
                 }
@@ -836,16 +836,16 @@ namespace DreamMachine.Sim
                 for (int w = 0; w < words.Count; w++)
                 {
                     var word = words[w];
-                    acousticHints.Add(word.DebugHint ?? word.PhonemeSignature.ToString());
+                    string label = "sig_" + word.PhonemeSignature.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    acousticHints.Add(label);
                     child.State.Library.NoteIdea($"hyp:word:{word.PhonemeSignature}",
-                        $"Rehearsed acoustic pattern sig={word.PhonemeSignature} ({word.DebugHint}) co={word.CoOccurrences}",
+                        $"Rehearsed acoustic pattern sig={word.PhonemeSignature} co={word.CoOccurrences}",
                         word.EvidenceWeight, TickCount, "library-II-language-replay");
                     child.State.Library.AppendExperience($"lang:grounded:{word.PhonemeSignature}",
                         $"Grounded acoustic-feature cluster sig={word.PhonemeSignature} (co={word.CoOccurrences}, spec={word.Specificity:0.00})",
-                        FormattableString.Invariant($"day={DayIndex + 1}, hint={word.DebugHint}, round={word.Prototype.Roundness:0.00}, ev={word.EvidenceWeight:0.00}"),
+                        FormattableString.Invariant($"day={DayIndex + 1}, round={word.Prototype.Roundness:0.00}, ev={word.EvidenceWeight:0.00}"),
                         word.EvidenceWeight * word.Specificity, TickCount, "grounded-language-consolidation");
 
-                    string label = string.IsNullOrEmpty(word.DebugHint) ? ("sig_" + word.PhonemeSignature) : word.DebugHint;
                     atlas.ObserveWordOrUnit(
                         unitId: "word:" + label,
                         label: label,
@@ -853,7 +853,7 @@ namespace DreamMachine.Sim
                         contextTag: "sleep-consolidation",
                         meaningKey: label,
                         multimodalCueSummary: FormattableString.Invariant($"sig={word.PhonemeSignature}; round={word.Prototype.Roundness:0.00}"),
-                        verifiedGroundedOutcome: word.Specificity >= 0.4f,
+                        verifiedGroundedOutcome: false,
                         emotionalValence: child.State.Emotions != null ? child.State.Emotions.Valence : 0f,
                         provenance: ExperienceOrigin.Lived,
                         timestampMs: CoordinateMilliseconds,

@@ -16,6 +16,7 @@ namespace DreamMachine.Universe
         public double FinalAgeYears;
         public HistoryOrigin ProvenanceOrigin = HistoryOrigin.AcceleratedSimulated;
         public string QualificationNote = "";
+        // Independent retention and transfer assessments are required before awarding these.
         public readonly List<string> EarnedCompetencyIds = new List<string>();
     }
 
@@ -40,16 +41,10 @@ namespace DreamMachine.Universe
             var orderedEpisodes = new List<FoundationEpisode>(foundation.Episodes);
             orderedEpisodes.Sort((a, b) => a.AgeYears.CompareTo(b.AgeYears));
 
-            var executedEpisodeIds = new HashSet<string>(StringComparer.Ordinal);
             var report = new PriorLifeRunReport
             {
                 AgentId = squire.AgentId,
-                FinalAgeYears = foundation.AgeYears,
-                ProvenanceOrigin = HistoryOrigin.AcceleratedSimulated,
-                QualificationNote = string.Format(
-                    CultureInfo.InvariantCulture,
-                    "Bounded accelerated developmental history ({0} simulated episodes executed up to {1:0.0}y); distinct from continuous real-time lifetime.",
-                    orderedEpisodes.Count, foundation.AgeYears)
+                ProvenanceOrigin = HistoryOrigin.AcceleratedSimulated
             };
 
             double currentAgeYears = squire.Physiology.AgeDays / 365.0;
@@ -67,23 +62,31 @@ namespace DreamMachine.Universe
                 trainingEnv.AdvanceFixedStep(0.05);
                 if (ep.Source == FoundationSource.Lived)
                 {
+                    var actionEvidence = new List<string>();
                     for (int s = 0; s < stepsPerEpisode; s++)
                     {
                         trainingEnv.AdvanceFixedStep(0.05);
-                        UniverseCognitiveRunner.StepSquireDecision(squire, trainingEnv, ep.Event, "developmental-history");
+                        ActionExecutionResult result = UniverseCognitiveRunner.StepSquireDecision(
+                            squire, trainingEnv, ep.Event, "developmental-history");
+                        if (result.ActionId <= 0) continue;
                         report.ExecutedActionCount++;
+                        actionEvidence.Add(string.Format(
+                            CultureInfo.InvariantCulture, "action={0},status={1}", result.ActionId, result.Status));
                     }
+
+                    if (actionEvidence.Count == 0) continue;
+
                     squire.Library.AppendExperience(
                         "prior:lived:" + ep.Id,
-                        ep.Event + " -> " + (string.IsNullOrEmpty(ep.Outcome) ? "practiced" : ep.Outcome),
-                        "accelerated-simulated;ageYears=" + ep.AgeYears.ToString("0.00", CultureInfo.InvariantCulture) + ";src=" + ep.SourceRecord,
+                        "Practiced " + ep.Event,
+                        "accelerated-simulated;ageYears=" + ep.AgeYears.ToString("0.00", CultureInfo.InvariantCulture)
+                            + ";src=" + ep.SourceRecord + ";" + string.Join(";", actionEvidence),
                         0.72f,
                         (int)Math.Min(int.MaxValue, trainingEnv.State.Clock.TickIndex),
                         "accelerated-history:" + ep.SourceRecord,
                         ExperienceOrigin.Lived,
                         "accelerated-simulated|" + ep.Id);
                     report.SimulatedEpisodesExecuted++;
-                    executedEpisodeIds.Add(ep.Id);
                 }
                 else
                 {
@@ -125,13 +128,11 @@ namespace DreamMachine.Universe
                 squire.Day = (int)Math.Round(squire.Physiology.AgeDays);
             }
 
-            // Competencies are credited only when backed by an executed Lived episode.
-            for (int c = 0; c < foundation.Competencies.Count; c++)
-            {
-                FoundationCompetency comp = foundation.Competencies[c];
-                if (executedEpisodeIds.Contains(comp.EvidenceEpisode))
-                    report.EarnedCompetencyIds.Add(comp.Id);
-            }
+            report.FinalAgeYears = squire.Physiology.AgeDays / 365.0;
+            report.QualificationNote = string.Format(
+                CultureInfo.InvariantCulture,
+                "Accelerated commissioning at age {0:0.0}y with {1} executed episodes and {2} attributed background episodes. Competence assessment pending.",
+                report.FinalAgeYears, report.SimulatedEpisodesExecuted, report.AttributedBackgroundEpisodes);
 
             trainingEnv.State.AppendEvent(
                 trainingEnv.GetActorLocation(squire.AgentId),

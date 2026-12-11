@@ -214,6 +214,7 @@ namespace DreamMachine.Wetware
         int _cursor;
         float[] _readout = new float[0];
         public string PathLoaded = "";
+        public int CurrentSpikeCount { get; private set; }
 
         public string Kind { get { return "replay-file"; } }
 
@@ -252,6 +253,7 @@ namespace DreamMachine.Wetware
 
         public void Step(float dt, float[] input)
         {
+            CurrentSpikeCount = 0;
             if (Rows.Count == 0)
             {
                 _readout = new float[0];
@@ -263,6 +265,8 @@ namespace DreamMachine.Wetware
             int take = Math.Min(4, rates);
             _readout = new float[take];
             for (int i = 0; i < take; i++) _readout[i] = row[1 + i];
+            for (int i = 5; i < Math.Min(row.Length, 9); i++)
+                if (row[i] > 0f) CurrentSpikeCount++;
             _cursor++;
             if (_cursor >= Rows.Count) _cursor = 0;
         }
