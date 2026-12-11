@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using DreamMachine.Body;
 using DreamMachine.Development;
 using DreamMachine.Mind;
 using DreamMachine.Social;
@@ -41,6 +42,7 @@ namespace DreamMachine.Sim
         const int MaxCheckpointBytes = 64 * 1024 * 1024;
         const uint ConversationTrailerMagic = 0x434F4E56u; // "CONV"
         const uint S612TrailerMagic = 0x32313653u; // "S612"
+        const uint VocalConditionTrailerMagic = 0x564F434Cu; // "VOCL"
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
 
@@ -147,6 +149,22 @@ namespace DreamMachine.Sim
                 writer.Write(S612TrailerMagic);
                 WriteS612Trailer(writer);
             }
+            if (Skeleton != null && TickCount > 0)
+            {
+                writer.Write(VocalConditionTrailerMagic);
+                for (int i = 0; i < FamilySeats.Count; i++)
+                {
+                    writer.Write(_vocalFatigue[i]);
+                    writer.Write(_vocalSoreness[i]);
+                    var shape = Skeleton.Voices[i].Shape;
+                    writer.Write(shape.TonguePosition);
+                    writer.Write(shape.TongueDiameter);
+                    writer.Write(shape.Lips);
+                    writer.Write(shape.Velum);
+                    writer.Write(shape.GlottalTension);
+                    writer.Write(shape.PitchHz);
+                }
+            }
             byte[] bytes = payload.ToArray();
             using var envelope = new MemoryStream();
             using var manifest = new BinaryWriter(envelope);
@@ -209,6 +227,28 @@ namespace DreamMachine.Sim
                         world.Conversation.ReadCheckpoint(payload);
                     else if (maybeMagic == S612TrailerMagic)
                         world.ReadS612Trailer(payload);
+                    else if (maybeMagic == VocalConditionTrailerMagic)
+                    {
+                        if (world.Skeleton == null) throw new InvalidDataException("Missing vocal anatomy.");
+                        for (int i = 0; i < FamilySeats.Count; i++)
+                        {
+                            float fatigue = payload.ReadSingle(), soreness = payload.ReadSingle();
+                            if (!(fatigue >= 0f && fatigue <= 1f && soreness >= 0f && soreness <= 1f))
+                                throw new InvalidDataException("Invalid vocal condition.");
+                            world._vocalFatigue[i] = fatigue;
+                            world._vocalSoreness[i] = soreness;
+                            world.Skeleton.Voices[i].Shape = new TractShape
+                            {
+                                TonguePosition = ReadVocalFloat(payload),
+                                TongueDiameter = ReadVocalFloat(payload),
+                                Lips = ReadVocalFloat(payload),
+                                Velum = ReadVocalFloat(payload),
+                                GlottalTension = ReadVocalFloat(payload),
+                                PitchHz = ReadVocalFloat(payload)
+                            };
+                            world.Skeleton.Voices[i].ApplyCommand(ref world.Skeleton.Mouths[i]);
+                        }
+                    }
                     else
                         throw new InvalidDataException("Unexpected trailing checkpoint data.");
                 }
@@ -221,6 +261,12 @@ namespace DreamMachine.Sim
             {
                 throw new InvalidDataException("Invalid world checkpoint.", error);
             }
+        }
+
+        static float ReadVocalFloat(BinaryReader reader)
+        {
+            float value = reader.ReadSingle();
+            return float.IsFinite(value) ? value : throw new InvalidDataException("Invalid vocal articulation.");
         }
 
         static WorldSimulation ReadCheckpoint(BinaryReader reader)

@@ -77,7 +77,8 @@ namespace DreamMachine.UnityBridge
             for (int i = 0; i < seats; i++)
             {
                 Vector3 point = VoicePoint(i);
-                var size = VoiceSize.FromRig(home.Motors[i].Rig);
+                VocalIdentity profile = _sim.ReadVocalIdentity(i);
+                var size = profile.Tract;
                 InfantState infant = i >= FamilySeats.Son ? _sim.GetInfantStateBySeat(i) : null;
                 bool crying = infant != null && infant.MotorCommand.IsCrying && infant.CryIntensity > 0.18f;
                 float loud = 0f;
@@ -99,10 +100,10 @@ namespace DreamMachine.UnityBridge
                     if (i <= FamilySeats.Mother && !string.IsNullOrWhiteSpace(activeUtterance.Text))
                     {
                         EnsureMentorSpeechPlayer();
-                        var gender = i == FamilySeats.Mother ? SpeechGenderHint.Female : SpeechGenderHint.Male;
+                        var gender = profile.Sex == DreamMachine.Social.Sex.Female ? SpeechGenderHint.Female : SpeechGenderHint.Male;
                         _mentorSpeech.RequestUtterance(
                             activeUtterance.SequenceId, i, SeatDisplayName(i), gender,
-                            activeUtterance.Text, _sim.SimSeconds, point);
+                            activeUtterance.Text, _sim.SimSeconds, point, profile.Cadence);
                         if (activeUtterance.SequenceId != _lastSpeechTelemetrySeq)
                         {
                             _lastSpeechTelemetrySeq = activeUtterance.SequenceId;
@@ -130,7 +131,7 @@ namespace DreamMachine.UnityBridge
                     float u = ttsSpeakingThisSeat
                         ? _mentorSpeech.ActiveUtteranceProgress
                         : Mathf.Clamp01((_sim.SimSeconds - activeUtterance.StartSimSeconds) / Mathf.Max(0.25f, activeUtterance.DurationSec));
-                    ApplyPhonemeArticulation(ref frame, activeUtterance, u, size);
+                    ApplyPhonemeArticulation(ref frame, activeUtterance, u, size, profile.Expressiveness);
                     if (ttsSpeakingThisSeat)
                     {
                         frame.Loudness = 0f; // Keep audio muted on Pink Trombone channel while visual jaw/lip track TTS progress
@@ -145,7 +146,8 @@ namespace DreamMachine.UnityBridge
                     frame.LipOpening = 0.78f;
                     frame.TonguePosition = 0.42f + 0.08f * wail;
                     frame.TongueDiameter = 0.76f;
-                    frame.PitchHz = 415f + 55f * Mathf.Clamp01(infant.CryIntensity) + 22f * wail;
+                    frame.PitchHz = Mathf.Clamp(size.RestPitchHz + 45f * Mathf.Clamp01(infant.CryIntensity) + 22f * wail,
+                        profile.MinPitchHz, profile.MaxPitchHz);
                     frame.Tenseness = 0.68f;
                     frame.Noise = 0.08f;
                 }
@@ -154,6 +156,9 @@ namespace DreamMachine.UnityBridge
                     HolidayMelody.Apply(home.HolidaySongId, _sim.SimSeconds, ref frame);
                     frame.Loudness = loud * Mathf.Clamp01(rig.MusicVolume);
                 }
+                frame.PitchHz = Mathf.Clamp(frame.PitchHz, profile.MinPitchHz, profile.MaxPitchHz);
+                frame.Tenseness = Mathf.Clamp01(frame.Tenseness + (profile.FoldTension - .58f));
+                frame.Loudness *= profile.RespiratoryEfficiency * (1f - .22f * profile.Fatigue);
                 rig.SetVoice(i, frame, point);
             }
 
@@ -323,15 +328,14 @@ namespace DreamMachine.UnityBridge
         static string SeatDisplayName(int seat) =>
             seat == 0 ? "Merlin" : seat == 1 ? "Marie" : seat == 2 ? "Arthur" : seat == NeighborSpeechSeat ? "Robin" : "Alice";
 
-        static void ApplyPhonemeArticulation(ref VoiceParams frame, in SpeechUtterance utt, float u, in TractScale size)
+        static void ApplyPhonemeArticulation(ref VoiceParams frame, in SpeechUtterance utt, float u,
+            in TractScale size, float expressiveness = 1f)
         {
             byte[] phonemes = utt.Phonemes;
             byte tok = phonemes != null && phonemes.Length > 0
                 ? phonemes[Mathf.Clamp((int)(u * phonemes.Length), 0, phonemes.Length - 1)]
                 : (byte)1;
 
-            float baseHz = utt.SpeakerSeat == FamilySeats.Father ? 132f :
-                utt.SpeakerSeat == FamilySeats.Mother ? 224f : size.RestPitchHz;
             float inflection = utt.Prosody switch
             {
                 SpeechProsody.Encouraging => Mathf.Sin(u * Mathf.PI) * 24f + u * 16f,
@@ -340,7 +344,7 @@ namespace DreamMachine.UnityBridge
                 SpeechProsody.Calm => -8f * u,
                 _ => Mathf.Sin(u * Mathf.PI * 2f) * 12f
             };
-            frame.PitchHz = Mathf.Clamp(baseHz + inflection, 75f, 520f);
+            frame.PitchHz = Mathf.Clamp(size.RestPitchHz + inflection * expressiveness, 75f, 520f);
             frame.Tenseness = 0.64f;
 
             if (tok == 0)

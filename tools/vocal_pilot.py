@@ -28,7 +28,7 @@ def guard_memory(stop):
         stop.wait(.2)
 
 
-def render(engine, root, out):
+def render(engine, root, out, speaker=None):
     started = time.perf_counter()
     if engine == "kokoro":
         import onnxruntime as ort
@@ -47,11 +47,14 @@ def render(engine, root, out):
                                        data_path=espeakng_loader.get_data_path()))
 
         def synthesize(text, tempo, path):
-            samples, rate = voice.create(text, voice="af_heart", speed=tempo)
+            samples, rate = voice.create(text, voice="am_michael" if speaker == "merlin" else "af_heart",
+                                         speed=tempo)
             save_pcm(path, np.clip(samples * 32767, -32768, 32767).astype("<i2"), rate)
     else:
         from piper_tts import PiperVoice, SynthesisConfig
-        model = root / "ljspeech-en_US-ljspeech-medium.onnx"
+        model = root / ("en_US-ryan-medium.onnx" if speaker == "merlin" else
+                        "en_US-ljspeech-medium.onnx" if speaker == "marie" else
+                        "ljspeech-en_US-ljspeech-medium.onnx")
         voice = PiperVoice.load(model, use_cuda=False)
 
         def synthesize(text, tempo, path):
@@ -59,10 +62,11 @@ def render(engine, root, out):
                 voice.synthesize_wav(text, file, syn_config=SynthesisConfig(length_scale=1 / tempo))
 
     load_seconds = time.perf_counter() - started
+    stem = f"{engine}-{speaker}" if speaker else engine
     rows = []
     for label, tempo in (("reference", 1.0), ("slower", .85)):
         for i, text in enumerate(UTTERANCES):
-            path = out / f"{engine}-{label}-{i}.wav"
+            path = out / f"{stem}-{label}-{i}.wav"
             started = time.perf_counter()
             synthesize(text, tempo, path)
             elapsed = time.perf_counter() - started
@@ -75,7 +79,7 @@ def render(engine, root, out):
                              rms=float(rms), clipped_samples=int(np.count_nonzero(
                                  (pcm == -32768) | (pcm == 32767)))))
     memory = psutil.Process().memory_info()
-    (out / f"{engine}.json").write_text(json.dumps(dict(
+    (out / f"{stem}.json").write_text(json.dumps(dict(
         load_seconds=load_seconds, peak_rss_mib=memory.peak_wset / 1024**2,
         samples=rows), indent=2), encoding="utf-8")
 
@@ -128,6 +132,7 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=("kokoro", "piper", "recognize"))
     parser.add_argument("assets", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--speaker", choices=("merlin", "marie"))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
@@ -138,6 +143,6 @@ if __name__ == "__main__":
         if args.mode == "recognize":
             recognize(args.assets, args.output)
         else:
-            render(args.mode, args.assets, args.output)
+            render(args.mode, args.assets, args.output, args.speaker)
     finally:
         stop.set()

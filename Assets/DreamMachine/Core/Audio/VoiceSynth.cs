@@ -1,9 +1,50 @@
 using System;
 using System.Threading;
 using DreamMachine.Body;
+using DreamMachine.Social;
 
 namespace DreamMachine.Audio
 {
+    /// <summary>Individual anatomy and current vocal condition. Stable traits derive from the saved person and birth seed.</summary>
+    public readonly struct VocalIdentity
+    {
+        public readonly Sex Sex;
+        public readonly float DevelopmentDays, FoldLengthMetres, FoldTension, MinPitchHz, MaxPitchHz;
+        public readonly float ResonanceHz, Timbre, Cadence, Expressiveness, BreathsPerMinute, RespiratoryEfficiency;
+        public readonly float Fatigue, Soreness;
+        public readonly string Accent;
+        public readonly TractScale Tract;
+        public readonly TractShape Articulation;
+
+        public VocalIdentity(Sex sex, int seed, float age, TractScale anatomy, TractShape articulation,
+            float breaths, float efficiency, float fatigue, float soreness)
+        {
+            Sex = sex;
+            DevelopmentDays = age;
+            Articulation = articulation;
+            Fatigue = fatigue;
+            Soreness = soreness;
+            BreathsPerMinute = breaths;
+            RespiratoryEfficiency = efficiency;
+            Accent = "en-US";
+            float individual = (unchecked((uint)seed * 2654435761u) >> 24) / 255f - .5f;
+            float puberty = Math.Clamp((age / HumanoidAnatomy.AdultAgeDays - .62f) / .34f, 0f, 1f);
+            bool male = sex == Sex.Male;
+            float adultPitch = male ? 132f : 224f;
+            float pitch = (anatomy.RestPitchHz * (1f - puberty) + adultPitch * puberty) * (1f + .18f * individual);
+            float length = anatomy.LengthMetres * (1f + .08f * individual + (male ? .03f : -.10f) * puberty);
+            Tract = new TractScale(anatomy.BodySize, length, pitch);
+            FoldLengthMetres = .004f + (male ? .013f : .008f) * puberty + .001f * individual;
+            FoldTension = .58f + .10f * individual + .10f * soreness;
+            MinPitchHz = pitch * .76f;
+            MaxPitchHz = pitch * 1.39f;
+            ResonanceHz = 343f / (4f * length);
+            Timbre = .50f + .24f * individual;
+            Cadence = 1f + .12f * individual - .16f * fatigue - .10f * (1f - efficiency);
+            Expressiveness = .82f + .20f * individual - .20f * soreness;
+        }
+    }
+
     /// <summary>One render frame. Plain floats so the audio thread can copy it without sharing a mouth array.</summary>
     public struct VoiceParams
     {

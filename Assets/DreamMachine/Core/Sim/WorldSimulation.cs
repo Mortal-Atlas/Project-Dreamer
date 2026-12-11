@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using DreamMachine.Affect;
+using DreamMachine.Audio;
 using DreamMachine.Body;
 using DreamMachine.Development;
 using DreamMachine.Elements;
@@ -1039,8 +1040,39 @@ namespace DreamMachine.Sim
             }
             Skeleton?.Step(this, night);
             Conversation.StepAutoConversation(this, night);
+            StepVocalCondition();
             StepDevelopmentAndPlay(night);
             StepLiveLanguageMusicAndCulture(night);
+        }
+
+        readonly float[] _vocalFatigue = new float[FamilySeats.Count];
+        readonly float[] _vocalSoreness = new float[FamilySeats.Count];
+
+        public VocalIdentity ReadVocalIdentity(int seat)
+        {
+            if (seat < FamilySeats.Father || seat >= FamilySeats.Count || Skeleton == null || Home == null)
+                throw new ArgumentOutOfRangeException(nameof(seat));
+            var person = Population.Find(Home.PersonId(seat));
+            var rig = Skeleton.Motors[seat].Rig;
+            var child = seat >= FamilySeats.Son ? Find(person.Id) : null;
+            return new VocalIdentity(person.Sex, person.BirthSeed, rig.DevelopmentDays, VoiceSize.FromRig(rig),
+                Skeleton.Voices[seat].Shape, child?.Body.BreathingRate ?? 15f,
+                child?.Body.BreathingEfficiency ?? 1f, _vocalFatigue[seat], _vocalSoreness[seat]);
+        }
+
+        void StepVocalCondition()
+        {
+            if (Home == null) return;
+            bool speaking = Conversation.TryGetActive(SimSeconds, out SpeechUtterance speech);
+            for (int seat = FamilySeats.Father; seat < FamilySeats.Count; seat++)
+            {
+                var infant = seat >= FamilySeats.Son ? GetInfantStateBySeat(seat) : null;
+                float load = speaking && speech.SpeakerSeat == seat ? speech.Loudness : 0f;
+                if (infant != null && infant.MotorCommand.IsCrying) load = Math.Max(load, infant.CryIntensity);
+                _vocalFatigue[seat] = Math.Clamp(_vocalFatigue[seat] + Dt * (load * .035f - .007f), 0f, 1f);
+                _vocalSoreness[seat] = Math.Clamp(_vocalSoreness[seat] +
+                    Dt * (Math.Max(0f, _vocalFatigue[seat] - .45f) * load * .02f - .002f), 0f, 1f);
+            }
         }
 
         /// <summary>

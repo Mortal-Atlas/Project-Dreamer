@@ -10,6 +10,59 @@ namespace DreamMachine.Tests.EditMode
     public class MentorSpeechAndPersistenceTests
     {
         [Test]
+        public void PiperRejectsAnOppositeVoiceOrMissingVoiceWithoutStartingAProcess()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "dreamer-identity-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string ryan = Path.Combine(dir, "en_US-ryan-medium.onnx");
+                string missing = Path.Combine(dir, "en_US-ljspeech-medium.onnx");
+                File.WriteAllText(ryan, "placeholder");
+                File.WriteAllText(ryan + ".json", "{}");
+                foreach (string female in new[] { ryan, missing })
+                {
+                    var backend = new PiperSpeechBackend(typeof(PiperSpeechBackend).Assembly.Location, ryan, female);
+                    Assert.That(backend.IsAvailable, Is.True);
+                    var result = backend.Synthesize(new SpeechRequest
+                    {
+                        SpeakerSeat = FamilySeats.Mother, Gender = SpeechGenderHint.Female, Text = "Hello."
+                    }, dir);
+                    Assert.That(result.Success, Is.False);
+                    Assert.That(result.Error, Does.Contain("en_US-ljspeech-medium"));
+                    Assert.That(result.CachedWavPath, Is.Empty);
+                }
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        [Test]
+        public void VocalIdentityRestoresIndividualAnatomyArticulationAndFatigue()
+        {
+            var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, 37);
+            Assert.That(sim.EnableHouseholdLife(), Is.True);
+            sim.Conversation.Emit(0, 0f, FamilySeats.Father, FamilySeats.Mother,
+                UtteranceKind.MentorToMentor, SpeechProsody.Warm, "I can put the kettle on.");
+            sim.RunTicks(15);
+            var merlin = sim.ReadVocalIdentity(FamilySeats.Father);
+            var marie = sim.ReadVocalIdentity(FamilySeats.Mother);
+            Assert.That(merlin.Tract.RestPitchHz, Is.LessThan(marie.Tract.RestPitchHz));
+            Assert.That(merlin.Fatigue, Is.GreaterThan(0f));
+            Assert.That(MentorVoiceAssignments.KokoroVoice(SpeechGenderHint.Male), Is.EqualTo("am_michael"));
+            Assert.That(MentorVoiceAssignments.KokoroVoice(SpeechGenderHint.Female), Is.EqualTo("af_heart"));
+            var restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
+            for (int i = 0; i < FamilySeats.Count; i++)
+            {
+                var before = sim.ReadVocalIdentity(i);
+                var after = restored.ReadVocalIdentity(i);
+                Assert.That(after.Sex, Is.EqualTo(before.Sex));
+                Assert.That(after.Tract.RestPitchHz, Is.EqualTo(before.Tract.RestPitchHz));
+                Assert.That(after.Articulation.PitchHz, Is.EqualTo(before.Articulation.PitchHz));
+                Assert.That(after.Fatigue, Is.EqualTo(before.Fatigue));
+            }
+        }
+
+        [Test]
         public void OfflineMentorSpeech_SynthesizesDistinctAudibleMerlinAndMarieWavsWithCaching()
         {
             string cacheDir = Path.Combine(Path.GetTempPath(), "dreamer-speech-test-" + Guid.NewGuid().ToString("N"));
@@ -31,7 +84,7 @@ namespace DreamMachine.Tests.EditMode
                     SpeakerSeat = 1,
                     SpeakerName = "Marie",
                     Gender = SpeechGenderHint.Female,
-                    Text = "Yes, let us give them space to try.",
+                    Text = "Look how steadily Arthur explores today.",
                     VoiceProfile = "marie"
                 };
 

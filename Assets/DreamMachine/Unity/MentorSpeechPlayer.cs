@@ -16,7 +16,7 @@ namespace DreamMachine.UnityBridge
     {
         public readonly MentorSpeechTelemetry Telemetry = new MentorSpeechTelemetry();
         public readonly MentorSpeechQueueState Queue = new MentorSpeechQueueState();
-        public IMentorSpeechBackend Backend = MentorSpeechBackendSelector.SelectDefault();
+        public IMentorSpeechBackend Backend;
 
         string _cacheDir;
         AudioSource _source;
@@ -35,6 +35,7 @@ namespace DreamMachine.UnityBridge
 
         void Awake()
         {
+            Backend ??= MentorSpeechBackendSelector.SelectDefault(Path.Combine(Application.persistentDataPath, "DHVE"));
             _cacheDir = Path.Combine(Application.persistentDataPath, "speech-cache");
             Telemetry.BackendKindLabel = Backend.BackendKind.ToString();
             Telemetry.LicenseLabel = Backend.LicenseClassification;
@@ -50,7 +51,8 @@ namespace DreamMachine.UnityBridge
             _source.volume = 0.85f;
         }
 
-        public void RequestUtterance(int sequenceId, int speakerSeat, string speakerName, SpeechGenderHint gender, string text, float simSeconds, Vector3 worldPos)
+        public void RequestUtterance(int sequenceId, int speakerSeat, string speakerName, SpeechGenderHint gender,
+            string text, float simSeconds, Vector3 worldPos, float cadence = 1f)
         {
             // Never route Squires through MentorSpeechPlayer; Squires remain strictly on Pink Trombone.
             if (speakerSeat >= 2 || sequenceId == _lastSequenceRequested || string.IsNullOrWhiteSpace(text)) return;
@@ -71,7 +73,8 @@ namespace DreamMachine.UnityBridge
                 Gender = gender,
                 Text = text,
                 SimSeconds = simSeconds,
-                VoiceProfile = gender == SpeechGenderHint.Female ? "marie" : "merlin"
+                VoiceProfile = MentorVoiceAssignments.Profile(gender),
+                Cadence = cadence
             };
 
             if (Queue.EnqueueRequest(req, Telemetry, out bool startWorker) && startWorker)
@@ -127,6 +130,7 @@ namespace DreamMachine.UnityBridge
             Telemetry.LastPeak = next.Peak;
             Telemetry.LastSampleRate = next.SampleRate;
             Telemetry.LastBackend = next.BackendName;
+            Telemetry.LastVoiceModel = next.VoiceModel;
             Telemetry.LastWavPath = next.CachedWavPath;
             Telemetry.LastError = "";
 

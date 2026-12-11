@@ -32,6 +32,31 @@ namespace DreamMachine.Audio
         public float SimSeconds;
         public float Loudness = 0.75f;
         public string VoiceProfile = "default";
+        public float Cadence = 1f;
+    }
+
+    public static class MentorVoiceAssignments
+    {
+        public static string Profile(SpeechGenderHint gender) => gender switch
+        {
+            SpeechGenderHint.Male => "merlin",
+            SpeechGenderHint.Female => "marie",
+            _ => "default"
+        };
+
+        public static string KokoroVoice(SpeechGenderHint gender) => gender switch
+        {
+            SpeechGenderHint.Male => "am_michael",
+            SpeechGenderHint.Female => "af_heart",
+            _ => ""
+        };
+
+        public static string PiperVoice(SpeechGenderHint gender) => gender switch
+        {
+            SpeechGenderHint.Male => "en_US-ryan-medium",
+            SpeechGenderHint.Female => "en_US-ljspeech-medium",
+            _ => ""
+        };
     }
 
     public sealed class SpeechResult
@@ -47,6 +72,7 @@ namespace DreamMachine.Audio
         public float DurationSec;
         public bool FromCache;
         public string BackendName = "";
+        public string VoiceModel = "";
         public string CachedWavPath = "";
         public string Text = "";
         public string Error = "";
@@ -84,6 +110,7 @@ namespace DreamMachine.Audio
         public string BackendKindLabel = "";
         public string LicenseLabel = "";
         public string LastBackend = "";
+        public string LastVoiceModel = "";
         public string LastWavPath = "";
         public string LastText = "";
         public string LastError = "";
@@ -307,6 +334,63 @@ namespace DreamMachine.Audio
 
     internal static class SpeechCacheSynthesizer
     {
+        internal static float BoundedCadence(float cadence)
+        {
+            if (float.IsNaN(cadence) || float.IsInfinity(cadence)) return 1f;
+            return MathF.Round(Math.Clamp(cadence, .75f, 1.25f) * 20f) / 20f;
+        }
+
+        internal static string LocalRuntimePath(string executable) => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Dreamer", "DHVE",
+            "runtime", "Scripts", executable);
+
+        internal static bool RunWavProcess(string executable, string arguments, string text,
+            string output, int timeoutMs, out string error)
+        {
+            string temp = output + ".tmp";
+            error = "";
+            try
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+                var start = new ProcessStartInfo
+                {
+                    FileName = executable, Arguments = arguments, UseShellExecute = false,
+                    CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true,
+                    StandardInputEncoding = new UTF8Encoding(false)
+                };
+                using var process = Process.Start(start);
+                if (process == null) { error = "Speech renderer did not start"; return false; }
+                string diagnostic = "";
+                process.ErrorDataReceived += (_, line) =>
+                {
+                    if (!string.IsNullOrWhiteSpace(line.Data))
+                        diagnostic = line.Data.Length > 240 ? line.Data.Substring(0, 240) : line.Data;
+                };
+                process.BeginErrorReadLine();
+                process.StandardInput.WriteLine(text ?? "");
+                process.StandardInput.Close();
+                if (!process.WaitForExit(timeoutMs))
+                {
+                    if (!process.HasExited) process.Kill();
+                    process.WaitForExit(1000);
+                    error = "Local speech renderer exceeded its synthesis budget";
+                    return false;
+                }
+                if (process.ExitCode != 0 || !File.Exists(temp) || new FileInfo(temp).Length < 64)
+                {
+                    process.WaitForExit();
+                    error = $"Local speech renderer failed (exit={process.ExitCode}) {diagnostic}".TrimEnd();
+                    return false;
+                }
+                PublishTempWavAtomically(temp, output);
+                return true;
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+        }
+
         public static SpeechResult ExecuteCached(
             IMentorSpeechBackend backend,
             SpeechRequest request,
@@ -431,7 +515,7 @@ namespace DreamMachine.Audio
                 "Add-Type -AssemblyName System.Speech; " +
                 "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; " +
                 "$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Name -like '*" + voiceHint + "*' } | Select-Object -First 1; " +
-                "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; " +
+                "if (!$v) { throw 'Requested voice gender is unavailable' }; $s.SelectVoice($v.VoiceInfo.Name); " +
                 "$s.Rate = 0; $s.Volume = 100; " +
                 "$s.SetOutputToWaveFile('" + safeOut + "'); " +
                 "$s.Speak('" + safeText + "'); " +
@@ -570,7 +654,7 @@ namespace DreamMachine.Audio
                 : Environment.GetEnvironmentVariable("DREAMER_PIPER_MALE_MODEL") ?? "";
             _femaleModelPath = !string.IsNullOrWhiteSpace(femaleModelPath)
                 ? femaleModelPath
-                : Environment.GetEnvironmentVariable("DREAMER_PIPER_FEMALE_MODEL") ?? _maleModelPath;
+                : Environment.GetEnvironmentVariable("DREAMER_PIPER_FEMALE_MODEL") ?? "";
             _license = Environment.GetEnvironmentVariable("DREAMER_PIPER_LICENSE") ??
                 "Local Piper (original MIT distribution; check installed executable and voice model terms)";
         }
@@ -590,58 +674,40 @@ namespace DreamMachine.Audio
                 };
             }
 
-            string model = request?.Gender == SpeechGenderHint.Female && File.Exists(_femaleModelPath)
-                ? _femaleModelPath
-                : _maleModelPath;
-            string modelIdentity = VoiceFileIdentity(model) + "|" + VoiceFileIdentity(model + ".json");
+            string model = request?.Gender switch
+            {
+                SpeechGenderHint.Male => _maleModelPath,
+                SpeechGenderHint.Female => _femaleModelPath,
+                _ => ""
+            };
+            string expected = MentorVoiceAssignments.PiperVoice(request?.Gender ?? SpeechGenderHint.Neutral);
+            if (!File.Exists(model) || string.IsNullOrEmpty(expected) ||
+                Path.GetFileNameWithoutExtension(model) != expected || !File.Exists(model + ".json"))
+            {
+                return new SpeechResult
+                {
+                    SequenceId = request?.SequenceId ?? 0,
+                    SessionGeneration = request?.SessionGeneration ?? 1,
+                    SpeakerSeat = request?.SpeakerSeat ?? -1,
+                    BackendName = BackendName,
+                    Text = request?.Text ?? "",
+                    Error = $"Piper requires the assigned {expected} voice and adjacent configuration"
+                };
+            }
+            float length = 1f / SpeechCacheSynthesizer.BoundedCadence(request.Cadence);
+            string tempo = length.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+            string modelIdentity = VoiceFileIdentity(model) + "|" + VoiceFileIdentity(model + ".json") + "|" + tempo;
             string err = "";
             SpeechResult res = SpeechCacheSynthesizer.ExecuteCached(this, request, cacheDir, wavPath =>
-            {
-                if (string.IsNullOrEmpty(model) || !File.Exists(model))
-                {
-                    err = "Piper voice model missing";
-                    return false;
-                }
-                string tempPath = wavPath + ".tmp";
-                var psi = new ProcessStartInfo
-                {
-                    FileName = _exePath,
-                    Arguments = $"--model \"{model}\" --output_file \"{tempPath}\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardInput = true,
-                    RedirectStandardError = true
-                };
-                using (var proc = Process.Start(psi))
-                {
-                    if (proc == null)
-                    {
-                        err = "Failed to launch piper";
-                        return false;
-                    }
-                    proc.BeginErrorReadLine();
-                    proc.StandardInput.WriteLine(request.Text ?? "");
-                    proc.StandardInput.Close();
-                    if (!proc.WaitForExit(10000))
-                    {
-                        if (!proc.HasExited) proc.Kill();
-                        err = "Piper exceeded the 10-second synthesis budget";
-                        return false;
-                    }
-                    if (proc.ExitCode != 0 || !File.Exists(tempPath) || new FileInfo(tempPath).Length < 64)
-                    {
-                        err = $"piper failed (exit={proc.ExitCode})";
-                        return false;
-                    }
-                }
-                SpeechCacheSynthesizer.PublishTempWavAtomically(tempPath, wavPath);
-                return true;
-            }, modelIdentity);
+                SpeechCacheSynthesizer.RunWavProcess(_exePath,
+                    $"\"--model\" \"{model}\" --output_file \"{wavPath}.tmp\" --length_scale {tempo}",
+                    request.Text, wavPath, 10000, out err), modelIdentity);
             if (!res.Success && !string.IsNullOrEmpty(err)) res.Error = err;
+            if (res.Success) res.VoiceModel = expected;
             return res;
         }
 
-        static string VoiceFileIdentity(string path)
+        internal static string VoiceFileIdentity(string path)
         {
             if (!File.Exists(path)) return "";
             var file = new FileInfo(path);
@@ -649,11 +715,65 @@ namespace DreamMachine.Audio
         }
     }
 
+    public sealed class KokoroSpeechBackend : IMentorSpeechBackend
+    {
+        readonly string _python, _bridge, _model, _voices;
+        public string BackendName => "KokoroLocalOnnx";
+        public SpeechBackendKind BackendKind => SpeechBackendKind.OpenSourceLocalBinary;
+        public string LicenseClassification => "Kokoro-82M Apache-2.0 (local ONNX)";
+        public bool IsAvailable => File.Exists(_python) && File.Exists(_bridge) && File.Exists(_model) && File.Exists(_voices);
+
+        public KokoroSpeechBackend(string directory)
+        {
+            _python = SpeechCacheSynthesizer.LocalRuntimePath("python.exe");
+            _bridge = Path.Combine(directory, "kokoro_render.py");
+            _model = Path.Combine(directory, "kokoro-v1.0.int8.onnx");
+            _voices = Path.Combine(directory, "voices-v1.0.bin");
+        }
+
+        public SpeechResult Synthesize(SpeechRequest request, string cacheDir)
+        {
+            string voice = MentorVoiceAssignments.KokoroVoice(request?.Gender ?? SpeechGenderHint.Neutral);
+            string cadence = SpeechCacheSynthesizer.BoundedCadence(request?.Cadence ?? 1f)
+                .ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+            string err = "";
+            var result = SpeechCacheSynthesizer.ExecuteCached(this, request, cacheDir, output =>
+            {
+                if (!IsAvailable || voice.Length == 0)
+                {
+                    err = "Assigned Kokoro speaker or local assets are unavailable";
+                    return false;
+                }
+                return SpeechCacheSynthesizer.RunWavProcess(_python,
+                    $"\"{_bridge}\" \"{_model}\" \"{_voices}\" {voice} {cadence} \"{output}.tmp\"",
+                    request.Text, output, 15000, out err);
+            }, $"{voice}|{cadence}|{PiperSpeechBackend.VoiceFileIdentity(_model)}|{PiperSpeechBackend.VoiceFileIdentity(_voices)}");
+            if (!result.Success && err.Length > 0) result.Error = err;
+            if (result.Success) result.VoiceModel = voice;
+            return result;
+        }
+    }
+
     public static class MentorSpeechBackendSelector
     {
-        public static IMentorSpeechBackend SelectDefault()
+        public static IMentorSpeechBackend SelectDefault(string localDirectory = null)
         {
-            var piper = new PiperSpeechBackend();
+            bool local = !string.IsNullOrEmpty(localDirectory);
+            if (local)
+            {
+                var kokoro = new KokoroSpeechBackend(localDirectory);
+                if (kokoro.IsAvailable && Environment.GetEnvironmentVariable("DREAMER_MENTOR_TTS") != "piper")
+                    return kokoro;
+            }
+            string LocalFile(params string[] path) => local ? Path.Combine(localDirectory, Path.Combine(path)) : null;
+            string PiperPath(string key, string file) => Environment.GetEnvironmentVariable(key) ??
+                (File.Exists(LocalFile(file)) ? LocalFile(file) : null);
+            string piperExecutable = Environment.GetEnvironmentVariable("DREAMER_PIPER_BIN") ??
+                (local && File.Exists(SpeechCacheSynthesizer.LocalRuntimePath("piper-tts.exe"))
+                    ? SpeechCacheSynthesizer.LocalRuntimePath("piper-tts.exe") : null);
+            var piper = new PiperSpeechBackend(piperExecutable,
+                PiperPath("DREAMER_PIPER_MALE_MODEL", "en_US-ryan-medium.onnx"),
+                PiperPath("DREAMER_PIPER_FEMALE_MODEL", "en_US-ljspeech-medium.onnx"));
             if (piper.IsAvailable) return piper;
             var espeak = new EspeakNgSpeechBackend();
             if (espeak.IsAvailable) return espeak;

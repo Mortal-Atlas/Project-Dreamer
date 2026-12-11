@@ -55,6 +55,7 @@ namespace DreamMachine.UnityBridge
         float _soakTargetSec = 60f;
         float _accelTargetSec = 20f;
         bool _flag1, _flag2, _flag3;
+        string _merlinWav, _marieWav;
         int _int1, _int2, _int3, _int4;
         float _float1;
         Vector3 _savedCamPos;
@@ -195,6 +196,16 @@ namespace DreamMachine.UnityBridge
                         EntryCondition = "Daytime household active, simulation unpaused, audio backend initialized.",
                         ExpectedBehavior = "Autonomous conversation synthesizes and completes >= 2 distinct utterances cleanly with learner hearing.",
                         CompletionCondition = "PlaybackCompleted >= 2, LearnerHeard >= 2, TotalUtterances >= 2, Failures == 0, LastRms > 0.01.",
+                        TimeoutSeconds = 75.0
+                    };
+                case "DHVE_IndividualVoices":
+                    return new SupervisorStageSpec
+                    {
+                        Id = id,
+                        Name = "Individual Mentor voice and cache attribution",
+                        EntryCondition = "Fresh daytime household with Kokoro or Piper configured.",
+                        ExpectedBehavior = "Merlin and Marie converse using their assigned models.",
+                        CompletionCondition = "Each model matches the speaking seat, WAV paths are distinct and two playbacks complete.",
                         TimeoutSeconds = 75.0
                     };
                 case "B_TownTravel":
@@ -429,6 +440,8 @@ namespace DreamMachine.UnityBridge
             switch (id)
             {
                 case "A_MentorSpeech":
+                case "DHVE_IndividualVoices":
+                    _merlinWav = _marieWav = null;
                     app.StartNewLife();
                     app.Simulation.ConfigureDayNightPacing(new DayNightPacingConfig
                     {
@@ -548,6 +561,7 @@ namespace DreamMachine.UnityBridge
             switch (id)
             {
                 case "A_MentorSpeech":
+                case "DHVE_IndividualVoices":
                 {
                     var sp = app.MentorSpeechMetrics;
                     if (sp == null) break;
@@ -557,6 +571,36 @@ namespace DreamMachine.UnityBridge
                     {
                         FailCurrentStage($"Speech failure reported: {sp.LastError}", "Check MentorSpeechBackend TTS availability.");
                         return;
+                    }
+                    if (id == "DHVE_IndividualVoices" && sp.ActiveSpeakerSeat >= 0)
+                    {
+                        bool merlin = sp.ActiveSpeakerSeat == FamilySeats.Father;
+                        var gender = merlin ? DreamMachine.Audio.SpeechGenderHint.Male : DreamMachine.Audio.SpeechGenderHint.Female;
+                        string expected = sp.LastBackend == "KokoroLocalOnnx"
+                            ? DreamMachine.Audio.MentorVoiceAssignments.KokoroVoice(gender)
+                            : DreamMachine.Audio.MentorVoiceAssignments.PiperVoice(gender);
+                        if (sp.LastVoiceModel != expected)
+                        {
+                            FailCurrentStage($"Seat {sp.ActiveSpeakerSeat}: expected {expected}, heard {sp.LastVoiceModel}.",
+                                "Check the local renderer and assigned models.");
+                            return;
+                        }
+                        bool first = merlin ? _merlinWav == null : _marieWav == null;
+                        if (merlin) _merlinWav = sp.LastWavPath;
+                        else _marieWav = sp.LastWavPath;
+                        if (first)
+                            _store.AppendEvent(_runId, "VoiceAttributed", id,
+                                $"seat={sp.ActiveSpeakerSeat} backend={sp.LastBackend} model={sp.LastVoiceModel}", sp.LastWavPath);
+                    }
+                    if (id == "DHVE_IndividualVoices")
+                    {
+                        _lastObserved += $" merlin={_merlinWav != null} marie={_marieWav != null} cacheHits={sp.CacheHits}";
+                        if (_merlinWav == null || _marieWav == null) break;
+                        if (_merlinWav == _marieWav)
+                        {
+                            FailCurrentStage("Mentors shared a cached WAV path.", "Inspect the backend cache key.");
+                            return;
+                        }
                     }
                     if (sp.PlaybackCompleted >= 2 && sp.LearnerHeard >= 2 && totalUtt >= 2 && sp.LastRms > 0.01f)
                     {
