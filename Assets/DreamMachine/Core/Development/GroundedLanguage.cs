@@ -320,6 +320,32 @@ namespace DreamMachine.Development
             return bestIndex >= 0 && bestScore >= 0.45f && (candidates.Length == 1 || margin >= 0.03f);
         }
 
+        public bool TryChooseSpokenReferent(uint[] heardWords, SensoryFeatureCue[] visibleCandidates,
+            out int selected, out bool recognized, out float confidence)
+        {
+            selected = -1;
+            recognized = false;
+            confidence = 0f;
+            if (heardWords == null) return false;
+            bool enoughCandidates = visibleCandidates != null && visibleCandidates.Length >= 2;
+            foreach (uint word in heardWords)
+            {
+                var known = FindBySignature(word);
+                if (known == null) continue;
+                recognized = true;
+                if (!enoughCandidates) return false;
+                if (!EvaluateComprehension(word, visibleCandidates, out int choice, out float score))
+                {
+                    if (known.Acquired) { selected = -1; confidence = 0f; return false; }
+                    continue;
+                }
+                if (selected >= 0 && choice != selected) { selected = -1; confidence = 0f; return false; }
+                selected = choice;
+                confidence = Math.Max(confidence, score);
+            }
+            return selected >= 0;
+        }
+
         public List<LexiconEntry> ConsolidateOvernight(int tick)
         {
             var consolidated = new List<LexiconEntry>();

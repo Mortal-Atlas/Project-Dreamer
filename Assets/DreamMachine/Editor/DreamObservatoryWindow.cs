@@ -319,6 +319,9 @@ namespace DreamMachine.EditorTools
                                 EditorGUILayout.LabelField("Entities", string.Join(", ", frame.VisualEntities));
                             if (frame.SourceMemoryIds.Count > 0)
                                 EditorGUILayout.LabelField("Sources", string.Join(", ", frame.SourceMemoryIds));
+                            if (frame.Approach is DreamApproach approach)
+                                EditorGUILayout.LabelField(approach.Inspected ? "Inspected" : "Approaching",
+                                    $"{approach.EntityId}  ·  position ({approach.ActorX:0.00}, {approach.ActorZ:0.00})");
                         }
                     }
                 }

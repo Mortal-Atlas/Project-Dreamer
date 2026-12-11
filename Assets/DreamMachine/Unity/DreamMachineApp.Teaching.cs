@@ -13,6 +13,63 @@ namespace DreamMachine.UnityBridge
         readonly float[] _attemptStartDist = new float[2];
         readonly SquireAttempt[] _lessonAttempts = new SquireAttempt[2];
         readonly HouseholdBody[] _learnedAttemptProp = { HouseholdBody.BlockA, HouseholdBody.BlockA };
+        readonly string[] _referentReadouts = new string[2];
+        readonly WorldSimulation[] _referentWorlds = new WorldSimulation[2];
+
+        // An assessment provides speech and candidate visibility. Only the learner selects a body.
+        public (bool Recognized, HouseholdBody? Selected, bool Started, float Confidence, int Heard, int Visible) OfferSquireReferentChoice(
+            int mentorSeat, string learnerId, string spokenPrompt)
+        {
+            if (_sim?.Home == null || (uint)mentorSeat >= 2u || _sim.IsNight || _governor.Paused)
+                return default;
+            int seat = _sim.Home.FindPerson(learnerId);
+            if (seat < FamilySeats.Son || seat >= FamilySeats.Count) return default;
+            var actor = _livingActors[seat];
+            var mentor = _livingActors[mentorSeat];
+            var rig = actor?.Body;
+            var eye = rig?.RigPivot("head");
+            var driver = rig?.GetComponent<EmbodimentDriver>();
+            var infant = _sim.GetInfantStateBySeat(seat);
+            var learner = _sim.Find(learnerId);
+            if (eye == null || mentor == null || driver == null || infant == null || learner == null) return default;
+
+            Vector3 listener = eye.position;
+            Vector3 speaker = mentor.Pos;
+            uint[] words = _sim.DeliverReferentPrompt(mentorSeat, seat, spokenPrompt,
+                speaker.x, speaker.z, listener.x, listener.z);
+            var props = new System.Collections.Generic.List<HouseholdBody>();
+            var cues = new System.Collections.Generic.List<SensoryFeatureCue>();
+            for (int i = 0; i < _householdBodies.Length; i++)
+            {
+                var body = _householdBodies[i];
+                var id = (HouseholdBody)i;
+                if (body == null || _householdEscaped[i] || body.isKinematic ||
+                    id is HouseholdBody.BlockBase or HouseholdBody.Box or HouseholdBody.BoxLid or
+                        HouseholdBody.FoodContainer or HouseholdBody.PushWalker || id >= HouseholdBody.CedarLid)
+                    continue;
+                Vector3 direction = ClosestSurface(body, listener) - listener;
+                if (direction.sqrMagnitude > .75f * .75f || Vector3.Dot(eye.forward, direction.normalized) < .15f ||
+                    !SeesProp(rig, listener, body)) continue;
+                props.Add(id);
+                cues.Add(PerceivePropFeatures(body));
+            }
+            int slot = seat - FamilySeats.Son;
+            _referentWorlds[slot] = _sim;
+            if (!learner.State.Lexicon.TryChooseSpokenReferent(words, cues.ToArray(),
+                    out int selected, out bool recognized, out float confidence))
+            {
+                _referentReadouts[slot] = $"Heard {words.Length} acoustic units. Visible candidates {cues.Count}. No referent selected.";
+                return (recognized, null, false, 0f, words.Length, cues.Count);
+            }
+
+            HouseholdBody choice = props[selected];
+            bool started = BeginManipulation(seat, driver, infant, ManipulationIntent.Drop, choice,
+                initiationOverride: ManipulationInitiation.MentorPrompted);
+            _referentReadouts[slot] = FormattableString.Invariant(
+                $"Selected {choice} from {cues.Count} visible candidates at confidence {confidence:0.00}. ") +
+                (started ? "Physical attempt started." : "Motor controller could not start the reach.");
+            return (recognized, choice, started, confidence, words.Length, cues.Count);
+        }
 
         public bool TryStartActiveLesson(int mentorSeat, string learnerId, HouseholdBody prop,
             TeachingStrategy? strategyOverride = null)
@@ -136,16 +193,13 @@ namespace DreamMachine.UnityBridge
                         {
                             if (!session.DemoSpoken)
                             {
-                                var learnerRig = babyActor.Body.GetComponent<SegmentedBody>();
-                                bool joint = MeasureJointAttention(learnerRig, mentorPos, propBody, out float salience);
-                                SensoryFeatureCue cue = PerceivePropFeatures(propBody, salience);
-                                SensoryFeatureCue[] distractors = BuildVisibleDistractors(learnerRig, propBody);
                                 string line = session.Strategy == TeachingStrategy.QuietIndependentSpace
                                     ? $"Take your time exploring the {session.SpokenConcept}."
                                     : $"Watch how this {session.SpokenConcept} moves.";
                                 _sim.SpeakHouseholdUtterance(session.MentorSeat, seat, UtteranceKind.MentorToLearner,
-                                    SpeechProsody.Warm, line, cue, distractors,
-                                    mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: joint);
+                                    SpeechProsody.Warm, line,
+                                    speakerX: mentorPos.x, speakerZ: mentorPos.z,
+                                    listenerX: babyPos.x, listenerZ: babyPos.z);
                                 session.DemoSpoken = true;
                             }
                             session.Phase = session.Strategy == TeachingStrategy.QuietIndependentSpace
@@ -201,6 +255,22 @@ namespace DreamMachine.UnityBridge
                     {
                         if (!session.AttemptStarted)
                         {
+                            var lexicon = child.State.Lexicon;
+                            uint label = PhonemeWordCodec.ComputeWordSignature(session.SpokenConcept);
+                            if (lexicon.FindBySignature(label)?.Acquired == true)
+                            {
+                                var choice = OfferSquireReferentChoice(session.MentorSeat, learnerId, $"Find the {session.SpokenConcept}.");
+                                if (!choice.Started)
+                                {
+                                    session.RecordObserveOnly();
+                                    break;
+                                }
+                                _learnedAttemptProp[slot] = choice.Selected.Value;
+                                session.AttemptStarted = true;
+                                _lessonAttempts[slot] = _squireAttempts[slot];
+                                _attemptStartDist[slot] = Vector3.Distance(driver.WorldPosition, _lessonAttempts[slot].Body.position);
+                                break;
+                            }
                             ManipulationIntent intent = infant.Milestones.Crawling
                                 ? ManipulationIntent.Carry
                                 : ManipulationIntent.Drop;
@@ -218,7 +288,7 @@ namespace DreamMachine.UnityBridge
                         else if (_lessonAttempts[slot]?.Plan.Completed == true)
                         {
                             ManipulationOutcome outcome = _lessonAttempts[slot].Plan.Outcome;
-                            float endDist = Vector3.Distance(driver.WorldPosition, propBody.position);
+                            float endDist = Vector3.Distance(driver.WorldPosition, _lessonAttempts[slot].Body.position);
                             float progress = outcome is ManipulationOutcome.Lifted or ManipulationOutcome.Carried or
                                 ManipulationOutcome.Dropped or ManipulationOutcome.Thrown
                                 ? 0.90f
@@ -246,9 +316,12 @@ namespace DreamMachine.UnityBridge
                             if (!session.LearnerDeclined && !session.LearnerObservedOnly && session.AttemptStarted)
                             {
                                 float stabilityCost = Mathf.Clamp01(driver.CurrentTiltErrorDeg / 90f);
-                                _sim.RecordAutonomousLearnerOutcome(learnerId, session.TargetProp,
+                                HouseholdBody attemptedProp = _learnedAttemptProp[slot];
+                                bool novel = attemptedProp == session.TargetProp ? _activeLessonNovelties[slot]
+                                    : child.State.Library.GetOrNull($"learn:attempt:{attemptedProp}") == null;
+                                _sim.RecordAutonomousLearnerOutcome(learnerId, attemptedProp,
                                     session.LastObservedOutcome, session.ObservedProgress,
-                                    stabilityCost, 0.25f, _activeLessonNovelties[slot]);
+                                    stabilityCost, 0.25f, novel);
                             }
 
                             _sim.TeachingMemory[memIdx].RecordOutcome(session.Strategy,
@@ -259,17 +332,17 @@ namespace DreamMachine.UnityBridge
 
                             string feedback = session.LearnerDeclined ? "Okay, rest or explore on your own."
                                 : session.LearnerObservedOnly ? $"Just watching the {session.SpokenConcept} is fine, try whenever you are ready."
-                                : session.LastObservedOutcome == ManipulationOutcome.Slipped ? $"That {session.SpokenConcept} slipped, try a firmer hold."
-                                : succeeded ? $"You moved the {session.SpokenConcept} yourself!"
-                                : $"Good effort reaching the {session.SpokenConcept}.";
+                                : session.LastObservedOutcome == ManipulationOutcome.Slipped ? "That slipped. Try a firmer hold."
+                                : succeeded ? "You moved it yourself!"
+                                : "Good effort reaching.";
 
                             var learnerRig = babyActor.Body.GetComponent<SegmentedBody>();
-                            bool joint = MeasureJointAttention(learnerRig, mentorPos, propBody, out float salience);
+                            MeasureJointAttention(learnerRig, mentorPos, propBody, out float salience);
                             SensoryFeatureCue cue = PerceivePropFeatures(propBody, salience);
-                            SensoryFeatureCue[] distractors = BuildVisibleDistractors(learnerRig, propBody);
                             _sim.SpeakHouseholdUtterance(session.MentorSeat, seat, UtteranceKind.MentorToLearner,
-                                SpeechProsody.Encouraging, feedback, cue, distractors,
-                                mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: joint);
+                                SpeechProsody.Encouraging, feedback,
+                                speakerX: mentorPos.x, speakerZ: mentorPos.z,
+                                listenerX: babyPos.x, listenerZ: babyPos.z);
                             child.State.Development.StepRegulationAndPlay(_sim.TickCount, 0.1f, 0.25f, 0.25f,
                                 false, false, false, child.Body.Energy, infant.PersistentCuriosity, cue);
                             session.FeedbackSpoken = true;

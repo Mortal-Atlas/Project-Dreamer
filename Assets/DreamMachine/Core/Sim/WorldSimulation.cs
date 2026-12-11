@@ -462,8 +462,28 @@ namespace DreamMachine.Sim
         public SpeechUtterance SpeakHouseholdUtterance(int speakerSeat, int listenerSeat, UtteranceKind kind,
             SpeechProsody prosody, string text, SensoryFeatureCue? attendedCue = null,
             SensoryFeatureCue[] distractors = null, float speakerX = 0f, float speakerZ = 0f,
-            float listenerX = 0f, float listenerZ = 0f, bool hasJointAttention = true, float loudness = 0.62f)
+            float listenerX = 0f, float listenerZ = 0f, bool hasJointAttention = true, float loudness = 0.62f) =>
+            SpeakHouseholdUtterance(speakerSeat, listenerSeat, kind, prosody, text, attendedCue, distractors,
+                speakerX, speakerZ, listenerX, listenerZ, hasJointAttention, loudness, out _);
+
+        public uint[] DeliverReferentPrompt(int speakerSeat, int listenerSeat, string wording,
+            float speakerX, float speakerZ, float listenerX, float listenerZ)
         {
+            if (speakerSeat < FamilySeats.Father || speakerSeat > FamilySeats.Mother ||
+                listenerSeat < FamilySeats.Son || listenerSeat >= FamilySeats.Count || Skeleton == null)
+                return Array.Empty<uint>();
+            var utterance = SpeakHouseholdUtterance(speakerSeat, listenerSeat, UtteranceKind.MentorToLearner,
+                SpeechProsody.Calm, wording, null, null, speakerX, speakerZ, listenerX, listenerZ,
+                false, .62f, out float hearing);
+            return hearing >= .25f ? PhonemeWordCodec.SegmentAcousticWords(utterance.Phonemes) : Array.Empty<uint>();
+        }
+
+        SpeechUtterance SpeakHouseholdUtterance(int speakerSeat, int listenerSeat, UtteranceKind kind,
+            SpeechProsody prosody, string text, SensoryFeatureCue? attendedCue, SensoryFeatureCue[] distractors,
+            float speakerX, float speakerZ, float listenerX, float listenerZ, bool hasJointAttention,
+            float loudness, out float addressedLearnerHearing)
+        {
+            addressedLearnerHearing = 0f;
             SpeechUtterance utt = Conversation.Emit(TickCount, SimSeconds, speakerSeat, listenerSeat, kind, prosody, text, loudness);
             if (Skeleton != null) Skeleton.LastLine = utt.Text;
 
@@ -477,6 +497,7 @@ namespace DreamMachine.Sim
                 float heardLevel = Skeleton != null
                     ? Conversation.DeliverToLearnerEars(utt, Skeleton.Ears[seat], Skeleton.Occlusion, speakerX, speakerZ, lx, lz)
                     : utt.Loudness;
+                if (seat == listenerSeat) addressedLearnerHearing = heardLevel;
 
                 if (attendedCue.HasValue && hasJointAttention && seat == listenerSeat)
                 {

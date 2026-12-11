@@ -79,6 +79,11 @@ namespace DreamMachine.Tests.EditMode
             CollectionAssert.AreEqual(new[] { "env:amp" }, episode.SourceMemoryIds);
             Assert.AreEqual(finalized.Frames.Count, episode.ConstructedFrames.Count);
             Assert.AreNotSame(finalized.Frames[0].VisualEntities, episode.ConstructedFrames[0].VisualEntities);
+            Assert.IsFalse(finalized.Frames[0].Approach.Inspected);
+            Assert.IsTrue(finalized.Frames.Last().Approach.Inspected);
+            Assert.Greater(finalized.Frames.Last().Approach.ActorX, finalized.Frames[0].Approach.ActorX);
+            Assert.IsTrue(finalized.Frames.All(frame => frame.Approach.EntityId == "stage-amp"));
+            Assert.IsFalse(episode.WakingVerificationRun, "An internal inspection is not evidence of a waking success.");
             restored.ActiveDreamSession = null;
             AgentPersistentState reopened = AgentPersistentState.FromJson(restored.ToJson(), beginNewSession: false);
             DreamEpisodeRecord archived = reopened.Dreams.Episodes.Single();

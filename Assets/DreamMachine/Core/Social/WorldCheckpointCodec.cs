@@ -54,6 +54,53 @@ namespace DreamMachine.Social
         public const int CurrentSchemaVersion = 2;
         public const int Sha256HexLength = 64;
 
+        // Legacy schema 2 predates checkpoint generations. Inspect it without admitting it to live restore.
+        public static bool TryInspectLegacyOuting(string path, out int tick, out int day, out string error)
+        {
+            tick = day = -1;
+            error = "";
+            try
+            {
+                string raw = File.ReadAllText(path, Encoding.UTF8).Trim();
+                var envelope = MiniJson.AsObject(MiniJson.Parse(raw));
+                if (envelope == null || envelope.Count != 3 || !envelope.TryGetValue("schemaVersion", out var schema) ||
+                    MiniJson.AsInt(schema) != 2 || !envelope.TryGetValue("checksum", out var digest) ||
+                    !envelope.TryGetValue("payload", out var data))
+                {
+                    error = "Unrecognized legacy outing envelope";
+                    return false;
+                }
+                var payload = MiniJson.AsObject(data);
+                string checksum = MiniJson.AsString(digest);
+                string prefix = "{\"schemaVersion\":2,\"checksum\":\"" + checksum + "\",\"payload\":";
+                // The retired writer hashed its serialized payload bytes. Numeric parsing and reformatting
+                // can change a float's decimal spelling on a different runtime.
+                if (payload == null || checksum?.Length != 16 ||
+                    !raw.StartsWith(prefix, StringComparison.Ordinal) || !raw.EndsWith("}}", StringComparison.Ordinal) ||
+                    !string.Equals(checksum, ComputeFullSha256(raw.Substring(prefix.Length, raw.Length - prefix.Length - 1)).Substring(0, 16),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "Legacy outing checksum mismatch";
+                    return false;
+                }
+                if (!payload.TryGetValue("schemaVersion", out var payloadSchema) || MiniJson.AsInt(payloadSchema) != 2 ||
+                    payload.ContainsKey("checkpointGeneration") || !payload.TryGetValue("simTick", out var time) ||
+                    !payload.TryGetValue("simDay", out var date) || MiniJson.AsInt(time) < 0 || MiniJson.AsInt(date) < 0)
+                {
+                    error = "Invalid legacy outing version or time";
+                    return false;
+                }
+                tick = MiniJson.AsInt(time);
+                day = MiniJson.AsInt(date);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
         public static string ComputeFullSha256(string canonicalPayload)
         {
             using (var sha = SHA256.Create())

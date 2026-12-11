@@ -2,6 +2,7 @@ using System;
 using DreamMachine.Development;
 using DreamMachine.Interfaces;
 using DreamMachine.Sim;
+using DreamMachine.Social;
 using DreamMachine.Vision;
 using UnityEngine;
 
@@ -169,6 +170,13 @@ namespace DreamMachine.UnityBridge
                 page, mind, image, _playRateReport, preset, _backendReachable, _backendNote,
                 _hub.Query, outing, _renders.Jobs, GetNightTelemetry(), VisualSettings, VisualGovernor,
                 ActiveObservatoryChannel.ToString(), _renders);
+            if (page == "Practice")
+            {
+                int slot = _sim.Home != null ? _sim.Home.FindPerson(child.Spec.Id) - FamilySeats.Son : -1;
+                body += $"\nAcoustic associations {child.State.Lexicon.VocabularyCount}";
+                if ((uint)slot < (uint)_referentReadouts.Length && ReferenceEquals(_referentWorlds[slot], _sim))
+                    body += "\n" + _referentReadouts[slot];
+            }
             if (page == "Performance")
             {
                 var sched = _sim.Scheduler;

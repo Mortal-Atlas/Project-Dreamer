@@ -9,6 +9,56 @@ using DreamMachine.Wetware;
 
 namespace DreamMachine.Vision
 {
+    public sealed class DreamApproach
+    {
+        public string EntityId = "";
+        public string SourceRecordId = "";
+        public float ObjectX, ObjectY, ObjectZ;
+        public float ActorX, ActorZ;
+        public bool Inspected;
+
+        public DreamApproach Clone() => (DreamApproach)MemberwiseClone();
+
+        internal static DreamApproach Begin(SharedMentalCanvas canvas)
+        {
+            CanvasEntityNode target = canvas.Entities
+                .Where(entity => entity.SourceKind == CanvasSourceKind.ObservedReality &&
+                    !string.IsNullOrEmpty(entity.OriginalRecordId) && float.IsFinite(entity.X) &&
+                    float.IsFinite(entity.Y) && float.IsFinite(entity.Z))
+                .OrderByDescending(entity => entity.Salience).FirstOrDefault();
+            if (target == null) return null;
+            return new DreamApproach
+            {
+                EntityId = target.EntityId, SourceRecordId = target.OriginalRecordId,
+                ObjectX = target.X, ObjectY = target.Y, ObjectZ = target.Z,
+                ActorX = target.X - .75f, ActorZ = target.Z
+            };
+        }
+
+        internal void Advance(float seconds)
+        {
+            if (Inspected) return;
+            const float inspectionRange = .22f;
+            float gap = Math.Max(0f, ObjectX - ActorX);
+            ActorX += Math.Min(Math.Max(0f, gap - inspectionRange), seconds * 1.30f);
+            Inspected = ObjectX - ActorX <= inspectionRange + .0001f;
+        }
+
+        internal Dictionary<string, object> ToData() => new Dictionary<string, object>
+        {
+            { "entity", EntityId }, { "source", SourceRecordId }, { "objectX", ObjectX }, { "objectY", ObjectY },
+            { "objectZ", ObjectZ }, { "actorX", ActorX }, { "actorZ", ActorZ }, { "inspected", Inspected }
+        };
+
+        internal static DreamApproach FromData(Dictionary<string, object> data) => new DreamApproach
+        {
+            EntityId = MiniJson.AsString(data["entity"]), SourceRecordId = MiniJson.AsString(data["source"]),
+            ObjectX = MiniJson.AsFloat(data["objectX"]), ObjectY = MiniJson.AsFloat(data["objectY"]),
+            ObjectZ = MiniJson.AsFloat(data["objectZ"]), ActorX = MiniJson.AsFloat(data["actorX"]),
+            ActorZ = MiniJson.AsFloat(data["actorZ"]), Inspected = Convert.ToBoolean(data["inspected"], CultureInfo.InvariantCulture)
+        };
+    }
+
     public sealed class DreamRenderQualityConfig
     {
         public int Width = 512;
@@ -58,12 +108,14 @@ namespace DreamMachine.Vision
         public float EmotionalArousal;
         public List<string> SourceMemoryIds = new List<string>();
         public bool IsFragmented;
+        public DreamApproach Approach;
 
         public DreamSequenceFrame Clone()
         {
             var copy = (DreamSequenceFrame)MemberwiseClone();
             copy.VisualEntities = new List<string>(VisualEntities);
             copy.SourceMemoryIds = new List<string>(SourceMemoryIds);
+            copy.Approach = Approach?.Clone();
             return copy;
         }
 
@@ -82,7 +134,8 @@ namespace DreamMachine.Vision
             { "val", EmotionalValence },
             { "aro", EmotionalArousal },
             { "mems", SourceMemoryIds.Select(m => (object)m).ToList() },
-            { "frag", IsFragmented }
+            { "frag", IsFragmented },
+            { "approach", Approach?.ToData() }
         };
 
         public static DreamSequenceFrame FromData(Dictionary<string, object> d)
@@ -106,6 +159,8 @@ namespace DreamMachine.Vision
                 foreach (var row in MiniJson.AsArray(ents)) f.VisualEntities.Add(MiniJson.AsString(row));
             if (d.TryGetValue("mems", out var mems) && mems != null)
                 foreach (var row in MiniJson.AsArray(mems)) f.SourceMemoryIds.Add(MiniJson.AsString(row));
+            if (d.TryGetValue("approach", out var approach) && approach != null)
+                f.Approach = DreamApproach.FromData(MiniJson.AsObject(approach));
             return f;
         }
     }
@@ -295,6 +350,19 @@ namespace DreamMachine.Vision
             int f = session.ConstructedFrames.Count;
             DreamSequenceFrame frame = BuildSingleDreamFrame(individual, canvas, candidates, wetDecoded, session.SequenceId, f, currentSimMs, session.IsFragmented);
             frame.AvailableAtMs = session.NextFrameAvailableAtMs;
+            if (f == 0)
+                frame.Approach = DreamApproach.Begin(canvas);
+            else if (session.ConstructedFrames[f - 1].Approach is DreamApproach previous)
+            {
+                frame.Approach = previous.Clone();
+                long availableDelta = frame.AvailableAtMs - session.ConstructedFrames[f - 1].AvailableAtMs;
+                frame.Approach.Advance(Math.Max(0L, availableDelta) / 1000f);
+            }
+            if (frame.Approach is DreamApproach approach)
+            {
+                if (!frame.SourceMemoryIds.Contains(approach.SourceRecordId)) frame.SourceMemoryIds.Add(approach.SourceRecordId);
+                if (!frame.VisualEntities.Contains(approach.EntityId)) frame.VisualEntities.Add(approach.EntityId);
+            }
             session.ConstructedFrames.Add(frame);
             session.NextFrameAvailableAtMs = currentSimMs + session.FrameIntervalMs;
             session.CognitiveFidelityScore = ComputeCognitiveFidelity(canvas, buffer, callosumComp, session.IsFragmented);

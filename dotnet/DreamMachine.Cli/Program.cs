@@ -56,6 +56,14 @@ namespace DreamMachine.Cli
                     if (args[i] == "--gidb-information") return GidbPhaseFourCommand.Run(args, information: true);
                     if (args[i] == "--grounded-instruction" && i + 1 < args.Length)
                         return GroundedInstructionCommand.Run(args[i + 1]);
+                    if (args[i] == "--cognitive-milestone-two" && i + 1 < args.Length)
+                        return CognitiveMilestoneTwoCommand.Run(args[i + 1]);
+                    if (args[i] == "--inspect-legacy-outing" && i + 1 < args.Length)
+                    {
+                        bool valid = WorldCheckpointCodec.TryInspectLegacyOuting(args[i + 1], out int tick, out int day, out string error);
+                        Console.WriteLine(valid ? $"Verified legacy outing at tick {tick}, day {day}." : error);
+                        return valid ? 0 : 1;
+                    }
                     if (args[i] == "--inspect-brian-replay" && i + 1 < args.Length)
                         return GroundedInstructionCommand.ReadBrianReplay(args[i + 1]);
                     if (args[i] == "--discover") return DiscoveryCommand.Run(args);

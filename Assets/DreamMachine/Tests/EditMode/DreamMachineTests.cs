@@ -298,6 +298,27 @@ namespace DreamMachine.Tests
     public class WorldCheckpointTests
     {
         [Test]
+        public void LegacyOutingInspectionVerifiesDigestWithoutAllowingLiveRestore()
+        {
+            string path = System.IO.Path.GetTempFileName();
+            try
+            {
+                const string payload = "{\"schemaVersion\":2,\"simTick\":46,\"simDay\":2}";
+                string checksum = WorldCheckpointCodec.ComputeFullSha256(payload).Substring(0, 16);
+                string legacy = "{\"schemaVersion\":2,\"checksum\":\"" + checksum + "\",\"payload\":" + payload + "}";
+                System.IO.File.WriteAllText(path, legacy);
+                Assert.IsTrue(WorldCheckpointCodec.TryInspectLegacyOuting(path, out int tick, out int day, out string error), error);
+                Assert.AreEqual(46, tick);
+                Assert.AreEqual(2, day);
+                Assert.IsFalse(WorldCheckpointCodec.TryReadAndValidate(path, 1, out _, out _));
+
+                System.IO.File.WriteAllText(path, legacy.Replace("46", "47"));
+                Assert.IsFalse(WorldCheckpointCodec.TryInspectLegacyOuting(path, out _, out _, out _));
+            }
+            finally { System.IO.File.Delete(path); }
+        }
+
+        [Test]
         public void TruncatedEnvelopeAndMissingPayloadAreRejectedWithoutChangingBackup()
         {
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

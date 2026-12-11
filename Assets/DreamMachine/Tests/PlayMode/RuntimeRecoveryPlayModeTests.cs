@@ -1622,6 +1622,175 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator SpokenReferentSelectionRunsThroughNativeManipulation()
+        {
+            string saveRoot = Application.persistentDataPath;
+            string checkpoint = Path.Combine(saveRoot, "world.checkpoint");
+            string outing = Path.Combine(saveRoot, "outing_world_state.json");
+            using var files = new SaveFileBackup(checkpoint, checkpoint + ".previous",
+                Path.Combine(saveRoot, "growth_days.csv"), outing, outing + ".bak");
+            yield return null;
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            _appGo = app != null ? app.gameObject : new GameObject("SpokenReferentNativeTrial");
+            if (app == null)
+            {
+                app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+            }
+            app.StartNewLife();
+            for (int n = 0; n < 12; n++) yield return new WaitForFixedUpdate();
+
+            EmbodimentDriver driver = null;
+            foreach (var candidate in Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None))
+                if (candidate.GetComponent<SegmentedBody>().PersonId == "son") driver = candidate;
+            Assert.IsNotNull(driver);
+            var rig = driver.GetComponent<SegmentedBody>();
+            var sim = app.Simulation;
+            var infant = sim.GetInfantState("son");
+            var son = sim.Find("son");
+            son.Body.Hunger = infant.Loneliness = infant.TimeSinceCareSeconds = infant.Discomfort = 0f;
+            infant.PrimaryNeed = InfantNeedKind.None;
+            var block = GameObject.Find("Block A").GetComponent<Rigidbody>();
+            var transfer = GameObject.Find("Block B").GetComponent<Rigidbody>();
+            var round = GameObject.Find("Round piece").GetComponent<Rigidbody>();
+            Vector3 root = driver.WorldPosition;
+            var head = rig.RigPivot("head");
+            Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
+            if (forward.sqrMagnitude < .1f) forward = Vector3.forward;
+            Vector3 right = Vector3.Cross(Vector3.up, forward);
+            var hand = rig.RigPivot("rightHand").GetComponent<GraspPoint>();
+            Vector3 nearest = hand.transform.TransformPoint(hand.GetComponent<CapsuleCollider>().center);
+            Place(transfer, new Vector3(nearest.x, .074f, nearest.z) + forward * .09f);
+            Place(round, new Vector3(head.position.x, .08f, head.position.z) + forward * .27f - right * .20f);
+            Place(block, root + new Vector3(1.5f, .08f, 1.8f));
+            Physics.SyncTransforms();
+
+            var untrained = app.OfferSquireReferentChoice(FamilySeats.Mother, "son", "Find the dax.");
+            Assert.IsFalse(untrained.Selected.HasValue, "An unfamiliar label must not route a motor target.");
+            var trainedCue = app.BuildSensoryCueForProp(HouseholdBody.BlockA);
+            var distractor = app.BuildSensoryCueForProp(HouseholdBody.RoundPiece);
+            for (int exposure = 0; exposure < 4; exposure++)
+                sim.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son,
+                    UtteranceKind.MentorToLearner, SpeechProsody.Descriptive, "dax", trainedCue,
+                    new[] { distractor }, root.x, root.z, root.x, root.z);
+
+            var witness = transfer.GetComponent<HouseholdPropContact>();
+            int contactsBefore = witness.CharacterContactCount;
+            var choice = app.OfferSquireReferentChoice(FamilySeats.Father, "son", "Dax, please.");
+            for (int n = 0; choice.Started && n < 180 && app.LastManipulation("son") == ManipulationOutcome.None; n++)
+                yield return new WaitForFixedUpdate();
+            int nativeContacts = witness.CharacterContactCount - contactsBefore;
+            string logRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-two"));
+            Directory.CreateDirectory(logRoot);
+            File.WriteAllText(Path.Combine(logRoot, "native-referent.csv"),
+                "heard_association,selected,motor_started,dynamics_outcome,target_contacts,heard,visible,target_dynamic\n" +
+                $"{choice.Recognized},{choice.Selected},{choice.Started},{app.LastManipulation("son")},{nativeContacts},{choice.Heard},{choice.Visible},{!transfer.isKinematic}\n");
+            Assert.IsTrue(choice.Recognized, $"The learner must recognize the association. Heard units {choice.Heard}, visible props {choice.Visible}.");
+            Assert.AreEqual(HouseholdBody.BlockB, choice.Selected);
+            Assert.IsTrue(choice.Started, "The semantic choice must enter the existing native reach controller.");
+            Assert.Greater(nativeContacts, 0, "Native contact must connect the learner to the chosen object.");
+
+            static void Place(Rigidbody body, Vector3 position)
+            {
+                body.transform.SetPositionAndRotation(position, Quaternion.identity);
+                body.position = position;
+                body.rotation = Quaternion.identity;
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RenderSourceLinkedDreamApproachInHousehold()
+        {
+            string saveRoot = Application.persistentDataPath;
+            string checkpoint = Path.Combine(saveRoot, "world.checkpoint");
+            string outing = Path.Combine(saveRoot, "outing_world_state.json");
+            using var files = new SaveFileBackup(checkpoint, checkpoint + ".previous",
+                Path.Combine(saveRoot, "growth_days.csv"), outing, outing + ".bak");
+            yield return null;
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            _appGo = app != null ? app.gameObject : new GameObject("DreamApproachPlayback");
+            if (app == null)
+            {
+                app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+            }
+            app.StartNewLife();
+            for (int n = 0; n < 8; n++) yield return new WaitForFixedUpdate();
+            app.SetSimulationSpeed(0f);
+
+            var world = app.Simulation;
+            var child = world.Find("son");
+            var state = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint()).Find("son").State;
+            var prop = GameObject.Find("Block A");
+            Assert.IsNotNull(prop);
+            Vector3 propPosition = prop.transform.position;
+            const string record = "dream-fixture:seen-block";
+            state.Library.AppendExperience(record, "Saw a block on the floor", "observed household prop",
+                .8f, world.TickCount, "isolated dream preview fixture");
+            state.EnsureMentalCanvas().ObserveMultimodalReality("preview-block", "Block A", "play-object",
+                propPosition.x, propPosition.y, propPosition.z, .95f, .3f, .2f, world.CoordinateMilliseconds,
+                new DreamMachine.Mind.SensoryCanvasPayload(), record);
+            var dream = DreamMachine.Vision.MultimodalDreamBuilder.BeginProgressiveDreamSession(
+                state, 1, world.CoordinateMilliseconds);
+            while (!dream.IsComplete)
+                DreamMachine.Vision.MultimodalDreamBuilder.AdvanceProgressiveDreamSession(state, dream, dream.NextFrameAvailableAtMs);
+            var episode = state.Dreams.Episodes[state.Dreams.Episodes.Count - 1];
+            Assert.IsTrue(episode.ConstructedFrames[episode.ConstructedFrames.Count - 1].Approach.Inspected);
+            Assert.IsNull(child.State.Library.GetOrNull(record));
+
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) yield break;
+            foreach (var wakingRig in Object.FindObjectsByType<SegmentedBody>(FindObjectsSortMode.None))
+                foreach (var renderer in wakingRig.GetComponentsInChildren<Renderer>())
+                    renderer.enabled = false;
+            var puppet = CharacterFactory.Build(_appGo.transform, AppearanceCatalog.For(child.Spec),
+                prop.GetComponentInChildren<Renderer>().sharedMaterial, new HumanoidAnatomy(child.Spec.BirthSeed), 600f);
+            var cameraObject = new GameObject("Dream recording camera");
+            cameraObject.transform.SetParent(_appGo.transform, false);
+            var camera = cameraObject.AddComponent<Camera>();
+            camera.enabled = false;
+            var sequence = episode.ConstructedFrames;
+            float firstX = sequence[0].Approach.ActorX;
+            puppet.transform.position = new Vector3(firstX, 0f, propPosition.z);
+            puppet.ApplyGroundedGait(0f, 0f, 90f);
+            var bounds = new Bounds(propPosition, Vector3.one * .12f);
+            foreach (var renderer in puppet.GetComponentsInChildren<Renderer>())
+                bounds.Encapsulate(renderer.bounds);
+            Vector3 center = bounds.center;
+            camera.orthographic = true;
+            camera.orthographicSize = Mathf.Max(.75f, bounds.extents.y * 1.25f);
+            camera.transform.position = center + new Vector3(-.11f, .44f, -2.6f);
+            camera.transform.LookAt(center);
+            yield return null;
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-two", "unity-dream-preview"));
+            Directory.CreateDirectory(output);
+            float lastX = firstX;
+            int frameCount = 0;
+            for (int segment = 1; segment < sequence.Count; segment++)
+            {
+                var previous = sequence[segment - 1].Approach;
+                var next = sequence[segment].Approach;
+                for (int subframe = 0; subframe < 6; subframe++)
+                {
+                    float x = Mathf.Lerp(previous.ActorX, next.ActorX, subframe / 5f);
+                    puppet.transform.position = new Vector3(x, 0f, next.ActorZ);
+                    puppet.ApplyGroundedGait(x - firstX, x - lastX, 90f);
+                    if (subframe == 5 && next.Inspected)
+                        puppet.ApplyHouseholdPose(propPosition, false, false, false, .05f, frameCount / 24f);
+                    lastX = x;
+                    CaptureCameraPng(camera, Path.Combine(output, $"frame-{frameCount++:0000}.png"), 640, 360);
+                }
+            }
+            for (int hold = 0; hold < 12; hold++)
+                CaptureCameraPng(camera, Path.Combine(output, $"frame-{frameCount++:0000}.png"), 640, 360);
+            File.WriteAllText(Path.Combine(output, "episode.json"), DreamMachine.Util.MiniJson.Stringify(episode.ToData()));
+            Assert.IsFalse(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(Path.Combine(output, "frame-0000.png")),
+                File.ReadAllBytes(Path.Combine(output, $"frame-{frameCount - 1:0000}.png"))));
+            Assert.AreEqual(propPosition, prop.transform.position, "Render playback must preserve the waking object.");
+        }
+
+        [UnityTest]
         public IEnumerator SquireImperfectGraspCarryThrowAndPersistencePlayMode()
         {
             string checkpointPath = Path.Combine(Application.persistentDataPath, "world.checkpoint");
