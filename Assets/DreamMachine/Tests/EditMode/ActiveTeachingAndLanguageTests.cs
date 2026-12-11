@@ -65,6 +65,37 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void AdultsLeaveSilenceWhenNativePositionsAreTooFarApart()
+        {
+            var sim = CreateWorld();
+            sim.Conversation.NativeSpeechPosition = seat =>
+                new System.Numerics.Vector2(seat == FamilySeats.Father ? 0f : 12f, 0f);
+            sim.TickCount = 20;
+            sim.SimSeconds = 1f;
+            sim.Conversation.StepAutoConversation(sim, false);
+            Assert.That(sim.Conversation.MentorToMentorCount, Is.Zero);
+        }
+
+        [Test]
+        public void UnchangedIntentionDoesNotRepeatAfterCheckpoint()
+        {
+            var sim = CreateWorld();
+            sim.TickCount = 20;
+            sim.SimSeconds = 1f;
+            sim.Conversation.StepAutoConversation(sim, false);
+            sim.TickCount = 100;
+            sim.SimSeconds = 5f;
+            sim.Conversation.StepAutoConversation(sim, false);
+            Assert.That(sim.Conversation.MentorToMentorCount, Is.EqualTo(2));
+
+            var restored = WorldSimulation.RestoreCheckpoint(sim.CaptureCheckpoint());
+            restored.TickCount = 260;
+            restored.SimSeconds = 13f;
+            restored.Conversation.StepAutoConversation(restored, false);
+            Assert.That(restored.Conversation.MentorToMentorCount, Is.EqualTo(2));
+        }
+
+        [Test]
         public void GroundedLanguageRequiresRepeatedCoOccurrenceRetainsAcrossSleepAndGeneralizes()
         {
             var sim = CreateWorld(73);

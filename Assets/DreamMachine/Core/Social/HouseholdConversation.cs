@@ -45,14 +45,6 @@ namespace DreamMachine.Social
     {
         public const int Capacity = 16;
 
-        static readonly (string Line, string Reply)[] MentorTopics =
-        {
-            ("Look how steadily they explore today.", "Yes, let us give them space to try."),
-            ("Should we keep the red block within reach?", "Good idea, I will show how it lifts first."),
-            ("Let us step back so they can experiment freely.", "Agreed, quiet focus helps them test ideas."),
-            ("Notice how their grip changed after the slip.", "They are adjusting from real contact.")
-        };
-
         readonly SpeechUtterance[] _ring = new SpeechUtterance[Capacity];
         int _head;
         int _count;
@@ -149,18 +141,18 @@ namespace DreamMachine.Social
 
         public void StepAutoConversation(WorldSimulation sim, bool night)
         {
-            if (night || sim == null || sim.Skeleton == null) return;
+            if (night || sim == null || sim.Skeleton == null || sim.Home == null) return;
             if ((sim.TickCount % 20) != 0) return;
 
-            if (_pendingReplyTick >= 0 && sim.TickCount >= _pendingReplyTick)
+            if (_pendingReplyTick >= 0)
             {
+                if (sim.TickCount < _pendingReplyTick || sim.SimSeconds < _lastDialogueEndSimSec + .20f) return;
                 int spk = _pendingReplySpeaker;
                 int lst = _pendingReplyListener;
-                string txt = _pendingReplyText;
                 _pendingReplyTick = -1;
-                _pendingReplyText = null;
+                if (!CanConverse(sim.Home, spk, lst)) return;
                 SpeechUtterance reply = Emit(sim.TickCount, sim.SimSeconds, spk, lst,
-                    UtteranceKind.MentorToMentor, SpeechProsody.Conversational, txt, 0.42f);
+                    UtteranceKind.MentorToMentor, SpeechProsody.Conversational, _pendingReplyText, 0.42f);
                 DeliverToAvailableLearners(sim, reply);
                 sim.Skeleton.LastLine = reply.Text;
                 return;
@@ -168,9 +160,16 @@ namespace DreamMachine.Social
 
             if (sim.SimSeconds < _lastDialogueEndSimSec + 6.5f) return;
 
-            var topic = MentorTopics[_topicIndex % MentorTopics.Length];
             int starter = (_topicIndex & 1) == 0 ? FamilySeats.Father : FamilySeats.Mother;
             int partner = starter == FamilySeats.Father ? FamilySeats.Mother : FamilySeats.Father;
+            if (!CanConverse(sim.Home, starter, partner)) return;
+            var topic = DescribeIntention(sim.Home.ReadPerson(starter));
+            if (topic.Reply == _pendingReplyText)
+            {
+                topic = DescribeIntention(sim.Home.ReadPerson(partner));
+                if (topic.Reply == _pendingReplyText) return;
+                (starter, partner) = (partner, starter);
+            }
             _topicIndex++;
 
             SpeechUtterance opening = Emit(sim.TickCount, sim.SimSeconds, starter, partner,
@@ -183,6 +182,29 @@ namespace DreamMachine.Social
             _pendingReplyText = topic.Reply;
             _pendingReplyTick = sim.TickCount + 36;
         }
+
+        bool CanConverse(HouseholdLife home, int speaker, int listener)
+        {
+            if (home.ReadPerson(speaker).SleepStage >= SleepStage.SeekingRest ||
+                home.ReadPerson(listener).SleepStage >= SleepStage.SeekingRest) return false;
+            if (NativeSpeechPosition == null) return true;
+            var left = NativeSpeechPosition(speaker);
+            var right = NativeSpeechPosition(listener);
+            return left.HasValue && right.HasValue &&
+                System.Numerics.Vector2.DistanceSquared(left.Value, right.Value) <= 16f;
+        }
+
+        static (string Line, string Reply) DescribeIntention(HomePersonView state) => state.Activity switch
+        {
+            HomeActivity.Eat => ("I am going to eat something.", "I will let you finish your meal."),
+            HomeActivity.Drink => ("I could use some water.", "Take a moment for a drink."),
+            HomeActivity.Tidy or HomeActivity.Sort => ("I want to put a few things in order.", "I can keep the space clear while you work."),
+            HomeActivity.FindToy => ("I am still looking for the toy.", "Tell me if you find where it went."),
+            HomeActivity.Stack or HomeActivity.Open or HomeActivity.Close or HomeActivity.Roll =>
+                ("I want to try something with what is here.", "I am here if you want a hand."),
+            HomeActivity.Watch or HomeActivity.Inspect => ("I want to watch for a moment.", "I will give you room to look."),
+            _ => ("I am taking a quiet moment.", "We have a little time to rest.")
+        };
 
         void DeliverToAvailableLearners(WorldSimulation sim, in SpeechUtterance utt)
         {
