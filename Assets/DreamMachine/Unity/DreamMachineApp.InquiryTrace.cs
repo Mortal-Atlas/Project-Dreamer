@@ -20,7 +20,7 @@ namespace DreamMachine.UnityBridge
             WorkshopConsequence, WorkshopOutcomeAdmitted, WorkshopInterrupted, WorkshopApproachSelected,
             WorkshopFloorCare, WorkshopOpportunityHeld, WorkshopOpportunityNeed,
             WorkshopOpportunityUnsupported, WorkshopOpportunityFloor, WorkshopOpportunityAsleep,
-            WorkshopBlockedReach
+            WorkshopBlockedReach, WorkshopPalmContact
         }
 
         const int InquiryTraceCapacity = 2048;

@@ -54,7 +54,7 @@ namespace DreamMachine.Sim
         }
 
         public bool ObserveObjectTouch(int seat, int track, Body.BodySegment palm, float normalForce,
-            float seconds, System.Numerics.Vector3 localContact, bool assisted)
+            float seconds, System.Numerics.Vector3 localContact, bool assisted, int patch = 0)
         {
             var learner = ExpressionChild(seat)?.State;
             if (learner == null || IsNight || !learner.ObjectAttention.IsAttending(track, TickCount) ||
@@ -65,18 +65,59 @@ namespace DreamMachine.Sim
             string id = $"object:touch:{TickCount}";
             if (learner.ObjectAttention.LastTouchEvidence == id) return false;
             string anchor = learner.ObjectAttention.LastEvidence;
+            int site = Body.SomaticSite.Skin(palm, patch);
             learner.Library.AppendExperience(id, "Felt surface contact at a palm patch",
                 FormattableString.Invariant($"patch {palm}, peak normal force {normalForce:F3} N, sampled contact {seconds:F3} s, local point {localContact.X:F4}/{localContact.Y:F4}/{localContact.Z:F4} m, linked attention {anchor}, assisted {assisted}"),
-                .70f, TickCount, "native-palm-contact");
+                .70f, TickCount, "native-palm-contact", ExperienceOrigin.Lived,
+                site.ToString(System.Globalization.CultureInfo.InvariantCulture));
             var sensory = new SensoryCanvasPayload();
             sensory.TactileForces[0] = normalForce;
             sensory.TactileForces[1] = seconds;
+            var appearance = learner.ObjectAttention.Percept.Visual;
+            sensory.VisualPatch[0] = appearance.ColorR;
+            sensory.VisualPatch[1] = appearance.ColorG;
+            sensory.VisualPatch[2] = appearance.ColorB;
+            sensory.SemanticSignature[0] = appearance.SizeBucket;
+            sensory.SemanticSignature[1] = appearance.Roundness;
+            sensory.SemanticSignature[2] = (learner.ObjectAttention.Percept.Senses & ObjectSenses.Visual) != 0 ? 1f : 0f;
             var canvas = learner.EnsureMentalCanvas();
             canvas.ObserveMultimodalReality(id, "Palm contact", palm.ToString(), localContact.X, localContact.Y,
                 localContact.Z, .70f, .5f, learner.Emotions.Valence, CoordinateMilliseconds, sensory, id);
             canvas.LinkAssociation(id, anchor, .70f, .5f, CanvasSourceKind.ObservedReality);
             learner.ObjectAttention.LastTouchEvidence = id;
             return true;
+        }
+
+        public bool RecallObjectTouch(int seat, in ObjectPercept percept)
+        {
+            var learner = ExpressionChild(seat)?.State;
+            if (learner == null || IsNight || (percept.Senses & ObjectSenses.Visual) == 0 ||
+                (learner.LibraryMasks & LibraryAblationMask.MaskLibraryThree) != 0) return false;
+            string id = learner.ObjectAttention.LastTouchEvidence;
+            var record = learner.Library.GetOrNull(id);
+            if (record == null || !int.TryParse(record.ContextTag, out int site)) return false;
+            var canvas = learner.EnsureMentalCanvas();
+            foreach (var node in canvas.Entities)
+            {
+                if (node.EntityId != id || node.SourceKind != CanvasSourceKind.ObservedReality || node.Sensory == null ||
+                    node.Sensory.SemanticSignature[2] < .5f) continue;
+                var sensory = node.Sensory;
+                var cue = new SensoryFeatureCue(sensory.VisualPatch[0], sensory.VisualPatch[1], sensory.VisualPatch[2],
+                    sensory.SemanticSignature[0], sensory.SemanticSignature[1]);
+                if (cue.Similarity(percept.Visual) < .86f) return false;
+                float recalledForce = Math.Min(1.5f, sensory.TactileForces[0] * .35f);
+                var field = learner.Somatic ??= new Body.SomaticField();
+                if (!field.Record(site, Body.SomaticChannel.NormalForce, CoordinateMilliseconds,
+                    recalledForce, 0f, .15f, .45f, Body.SomaticSource.Recall)) return false;
+                var replay = new SensoryCanvasPayload();
+                replay.TactileForces[0] = recalledForce;
+                canvas.ProjectInternalExperience(CanvasSourceKind.RememberedLived, id, "Remembered palm contact",
+                    "Partial recall from a similar view", node.X, node.Y, node.Z, .45f, .55f,
+                    learner.Emotions.Valence, CoordinateMilliseconds, id, "Library III palm experience",
+                    tactileCue: "remembered pressure", sensory: replay);
+                return true;
+            }
+            return false;
         }
 
         public InquiryDecision ForecastObjectEffect(int seat, ObjectTrial trial, in ObjectPercept percept)

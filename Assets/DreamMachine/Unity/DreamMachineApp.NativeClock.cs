@@ -169,6 +169,7 @@ namespace DreamMachine.UnityBridge
             _nativeSolverMs += (System.Diagnostics.Stopwatch.GetTimestamp() - beforeSolve) *
                 (1000f / System.Diagnostics.Stopwatch.Frequency);
             CompletedNativePhysicsSteps++;
+            CaptureHouseholdPalmSomatics();
             ObserveHouseholdBodies();
             StepPeerResponseSensing();
             ObserveNativeMotion();

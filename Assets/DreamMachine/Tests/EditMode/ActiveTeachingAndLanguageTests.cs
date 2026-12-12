@@ -111,6 +111,15 @@ namespace DreamMachine.Tests
             Assert.AreEqual(-1, learner.ObjectAttention.ReinspectionTarget(restored.TickCount));
             Assert.IsFalse(restored.ObserveObjectEffect(seat, 17, ObjectTrial.KeepDroppedItem, percept, true, .9f, prediction));
             CollectionAssert.AreEqual(snapshot, restored.CaptureCheckpoint());
+            learner.LibraryMasks |= LibraryAblationMask.MaskLibraryThree;
+            Assert.IsFalse(restored.RecallObjectTouch(seat, percept));
+            learner.LibraryMasks &= ~LibraryAblationMask.MaskLibraryThree;
+            Assert.IsTrue(restored.RecallObjectTouch(seat, percept));
+            int palmSite = SomaticSite.Skin(BodySegment.LeftHand);
+            Assert.AreEqual(0, learner.Somatic.Trace(palmSite, SomaticChannel.NormalForce).Count);
+            var replay = learner.Somatic.Trace(palmSite, SomaticChannel.NormalForce, SomaticOrigin.Remembered);
+            Assert.AreEqual(.7f, replay[0].Value, .0001f);
+            Assert.AreEqual(0f, learner.Moisture.WetnessOf(BodySegment.LeftHand));
         }
 
         static CameraWorldModel.ImageTrack GazeTrialTrack(int id, float x, float confidence)

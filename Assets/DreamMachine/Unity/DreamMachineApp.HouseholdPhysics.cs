@@ -245,6 +245,7 @@ namespace DreamMachine.UnityBridge
             if (!_governor.Paused && !_awaitingLifeChoice)
             {
                 StepPeerResponseSensing();
+                CaptureHouseholdPalmSomatics();
                 StepSquireManipulation();
                 StepDrawingGrip();
                 StepPark(Time.fixedDeltaTime);

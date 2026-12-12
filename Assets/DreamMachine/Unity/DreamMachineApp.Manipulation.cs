@@ -455,7 +455,6 @@ namespace DreamMachine.UnityBridge
                     continue;
                 }
                 var plan = a.Plan;
-                CaptureManipulationSomatics(slot + FamilySeats.Son, a);
                 bool grip = a.Palm.GrabbedBody == a.Body;
                 if (grip && !plan.Grasped)
                 {

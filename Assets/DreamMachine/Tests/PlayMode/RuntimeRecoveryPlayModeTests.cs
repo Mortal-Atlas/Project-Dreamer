@@ -2126,14 +2126,18 @@ namespace DreamMachine.PlayModeTests
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
             var close = typeof(GraspPoint).GetMethod("CloseOn", flags);
             var peak = typeof(GraspPoint).GetProperty("PeakContactForce", flags);
+            var passive = typeof(GraspPoint).GetProperty("SkinNormalForce", flags);
             Assert.IsNotNull(close);
             Assert.IsNotNull(peak);
+            Assert.IsNotNull(passive);
             var training = new (float Force, float Travel)[12];
             var probes = new (float Force, float Travel)[8];
             var previousMode = Physics.simulationMode;
             try
             {
                 Physics.simulationMode = SimulationMode.Script;
+                Assert.Greater(TestShell(PrimitiveType.Sphere, .12f, .054f, intendingGrip: false).Item1, 0f,
+                    "A palm can sense a physical collision with no selected grasp.");
                 for (int sample = 0; sample < training.Length; sample++)
                     training[sample] = TestShell(PrimitiveType.Sphere, sample % 2 == 0 ? .12f : .34f, .054f);
                 for (int sample = 0; sample < probes.Length; sample++)
@@ -2205,7 +2209,7 @@ namespace DreamMachine.PlayModeTests
             static ObjectPercept Percept(ObjectSenses senses, float force, float shade, float size) =>
                 new ObjectPercept(senses, new SensoryFeatureCue(shade, .43f, .31f, size, .45f), 0f, force / 16f, 0f);
 
-            (float, float) TestShell(PrimitiveType shape, float mass, float size)
+            (float, float) TestShell(PrimitiveType shape, float mass, float size, bool intendingGrip = true)
             {
                 var shell = GameObject.CreatePrimitive(shape);
                 shell.transform.SetParent(_appGo.transform);
@@ -2214,11 +2218,11 @@ namespace DreamMachine.PlayModeTests
                 var body = shell.AddComponent<Rigidbody>();
                 body.useGravity = false;
                 body.mass = mass;
-                close.Invoke(palm, new object[] { body, 0f });
+                close.Invoke(palm, new object[] { intendingGrip ? body : null, 0f });
                 Physics.SyncTransforms();
                 body.linearVelocity = Vector3.left * .8f;
                 for (int step = 0; step < 14; step++) Physics.Simulate(.02f);
-                float measuredForce = (float)peak.GetValue(palm);
+                float measuredForce = (float)(intendingGrip ? peak : passive).GetValue(palm);
                 Vector3 start = origin + 2f * Vector3.right;
                 body.position = start;
                 body.linearVelocity = body.angularVelocity = Vector3.zero;

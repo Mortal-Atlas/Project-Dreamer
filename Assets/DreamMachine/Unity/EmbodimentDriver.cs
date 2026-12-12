@@ -2316,12 +2316,15 @@ namespace DreamMachine.UnityBridge
         internal int ContactSteps { get; private set; }
         internal float PeakContactForce { get; private set; }
         internal float PeakContactDepth { get; private set; }
-        internal float ContactNormalForce { get; private set; }
-        internal float ContactShearForce { get; private set; }
-        internal int ContactPatch { get; private set; }
-        internal bool HasRecentContact => DreamMachineApp.HouseholdFixedTime - _lastSampleTime <= Time.fixedDeltaTime * 1.5f;
+        internal float SkinNormalForce { get; private set; }
+        internal float SkinShearForce { get; private set; }
+        internal int SkinPatch { get; private set; }
+        internal Rigidbody SkinContactBody { get; private set; }
+        internal bool HasRecentSkinContact => DreamMachineApp.HouseholdFixedTime - _skinContactTime <= Time.fixedDeltaTime * 1.5f;
         internal Vector3 LocalContactPoint { get; private set; }
         float _lastSampleTime = float.NegativeInfinity;
+        float _skinContactTime = float.NegativeInfinity;
+        SegmentedBody _skinOwner;
         public Rigidbody GrabbedBody => _grasp != null ? _grasp.connectedBody : null;
         public Vector3 ContactPoint => _grasp != null ? transform.TransformPoint(_grasp.anchor) : PalmCentre;
         internal Vector3 PalmCentre => transform.TransformPoint(_capsule.center);
@@ -2330,6 +2333,7 @@ namespace DreamMachine.UnityBridge
         {
             _palm = GetComponent<Rigidbody>();
             _capsule = GetComponent<CapsuleCollider>();
+            _skinOwner = GetComponentInParent<SegmentedBody>();
         }
 
         internal void CloseOn(Rigidbody body, float pressure)
@@ -2340,7 +2344,6 @@ namespace DreamMachine.UnityBridge
                 ContactSteps = 0;
                 PeakContactForce = 0f;
                 PeakContactDepth = 0f;
-                ContactNormalForce = ContactShearForce = 0f;
                 LocalContactPoint = Vector3.zero;
                 _lastSampleTime = float.NegativeInfinity;
             }
@@ -2389,24 +2392,30 @@ namespace DreamMachine.UnityBridge
         void TryClose(Collision collision)
         {
             Rigidbody body = collision.rigidbody;
-            if (body == null || body != _intent || body.isKinematic || collision.contactCount == 0) return;
-            ContactCount++;
+            if (collision.contactCount == 0) return;
             var contact = collision.GetContact(0);
+            float dt = Mathf.Max(.001f, Time.fixedDeltaTime);
+            float force = Mathf.Abs(Vector3.Dot(collision.impulse, contact.normal)) / dt;
+            float time = DreamMachineApp.HouseholdFixedTime;
+            if (force > .004f && (_skinOwner == null || collision.collider.GetComponentInParent<SegmentedBody>() != _skinOwner) &&
+                (time != _skinContactTime || force > SkinNormalForce))
+            {
+                _skinContactTime = time;
+                SkinContactBody = body;
+                SkinNormalForce = force;
+                SkinShearForce = Vector3.ProjectOnPlane(collision.impulse, contact.normal).magnitude / dt;
+                Vector3 local = transform.InverseTransformPoint(contact.point) - _capsule.center;
+                SkinPatch = (local.x >= 0f ? 1 : 0) + (local.y >= 0f ? 2 : 0) + (local.z >= 0f ? 4 : 0);
+            }
+            if (body == null || body != _intent || body.isKinematic) return;
+            ContactCount++;
             for (int i = 0; i < collision.contactCount; i++)
                 PeakContactDepth = Mathf.Max(PeakContactDepth, -collision.GetContact(i).separation);
-            float force = Mathf.Abs(Vector3.Dot(collision.impulse, contact.normal)) /
-                Mathf.Max(.001f, Time.fixedDeltaTime);
-            ContactNormalForce = force;
-            ContactShearForce = Vector3.ProjectOnPlane(collision.impulse, contact.normal).magnitude /
-                Mathf.Max(.001f, Time.fixedDeltaTime);
-            Vector3 local = transform.InverseTransformPoint(contact.point) - _capsule.center;
-            ContactPatch = (local.x >= 0f ? 1 : 0) + (local.y >= 0f ? 2 : 0) + (local.z >= 0f ? 4 : 0);
             if (force > PeakContactForce)
             {
                 PeakContactForce = force;
                 LocalContactPoint = transform.InverseTransformPoint(contact.point);
             }
-            float time = DreamMachineApp.HouseholdFixedTime;
             if (_lastSampleTime != time)
             {
                 _lastSampleTime = time;

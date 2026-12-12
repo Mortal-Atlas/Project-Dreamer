@@ -18,6 +18,16 @@ namespace DreamMachine.UnityBridge
         int _hubPerson;
         int _somaticStream;
         readonly byte[] _somaticGraph = new byte[160 * 72 * 4];
+        static readonly string[] SomaticPivots =
+        {
+            "head", "chest", "pelvis", "leftShoulder", "leftElbow", "leftHand", "rightShoulder", "rightElbow", "rightHand",
+            "leftKnee", "leftAnkle", "rightKnee", "rightAnkle"
+        };
+        static readonly (int From, int To)[] SomaticLinks =
+        {
+            (0, 1), (1, 2), (1, 3), (3, 4), (4, 5), (1, 6), (6, 7), (7, 8), (2, 9), (9, 10), (2, 11), (11, 12)
+        };
+        readonly Vector2Int?[] _somaticRigPoints = new Vector2Int?[SomaticPivots.Length];
         float _nextHubRefresh;
         int _presetIndex;
         bool _backendReachable;
@@ -353,20 +363,62 @@ namespace DreamMachine.UnityBridge
                 _somaticGraph[pixel + 2] = 35;
                 _somaticGraph[pixel + 3] = 255;
             }
-            int X(long ms) => 2 + (int)((width - 5) * (ms - start) / Math.Max(1L, end - start));
+            const int chartWidth = 107;
+            int X(long ms) => 2 + (int)((chartWidth - 5) * (ms - start) / Math.Max(1L, end - start));
             int Y(float value) => 3 + Mathf.RoundToInt((height - 7) * (value - min) / Mathf.Max(.001f, max - min));
-            for (int x = 0; x < width; x++) Put(x, Y(key.Baseline), 54, 68, 80);
+            for (int x = 0; x < chartWidth; x++) Put(x, Y(key.Baseline), 54, 68, 80);
             for (int y = 0; y < height; y++) Put(X(sample.Milliseconds), y, 92, 81, 51);
             for (int i = 0; i < samples.Count; i++)
             {
                 int x = X(samples[i].Milliseconds), y = Y(samples[i].Value);
                 int previousX = i == 0 ? x : X(samples[i - 1].Milliseconds);
                 int previousY = i == 0 ? y : Y(samples[i - 1].Value);
-                int steps = Mathf.Max(1, Mathf.Max(x - previousX, Mathf.Abs(y - previousY)));
-                for (int step = 0; step <= steps; step++)
-                    Put(previousX + (x - previousX) * step / steps, previousY + (y - previousY) * step / steps, 103, 214, 199);
+                Line(new Vector2Int(previousX, previousY), new Vector2Int(x, y), 103, 214, 199);
+            }
+            if (_actors.TryGetValue(child.Spec.Id, out var actor) && actor.Body != null)
+            {
+                var rig = actor.Body;
+                var pelvis = rig.RigPivot("pelvis");
+                var head = rig.RigPivot("head");
+                var shoulderA = rig.RigPivot("leftShoulder");
+                var shoulderB = rig.RigPivot("rightShoulder");
+                if (pelvis != null && head != null && shoulderA != null && shoulderB != null)
+                {
+                    Vector3 up = head.position - pelvis.position;
+                    Vector3 side = shoulderB.position - shoulderA.position;
+                    float scale = 20f / Mathf.Max(.075f, up.magnitude);
+                    for (int i = 0; i < SomaticPivots.Length; i++)
+                    {
+                        var pivot = rig.RigPivot(SomaticPivots[i]);
+                        _somaticRigPoints[i] = null;
+                        if (pivot == null) continue;
+                        Vector3 offset = pivot.position - pelvis.position;
+                        _somaticRigPoints[i] = new Vector2Int(
+                            Mathf.Clamp(133 + Mathf.RoundToInt(Vector3.Dot(offset, side.normalized) * scale), 110, 156),
+                            Mathf.Clamp(32 + Mathf.RoundToInt(Vector3.Dot(offset, up.normalized) * scale), 3, 68));
+                    }
+                    foreach (var (from, to) in SomaticLinks)
+                        if (_somaticRigPoints[from] is Vector2Int a && _somaticRigPoints[to] is Vector2Int b)
+                            Line(a, b, 104, 118, 134);
+                    int anchor = sample.Site < 64 ? 1 : (BodySegment)((sample.Site - 64) / 16) switch
+                    {
+                        BodySegment.LeftHand => 5, BodySegment.RightHand => 8,
+                        BodySegment.LeftFoot => 10, BodySegment.RightFoot => 12,
+                        _ => 1
+                    };
+                    if (_somaticRigPoints[anchor] is Vector2Int marker)
+                        for (int x = -2; x <= 2; x++)
+                        for (int y = -2; y <= 2; y++) Put(marker.x + x, marker.y + y, 103, 214, 199);
+                }
             }
             _hub.SetFeatureMap(_somaticGraph, width, height);
+
+            void Line(Vector2Int from, Vector2Int to, byte r, byte g, byte b)
+            {
+                int steps = Mathf.Max(1, Mathf.Max(Mathf.Abs(to.x - from.x), Mathf.Abs(to.y - from.y)));
+                for (int step = 0; step <= steps; step++)
+                    Put(from.x + (to.x - from.x) * step / steps, from.y + (to.y - from.y) * step / steps, r, g, b);
+            }
 
             void Put(int x, int y, byte r, byte g, byte b)
             {

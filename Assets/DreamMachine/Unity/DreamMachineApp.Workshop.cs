@@ -93,7 +93,7 @@ namespace DreamMachine.UnityBridge
                 infant.BeingHeld ? InquiryGate.WorkshopOpportunityHeld :
                 infant.NeedsCaregiverAttention ? InquiryGate.WorkshopOpportunityNeed :
                 driver == null || !driver.HasGroundContact ? InquiryGate.WorkshopOpportunityUnsupported :
-                InquiryGate.WorkshopOpportunityFloor);
+                InquiryGate.WorkshopOpportunityFloor, details: infant.BeingHeld ? $"{infant.CarePhase}/{infant.PrimaryNeed}" : "");
         }
 
         void SetWorkshopPaused(bool paused)
@@ -136,6 +136,7 @@ namespace DreamMachine.UnityBridge
             attempt.WorkshopTrack = track.Id;
             attempt.WorkshopPercept = attention.Percept;
             attempt.WorkshopPrediction = _sim.ForecastObjectEffect(seat, ObjectTrial.LiftClearance, attention.Percept);
+            _sim.RecallObjectTouch(seat, attention.Percept);
             ReflectiveInquiry.RecordDecision(actor.State.Library, "object:LiftClearance:Visual",
                 attempt.WorkshopPrediction, _sim.TickCount, "self-initiated native workshop reach");
             return true;
@@ -280,7 +281,7 @@ namespace DreamMachine.UnityBridge
                 BodySegment palm = attempt.Palm == attempt.Driver.Palm(true) ? BodySegment.RightHand : BodySegment.LeftHand;
                 attempt.WorkshopTouchRecorded = _sim.ObserveObjectTouch(seat, attempt.WorkshopTrack, palm,
                     attempt.Palm.PeakContactForce, attempt.Palm.ContactSteps * Time.fixedDeltaTime,
-                    ToNumerics(attempt.Palm.LocalContactPoint), assisted);
+                    ToNumerics(attempt.Palm.LocalContactPoint), assisted, attempt.Palm.SkinPatch);
             }
             bool cleared = attempt.Plan.ReleasedFromLift;
             bool stalled = attempt.Plan.Completed && attempt.Plan.Outcome == ManipulationOutcome.Misplaced;
@@ -293,18 +294,33 @@ namespace DreamMachine.UnityBridge
             if (attempt.WorkshopObserved) TraceInquiry(seat, InquiryGate.WorkshopOutcomeAdmitted, attempt.WorkshopTrack);
         }
 
-        void CaptureManipulationSomatics(int seat, SquireAttempt attempt)
+        void CaptureHouseholdPalmSomatics()
         {
-            var palm = attempt.Palm;
-            if (!palm.HasRecentContact || palm.ContactCount <= attempt.ContactAtStart) return;
-            var state = _livingActors[seat].State;
-            var field = state.Somatic ??= new SomaticField();
-            var hand = palm == attempt.Driver.Palm(true) ? BodySegment.RightHand : BodySegment.LeftHand;
-            int site = SomaticSite.Skin(hand, palm.ContactPatch);
-            long time = _sim.CoordinateMilliseconds;
-            float duration = Time.fixedDeltaTime;
-            field.Record(site, SomaticChannel.NormalForce, time, palm.ContactNormalForce, 0f, duration, .8f, SomaticSource.PalmCollision);
-            field.Record(site, SomaticChannel.ShearForce, time, palm.ContactShearForce, 0f, duration, .8f, SomaticSource.PalmCollision);
+            for (int seat = FamilySeats.Son; seat < FamilySeats.Count; seat++)
+            {
+                var actor = _livingActors[seat];
+                var driver = actor?.Body?.GetComponent<EmbodimentDriver>();
+                if (driver == null || actor.State == null) continue;
+                ReadPalm(driver.Palm(false), BodySegment.LeftHand);
+                ReadPalm(driver.Palm(true), BodySegment.RightHand);
+
+                void ReadPalm(GraspPoint palm, BodySegment hand)
+                {
+                    if (palm == null || !palm.HasRecentSkinContact) return;
+                    var field = actor.State.Somatic ??= new SomaticField();
+                    int site = SomaticSite.Skin(hand, palm.SkinPatch);
+                    long time = _sim.CoordinateMilliseconds;
+                    float duration = Time.fixedDeltaTime;
+                    bool sampled = field.Record(site, SomaticChannel.NormalForce, time, palm.SkinNormalForce,
+                        0f, duration, .8f, SomaticSource.PalmCollision);
+                    if (!sampled) return;
+                    field.Record(site, SomaticChannel.ShearForce, time, palm.SkinShearForce,
+                        0f, duration, .8f, SomaticSource.PalmCollision);
+                    if (_traceInquiry && palm.SkinContactBody != null &&
+                        _workshopBodies.Contains(palm.SkinContactBody.GetComponent<HouseholdPropContact>()))
+                        TraceInquiry(seat, InquiryGate.WorkshopPalmContact, details: $"{hand} patch {palm.SkinPatch}");
+                }
+            }
         }
 
         void RecordWorkshopReach(int seat, AgentPersistentState learner, SquireAttempt attempt)
