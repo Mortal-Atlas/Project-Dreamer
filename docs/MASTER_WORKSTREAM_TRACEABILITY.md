@@ -2,6 +2,14 @@
 
 This register reconciles the November 27, 2026 *Project Dreamer — Master Development Specification* M01–M46 with implementation through H13. The audit compares the governing volume, conversation crosswalk and archived specifications to current source, executable paths and published evidence. The older v348 and original Phase II requirements remain in the specification archive. Their engineering numbers and the conversation crosswalk have separate meanings. The [existing requirement register](REQUIREMENTS_TRACEABILITY.md) retains detailed tests and older numbering. Status describes present evidence at the stated scope. Verified means the named capability met a documented test. Broader acceptance gates still apply. The [Minimum Viable Squire register](MINIMUM_VIABLE_SQUIRE.md) contains shared dependencies, deferred work and implementation order.
 
+## Cognitive Development Milestone VIII-C status
+
+| Workstream | Current evidence | Outstanding |
+| --- | --- | --- |
+| Active perception and autonomous investigation | Native trace extends from field of view through retinal tracking, fixation, reach and recorded outcomes. A visible unresolved track can compete to be reinspected. Two 20-second observations ended at field of view or range. | Give Squires developmentally accessible native opportunities and test unassigned looking, approach and interaction across multiple windows. |
+| Tactile evidence and affordances | Palm contact carries patch location, force and duration into attended object memory. A controlled Unity assay isolated touch. Both learner models selected unfamiliar resistant shells after sleep. | Live independent physical learning, texture, thermal and vibration observations, useful cross-modal recognition, and retention in the native household. |
+| Mentor teaching, expression, and lifetime | The controlled assay uses researcher assistance with separate provenance. In the staged peer-prompt regression Alice independently selected and dropped a block. The native autonomous baseline remains negative. | Ordinary Mentor-led invitations, fading assistance, expression of physical understanding through MECA, and native seven-day follow-up. Thirty-day research remains gated. |
+
 ## Cognitive Development Milestone VIII-B status
 
 | Workstream | Current evidence | Outstanding |
