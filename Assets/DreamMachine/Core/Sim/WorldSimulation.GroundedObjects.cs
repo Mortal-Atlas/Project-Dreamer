@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using DreamMachine.Development;
+using DreamMachine.Libraries;
+using DreamMachine.Mind;
+
+namespace DreamMachine.Sim
+{
+    public sealed partial class WorldSimulation
+    {
+        public bool ObserveObjectAttention(int seat, int track, in ObjectPercept percept, float alignment)
+        {
+            var state = ExpressionChild(seat)?.State;
+            if (state == null || IsNight || !state.ObjectAttention.Attend(track, TickCount, percept, alignment))
+                return false;
+            string evidence = $"object:attention:{TickCount}";
+            state.ObjectAttention.LastEvidence = evidence;
+            state.Library.AppendExperience(evidence, "Sustained attention to nearby sensory evidence",
+                FormattableString.Invariant($"channels {percept.Senses}, shape {percept.Visual.Roundness:F2}, surface recess {percept.Recess:F2}, contact yield {percept.Yield:F2}, resonance {percept.Resonance:F2}"),
+                alignment, TickCount, "object-perception");
+            state.EnsureMindCloud().AddObservation(TickCount, percept.Senses.ToString(), evidence,
+                "attended sensory features", 0f, alignment);
+            return true;
+        }
+
+        static string ObjectTopic(ObjectTrial trial, ObjectSenses senses) => $"object:{trial}:{senses}";
+
+        public void MaintainObjectAttention(int seat, int track)
+        {
+            if (!IsNight) ExpressionChild(seat)?.State.ObjectAttention.Maintain(track, TickCount);
+        }
+
+        public InquiryDecision ForecastObjectEffect(int seat, ObjectTrial trial, in ObjectPercept percept)
+        {
+            var agent = ExpressionChild(seat)?.State;
+            if (agent == null) return default;
+            var access = ReflectiveAccess.All;
+            if ((agent.LibraryMasks & LibraryAblationMask.MaskLibraryThree) != 0) access &= ~ReflectiveAccess.Autobiography;
+            if ((agent.LibraryMasks & LibraryAblationMask.MaskLibraryTwo) != 0) access &= ~ReflectiveAccess.Generation;
+            var option = new InquiryOption(0, percept.FeatureBits, .08f);
+            return ReflectiveInquiry.Plan(agent.Library, ObjectTopic(trial, percept.Senses), new[] { option },
+                InquiryStrategy.AdaptiveInformation, access, 0);
+        }
+
+        public bool ObserveObjectEffect(int seat, int track, ObjectTrial trial, in ObjectPercept percept,
+            bool observedEffect, float visibility, in InquiryDecision prior, bool assisted = false)
+        {
+            var state = ExpressionChild(seat)?.State;
+            if (state == null || IsNight || !(visibility >= .65f) ||
+                !state.ObjectAttention.IsAttending(track, TickCount) ||
+                prior.Option.Evidence != percept.FeatureBits) return false;
+            var attention = state.ObjectAttention;
+            if (attention.LastEvidence == attention.LastTrialEvidence) return false;
+            attention.LastTrialEvidence = attention.LastEvidence;
+            string topic = ObjectTopic(trial, percept.Senses);
+            ReflectiveInquiry.Complete(state.Library, topic, prior, observedEffect, TickCount,
+                $"perceived consequence from experiment, attention {attention.LastEvidence}, assisted {assisted}");
+            attention.ObservedOutcomes++;
+            attention.LastPrediction = prior.Forecast;
+            attention.LastOutcomeError = (observedEffect ? 1f : 0f) - prior.Forecast;
+            attention.LastUncertainty = prior.Uncertainty;
+            attention.RecalledEvidence = prior.Supporting + " / " + prior.Contradicting;
+            string evidence = "phase4:effects:" + topic;
+            var cloud = state.EnsureMindCloud();
+            cloud.SetHypothesis("A perceived affordance may recur", evidence, prior.Forecast, TickCount);
+            cloud.AddObservation(TickCount, percept.Senses.ToString(), evidence,
+                observedEffect ? "observed the action effect" : "action effect absent", 0f, visibility);
+            var canvas = state.EnsureMentalCanvas();
+            var sensory = new SensoryCanvasPayload();
+            sensory.VisualPatch[0] = percept.Visual.ColorR;
+            sensory.VisualPatch[1] = percept.Visual.ColorG;
+            sensory.VisualPatch[2] = percept.Visual.ColorB;
+            sensory.SemanticSignature[0] = percept.Recess;
+            sensory.TactileForces[0] = percept.Yield;
+            sensory.AuditorySpectrum[0] = percept.Resonance;
+            canvas.ObserveMultimodalReality(evidence, "Object action effect", trial.ToString(),
+                0f, 0f, 0f, visibility, prior.Forecast, state.Emotions.Valence, CoordinateMilliseconds, sensory, evidence);
+            canvas.LinkAssociation(evidence, attention.LastEvidence, visibility, prior.Forecast, CanvasSourceKind.ObservedReality);
+            if (state.HybridWetware != null)
+                state.HybridWetware.ApplyExperiencedOutcome(attention.ObservedOutcomes, evidence, observedEffect, prior.Forecast);
+            if ((percept.Senses & ObjectSenses.Visual) != 0 && !assisted)
+                ObserveExpressiveReferent(seat, percept.Visual, investigated: true);
+            return true;
+        }
+
+        public int ChooseObjectForAction(int seat, ObjectTrial trial, IReadOnlyList<ObjectPercept> candidates,
+            out float forecast, out float margin)
+        {
+            forecast = 0f;
+            float runnerUp = 0f;
+            int selection = -1;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var prediction = ForecastObjectEffect(seat, trial, candidates[i]);
+                if (prediction.Forecast > forecast)
+                {
+                    runnerUp = forecast;
+                    forecast = prediction.Forecast;
+                    selection = i;
+                }
+                else runnerUp = Math.Max(runnerUp, prediction.Forecast);
+            }
+            margin = forecast - runnerUp;
+            return candidates.Count >= 2 && forecast >= .60f && margin >= .12f ? selection : -1;
+        }
+    }
+}

@@ -19,6 +19,39 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void ObjectLearningRequiresSustainedAttentionAndPersistsItsGrounding()
+        {
+            var world = CreateWorld();
+            int seat = FamilySeats.Son;
+            var visual = new SensoryFeatureCue(.3f, .2f, .7f, .4f, .8f);
+            var percept = new ObjectPercept(ObjectSenses.Visual, visual, .7f, .9f, .9f);
+            Assert.AreEqual(0f, percept.Yield);
+            Assert.AreEqual(0f, percept.Resonance);
+            foreach (int track in new[] { 17, 18, 17, 18 })
+            {
+                world.Tick();
+                Assert.IsFalse(world.ObserveObjectAttention(seat, track, percept, .85f));
+            }
+            var prediction = world.ForecastObjectEffect(seat, ObjectTrial.KeepDroppedItem, percept);
+            Assert.IsFalse(world.ObserveObjectEffect(seat, 17, ObjectTrial.KeepDroppedItem, percept, true, .9f, prediction));
+            for (int sample = 0; sample < 3; sample++)
+            {
+                world.Tick();
+                Assert.AreEqual(sample == 2, world.ObserveObjectAttention(seat, 17, percept, .85f));
+                Assert.IsFalse(world.ObserveObjectAttention(seat, 17, percept, .85f));
+            }
+            Assert.IsTrue(world.ObserveObjectEffect(seat, 17, ObjectTrial.KeepDroppedItem, percept, true, .9f, prediction));
+            var snapshot = world.CaptureCheckpoint();
+            var restored = WorldSimulation.RestoreCheckpoint(snapshot);
+            var learner = restored.Find("son").State;
+            Assert.AreEqual(1, learner.ObjectAttention.ObservedOutcomes);
+            Assert.AreEqual(percept.Visual.ColorB, learner.ObjectAttention.Percept.Visual.ColorB);
+            Assert.IsNotNull(learner.Library.GetOrNull(learner.ObjectAttention.LastEvidence));
+            Assert.IsFalse(restored.ObserveObjectEffect(seat, 17, ObjectTrial.KeepDroppedItem, percept, true, .9f, prediction));
+            CollectionAssert.AreEqual(snapshot, restored.CaptureCheckpoint());
+        }
+
+        [Test]
         public void SharedParkWaveReversesTheCurrentAndWetSkinSurvivesRestore()
         {
             var world = CreateWorld();
