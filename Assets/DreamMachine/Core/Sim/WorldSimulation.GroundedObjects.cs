@@ -30,6 +30,30 @@ namespace DreamMachine.Sim
             if (!IsNight) ExpressionChild(seat)?.State.ObjectAttention.Maintain(track, TickCount);
         }
 
+        public bool ObserveObjectTouch(int seat, int track, Body.BodySegment palm, float normalForce,
+            float seconds, System.Numerics.Vector3 localContact, bool assisted)
+        {
+            var learner = ExpressionChild(seat)?.State;
+            if (learner == null || IsNight || !learner.ObjectAttention.IsAttending(track, TickCount) ||
+                !(normalForce > 0f && seconds >= .04f) ||
+                !float.IsFinite(normalForce) || !float.IsFinite(seconds) ||
+                !float.IsFinite(localContact.X) || !float.IsFinite(localContact.Y) || !float.IsFinite(localContact.Z) ||
+                (palm != Body.BodySegment.LeftHand && palm != Body.BodySegment.RightHand)) return false;
+            string id = $"object:touch:{TickCount}";
+            string anchor = learner.ObjectAttention.LastEvidence;
+            learner.Library.AppendExperience(id, "Felt surface contact at a palm patch",
+                FormattableString.Invariant($"patch {palm}, peak normal force {normalForce:F3} N, sampled contact {seconds:F3} s, local point {localContact.X:F4}/{localContact.Y:F4}/{localContact.Z:F4} m, linked attention {anchor}, assisted {assisted}"),
+                .70f, TickCount, "native-palm-contact");
+            var sensory = new SensoryCanvasPayload();
+            sensory.TactileForces[0] = normalForce;
+            sensory.TactileForces[1] = seconds;
+            var canvas = learner.EnsureMentalCanvas();
+            canvas.ObserveMultimodalReality(id, "Palm contact", palm.ToString(), localContact.X, localContact.Y,
+                localContact.Z, .70f, .5f, learner.Emotions.Valence, CoordinateMilliseconds, sensory, id);
+            canvas.LinkAssociation(id, anchor, .70f, .5f, CanvasSourceKind.ObservedReality);
+            return true;
+        }
+
         public InquiryDecision ForecastObjectEffect(int seat, ObjectTrial trial, in ObjectPercept percept)
         {
             var agent = ExpressionChild(seat)?.State;

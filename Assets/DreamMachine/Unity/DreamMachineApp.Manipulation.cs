@@ -32,7 +32,7 @@ namespace DreamMachine.UnityBridge
             public int WorkshopTrack = -1;
             public ObjectPercept WorkshopPercept;
             public InquiryDecision WorkshopPrediction;
-            public bool WorkshopObserved, WorkshopConsequenceSeen;
+            public bool WorkshopObserved, WorkshopConsequenceSeen, WorkshopTouchRecorded;
         }
 
         readonly SquireAttempt[] _squireAttempts = new SquireAttempt[2];
@@ -477,10 +477,10 @@ namespace DreamMachine.UnityBridge
                     ? _householdBodies[(int)HouseholdBody.Box].rotation : Quaternion.identity;
                 bool opened = plan.Intent == ManipulationIntent.Open && Quaternion.Angle(lidParent, a.Body.rotation) > 44f;
                 bool supported = DreamMachineApp.HouseholdFixedTime - a.Prop.LastSupportTime < Time.fixedDeltaTime * 1.5f;
-                if (a.WorkshopTrack >= 0) SampleWorkshopReach(slot + FamilySeats.Son, a, grip, supported, movement.y);
-                else if (wasReleased) SampleReleasedMotion(a);
+                if (a.WorkshopTrack < 0 && wasReleased) SampleReleasedMotion(a);
                 plan.Advance(Time.fixedDeltaTime, grip, supported ? 0f : movement.y, lateral.magnitude, releaseMotion.magnitude,
                     slow, hitSupport, stacked, opened, releaseRange);
+                if (a.WorkshopTrack >= 0 && !wasReleased) SampleWorkshopReach(slot + FamilySeats.Son, a, grip);
                 if (plan.Completed)
                 {
                     RecordSquireManipulation(slot, a);
@@ -492,7 +492,7 @@ namespace DreamMachine.UnityBridge
                     if (!wasReleased)
                     {
                         a.SupportAtRelease = a.Prop.SupportContacts;
-                        SampleReleasedMotion(a);
+                        if (a.WorkshopTrack < 0) SampleReleasedMotion(a);
                         a.Driver.StopHandTarget(a.Palm);
                     }
                     continue;

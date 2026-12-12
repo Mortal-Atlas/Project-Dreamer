@@ -176,7 +176,7 @@ namespace DreamMachine.UnityBridge
             if (withinView && IsNearWorkshop(actor.ReachViewOrigin)) TraceInquiry(seat, InquiryGate.WorkshopInRange);
         }
 
-        void SampleWorkshopReach(int seat, SquireAttempt attempt, bool grip, bool supported, float rise)
+        void SampleWorkshopReach(int seat, SquireAttempt attempt, bool grip)
         {
             if (attempt.WorkshopObserved) return;
             var actor = _livingActors[seat];
@@ -184,11 +184,19 @@ namespace DreamMachine.UnityBridge
             if (head == null || Vector3.Dot(head.forward, (attempt.Body.position - head.position).normalized) < .70f ||
                 !SeesProp(actor.Body, head.position, attempt.Body)) return;
             _sim.MaintainObjectAttention(seat, attempt.WorkshopTrack);
-            if (!grip || supported || rise < .065f) return;
+            bool assisted = attempt.Plan.Initiation == ManipulationInitiation.ControlledMotor;
+            if (!attempt.WorkshopTouchRecorded && attempt.Palm.ContactSteps >= 2)
+            {
+                BodySegment palm = attempt.Palm == attempt.Driver.Palm(true) ? BodySegment.RightHand : BodySegment.LeftHand;
+                attempt.WorkshopTouchRecorded = _sim.ObserveObjectTouch(seat, attempt.WorkshopTrack, palm,
+                    attempt.Palm.PeakContactForce, attempt.Palm.ContactSteps * Time.fixedDeltaTime,
+                    ToNumerics(attempt.Palm.LocalContactPoint), assisted);
+            }
+            if (!grip || !attempt.Plan.ReleasedFromLift) return;
             if (!attempt.WorkshopConsequenceSeen) TraceInquiry(seat, InquiryGate.WorkshopConsequence, attempt.WorkshopTrack);
             attempt.WorkshopConsequenceSeen = true;
             attempt.WorkshopObserved = _sim.ObserveObjectEffect(seat, attempt.WorkshopTrack, ObjectTrial.LiftClearance,
-                attempt.WorkshopPercept, true, .75f, attempt.WorkshopPrediction);
+                attempt.WorkshopPercept, true, .75f, attempt.WorkshopPrediction, assisted);
             if (attempt.WorkshopObserved) TraceInquiry(seat, InquiryGate.WorkshopOutcomeAdmitted, attempt.WorkshopTrack);
         }
 
@@ -199,7 +207,7 @@ namespace DreamMachine.UnityBridge
                 $"{attempt.Plan.Outcome}; contact={touched}");
             learner.Library.AppendExperience($"workshop:reach:{_sim.TickCount}", "Workshop reach",
                 $"Native reach outcome {attempt.Plan.Outcome}; contact {touched}; observed clearance {attempt.WorkshopObserved}",
-                touched ? .70f : .45f, _sim.TickCount, "self-initiated-engineered-motor");
+                touched ? .70f : .45f, _sim.TickCount, attempt.Plan.Initiation.ToString());
         }
     }
 }

@@ -6,7 +6,7 @@ namespace DreamMachine.Development
 {
     [Flags]
     public enum ObjectSenses : byte { None = 0, Visual = 1, Touch = 2, Sound = 4 }
-    public enum ObjectTrial : byte { KeepDroppedItem, LiftClearance }
+    public enum ObjectTrial : byte { KeepDroppedItem, LiftClearance, ResistAppliedImpulse }
 
     public readonly struct ObjectPercept
     {

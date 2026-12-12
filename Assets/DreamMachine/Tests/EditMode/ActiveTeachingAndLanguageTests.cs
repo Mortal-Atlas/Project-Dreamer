@@ -34,12 +34,18 @@ namespace DreamMachine.Tests
             }
             var prediction = world.ForecastObjectEffect(seat, ObjectTrial.KeepDroppedItem, percept);
             Assert.IsFalse(world.ObserveObjectEffect(seat, 17, ObjectTrial.KeepDroppedItem, percept, true, .9f, prediction));
+            Assert.IsFalse(world.ObserveObjectTouch(seat, 17, BodySegment.LeftHand, 2f, .04f,
+                System.Numerics.Vector3.Zero, assisted: true));
             for (int sample = 0; sample < 3; sample++)
             {
                 world.Tick();
                 Assert.AreEqual(sample == 2, world.ObserveObjectAttention(seat, 17, percept, .85f));
                 Assert.IsFalse(world.ObserveObjectAttention(seat, 17, percept, .85f));
             }
+            Assert.IsFalse(world.ObserveObjectTouch(seat, 17, BodySegment.LeftHand, 2f, .02f,
+                System.Numerics.Vector3.Zero, assisted: true));
+            Assert.IsTrue(world.ObserveObjectTouch(seat, 17, BodySegment.LeftHand, 2f, .04f,
+                System.Numerics.Vector3.Zero, assisted: true));
             Assert.IsTrue(world.ObserveObjectEffect(seat, 17, ObjectTrial.KeepDroppedItem, percept, true, .9f, prediction));
             var snapshot = world.CaptureCheckpoint();
             var restored = WorldSimulation.RestoreCheckpoint(snapshot);
@@ -47,6 +53,7 @@ namespace DreamMachine.Tests
             Assert.AreEqual(1, learner.ObjectAttention.ObservedOutcomes);
             Assert.AreEqual(percept.Visual.ColorB, learner.ObjectAttention.Percept.Visual.ColorB);
             Assert.IsNotNull(learner.Library.GetOrNull(learner.ObjectAttention.LastEvidence));
+            Assert.IsNotNull(learner.Library.GetOrNull($"object:touch:{restored.TickCount}"));
             Assert.IsFalse(restored.ObserveObjectEffect(seat, 17, ObjectTrial.KeepDroppedItem, percept, true, .9f, prediction));
             CollectionAssert.AreEqual(snapshot, restored.CaptureCheckpoint());
         }

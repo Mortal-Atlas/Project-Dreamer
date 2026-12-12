@@ -2034,6 +2034,128 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator IdenticalWorkshopShellsProvideDiscriminatingNativePalmEvidence()
+        {
+            yield return null;
+            _appGo = new GameObject("Controlled palm assay");
+            var palmObject = new GameObject("Assay palm");
+            palmObject.transform.SetParent(_appGo.transform);
+            var origin = new Vector3(60f, 8f, 50f);
+            palmObject.transform.position = origin;
+            var capsule = palmObject.AddComponent<CapsuleCollider>();
+            capsule.radius = .04f;
+            capsule.height = .10f;
+            palmObject.AddComponent<Rigidbody>().isKinematic = true;
+            var palm = palmObject.AddComponent<GraspPoint>();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var close = typeof(GraspPoint).GetMethod("CloseOn", flags);
+            var peak = typeof(GraspPoint).GetProperty("PeakContactForce", flags);
+            Assert.IsNotNull(close);
+            Assert.IsNotNull(peak);
+            var training = new (float Force, float Travel)[12];
+            var probes = new (float Force, float Travel)[8];
+            var previousMode = Physics.simulationMode;
+            try
+            {
+                Physics.simulationMode = SimulationMode.Script;
+                for (int sample = 0; sample < training.Length; sample++)
+                    training[sample] = TestShell(PrimitiveType.Sphere, sample % 2 == 0 ? .12f : .34f, .054f);
+                for (int sample = 0; sample < probes.Length; sample++)
+                    probes[sample] = TestShell(sample < 4 ? PrimitiveType.Cube : PrimitiveType.Sphere,
+                        sample % 2 == 0 ? .15f : .42f, sample < 4 ? .050f : .059f);
+            }
+            finally { Physics.simulationMode = previousMode; }
+            foreach (var result in training) Assert.Greater(result.Force, 0f, "The palm must sample a real impact.");
+            foreach (var result in probes) Assert.Greater(result.Force, 0f, "A held-out shell must make real palm contact.");
+
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-c"));
+            Directory.CreateDirectory(output);
+            using var evidence = new StreamWriter(Path.Combine(output, "controlled-palm-samples.csv"));
+            evidence.WriteLine("phase,sample,normal_force_n,press_travel_m");
+            for (int i = 0; i < training.Length; i++) WriteSample("training", i, training[i]);
+            for (int i = 0; i < probes.Length; i++) WriteSample("heldout", i, probes[i]);
+            using var report = new StreamWriter(Path.Combine(output, "controlled-palm-probes.csv"));
+            report.WriteLine("learner,channels,condition,phase,pair,forecast_a,forecast_b,choice,observed_resistant_index");
+            foreach (int seat in new[] { FamilySeats.Son, FamilySeats.Daughter })
+            foreach (var senses in new[] { ObjectSenses.Visual, ObjectSenses.Touch, ObjectSenses.Visual | ObjectSenses.Touch })
+            foreach (string condition in new[] { "experience", "attention-masked", "outcome-masked", "recall-masked" })
+            {
+                var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 7810);
+                Assert.IsTrue(world.EnableHouseholdLife());
+                Probe(world, "early", seat, senses, condition);
+                for (int sample = 0; sample < training.Length; sample++)
+                {
+                    int track = 200 + sample;
+                    var percept = Percept(senses, training[sample].Force, .68f, .34f);
+                    for (int fixation = 0; fixation < 3; fixation++)
+                    {
+                        world.Tick();
+                        if (condition != "attention-masked") world.ObserveObjectAttention(seat, track, percept, .9f);
+                    }
+                    if (condition == "outcome-masked") continue;
+                    var forecast = world.ForecastObjectEffect(seat, ObjectTrial.ResistAppliedImpulse, percept);
+                    world.ObserveObjectEffect(seat, track, ObjectTrial.ResistAppliedImpulse, percept,
+                        training[sample].Travel < .023f, .9f, forecast, assisted: true);
+                }
+                world.EnableLifetimeDevelopment();
+                for (int batch = 0; batch < 20 && world.DayIndex == 0; batch++) world.AdvanceLifetime(1, 128, 1000);
+                Assert.AreEqual(1, world.DayIndex);
+                var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+                if (condition == "recall-masked")
+                    restored.Find(restored.Home.PersonId(seat)).State.LibraryMasks |= LibraryAblationMask.MaskLibraryThree;
+                Probe(restored, "after-sleep", seat, senses, condition);
+            }
+
+            void Probe(WorldSimulation world, string phase, int seat, ObjectSenses senses, string condition)
+            {
+                for (int pair = 0; pair < probes.Length / 2; pair++)
+                {
+                    int first = pair * 2 + pair % 2, second = pair * 2 + 1 - pair % 2;
+                    var a = Percept(senses, probes[first].Force, .23f + .08f * pair, .47f);
+                    var b = Percept(senses, probes[second].Force, .23f + .08f * pair, .47f);
+                    int chosen = world.ChooseObjectForAction(seat, ObjectTrial.ResistAppliedImpulse, new[] { a, b }, out _, out _);
+                    bool resistsA = probes[first].Travel < .023f, resistsB = probes[second].Travel < .023f;
+                    int answer = resistsA == resistsB ? -1 : resistsA ? 0 : 1;
+                    float fa = world.ForecastObjectEffect(seat, ObjectTrial.ResistAppliedImpulse, a).Forecast;
+                    float fb = world.ForecastObjectEffect(seat, ObjectTrial.ResistAppliedImpulse, b).Forecast;
+                    string channel = senses.ToString().Replace(", ", "+");
+                    report.WriteLine(System.FormattableString.Invariant($"{world.Home.PersonId(seat)},{channel},{condition},{phase},{pair},{fa:F5},{fb:F5},{chosen},{answer}"));
+                }
+            }
+
+            void WriteSample(string phase, int sample, (float Force, float Travel) measure) =>
+                evidence.WriteLine(System.FormattableString.Invariant($"{phase},{sample},{measure.Force:F6},{measure.Travel:F6}"));
+
+            static ObjectPercept Percept(ObjectSenses senses, float force, float shade, float size) =>
+                new ObjectPercept(senses, new SensoryFeatureCue(shade, .43f, .31f, size, .45f), 0f, force / 16f, 0f);
+
+            (float, float) TestShell(PrimitiveType shape, float mass, float size)
+            {
+                var shell = GameObject.CreatePrimitive(shape);
+                shell.transform.SetParent(_appGo.transform);
+                shell.transform.localScale = Vector3.one * size;
+                shell.transform.position = origin + Vector3.right * .155f;
+                var body = shell.AddComponent<Rigidbody>();
+                body.useGravity = false;
+                body.mass = mass;
+                close.Invoke(palm, new object[] { body, 0f });
+                Physics.SyncTransforms();
+                body.linearVelocity = Vector3.left * .8f;
+                for (int step = 0; step < 14; step++) Physics.Simulate(.02f);
+                float measuredForce = (float)peak.GetValue(palm);
+                Vector3 start = origin + 2f * Vector3.right;
+                body.position = start;
+                body.linearVelocity = body.angularVelocity = Vector3.zero;
+                Physics.SyncTransforms();
+                body.AddForce(Vector3.forward * .06f, ForceMode.Impulse);
+                for (int step = 0; step < 5; step++) Physics.Simulate(.02f);
+                float travel = Vector3.Dot(body.position - start, Vector3.forward);
+                Object.DestroyImmediate(shell);
+                return (measuredForce, travel);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PlaygroundPoolMeshFollowsTheAuthoritativeSimulationClock()
         {
             string root = Application.persistentDataPath;

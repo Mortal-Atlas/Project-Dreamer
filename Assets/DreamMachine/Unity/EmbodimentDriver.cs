@@ -2313,6 +2313,10 @@ namespace DreamMachine.UnityBridge
         CapsuleCollider _capsule;
         float _pressure, _holdRestoredUntil, _lastSlip;
         public int ContactCount { get; private set; }
+        internal int ContactSteps { get; private set; }
+        internal float PeakContactForce { get; private set; }
+        internal Vector3 LocalContactPoint { get; private set; }
+        float _lastSampleTime = float.NegativeInfinity;
         public Rigidbody GrabbedBody => _grasp != null ? _grasp.connectedBody : null;
         public Vector3 ContactPoint => _grasp != null ? transform.TransformPoint(_grasp.anchor) : PalmCentre;
         internal Vector3 PalmCentre => transform.TransformPoint(_capsule.center);
@@ -2326,6 +2330,13 @@ namespace DreamMachine.UnityBridge
         internal void CloseOn(Rigidbody body, float pressure)
         {
             if (_intent != body && GrabbedBody != null) Open();
+            if (_intent != body)
+            {
+                ContactSteps = 0;
+                PeakContactForce = 0f;
+                LocalContactPoint = Vector3.zero;
+                _lastSampleTime = float.NegativeInfinity;
+            }
             _intent = body;
             _pressure = Mathf.Clamp01(pressure);
             if (_grasp != null) ApplyGripDrive();
@@ -2373,8 +2384,21 @@ namespace DreamMachine.UnityBridge
             Rigidbody body = collision.rigidbody;
             if (body == null || body != _intent || body.isKinematic || collision.contactCount == 0) return;
             ContactCount++;
-            if (_grasp != null || _pressure < .12f || DreamMachineApp.HouseholdFixedTime - _lastSlip < .14f) return;
             var contact = collision.GetContact(0);
+            float force = Mathf.Abs(Vector3.Dot(collision.impulse, contact.normal)) /
+                Mathf.Max(.001f, Time.fixedDeltaTime);
+            if (force > PeakContactForce)
+            {
+                PeakContactForce = force;
+                LocalContactPoint = transform.InverseTransformPoint(contact.point);
+            }
+            float time = DreamMachineApp.HouseholdFixedTime;
+            if (_lastSampleTime != time)
+            {
+                _lastSampleTime = time;
+                ContactSteps++;
+            }
+            if (_grasp != null || _pressure < .12f || DreamMachineApp.HouseholdFixedTime - _lastSlip < .14f) return;
             Vector3 relativeSpeed = body.GetPointVelocity(contact.point) - _palm.GetPointVelocity(contact.point);
             if (relativeSpeed.sqrMagnitude > 1.6f || !body.TryGetComponent<HouseholdPropContact>(out var prop) ||
                 !prop.TryClaimGrip(this)) return;
