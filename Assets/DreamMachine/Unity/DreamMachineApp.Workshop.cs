@@ -147,7 +147,7 @@ namespace DreamMachine.UnityBridge
             var actor = _livingActors[seat];
             goal = default;
             score = 0f;
-            if (actor.WorkshopSightTick < 0 || _sim.TickCount - actor.WorkshopSightTick > 12 ||
+            if (actor == null || actor.WorkshopSightTick < 0 || _sim.TickCount - actor.WorkshopSightTick > 12 ||
                 infant.NeedsCaregiverAttention || infant.PersistentCuriosity < .52f) return false;
             var sight = actor.WorkshopSightPoint;
             if (sight.x < -1.35f || sight.x > 1.35f || sight.z < .85f || sight.z > 2.05f) return false;
@@ -214,11 +214,14 @@ namespace DreamMachine.UnityBridge
                     attempt.Palm.PeakContactForce, attempt.Palm.ContactSteps * Time.fixedDeltaTime,
                     ToNumerics(attempt.Palm.LocalContactPoint), assisted);
             }
-            if (!grip || !attempt.Plan.ReleasedFromLift) return;
-            if (!attempt.WorkshopConsequenceSeen) TraceInquiry(seat, InquiryGate.WorkshopConsequence, attempt.WorkshopTrack);
+            bool cleared = attempt.Plan.ReleasedFromLift;
+            bool stalled = attempt.Plan.Completed && attempt.Plan.Outcome == ManipulationOutcome.Misplaced;
+            if (!grip || (!cleared && !stalled)) return;
+            if (!attempt.WorkshopConsequenceSeen)
+                TraceInquiry(seat, InquiryGate.WorkshopConsequence, attempt.WorkshopTrack, cleared ? "cleared" : "held but stalled");
             attempt.WorkshopConsequenceSeen = true;
             attempt.WorkshopObserved = _sim.ObserveObjectEffect(seat, attempt.WorkshopTrack, ObjectTrial.LiftClearance,
-                attempt.WorkshopPercept, true, .75f, attempt.WorkshopPrediction, assisted);
+                attempt.WorkshopPercept, cleared, .75f, attempt.WorkshopPrediction, assisted);
             if (attempt.WorkshopObserved) TraceInquiry(seat, InquiryGate.WorkshopOutcomeAdmitted, attempt.WorkshopTrack);
         }
 

@@ -2028,7 +2028,7 @@ namespace DreamMachine.PlayModeTests
             File.WriteAllText(Path.Combine(output, "autonomous-trace.csv"), app.HouseholdInquiryTraceCsv());
             app.SetHouseholdInquiryTracing(false);
             using var report = new StreamWriter(Path.Combine(output, "native-workshop.csv"));
-            report.WriteLine("learner,start_tick,end_tick,attention_encodings,observed_lifts,wet_patches");
+            report.WriteLine("learner,start_tick,end_tick,attention_encodings,recorded_lift_outcomes,wet_patches");
             foreach (var learner in world.Children)
                 report.WriteLine($"{learner.Spec.Id},{start},{world.TickCount},{learner.State.ObjectAttention.Encoded},{learner.State.ObjectAttention.ObservedOutcomes},{learner.State.Moisture.ActivePatches}");
         }
