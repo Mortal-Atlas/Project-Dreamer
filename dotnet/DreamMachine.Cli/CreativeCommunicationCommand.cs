@@ -21,7 +21,7 @@ namespace DreamMachine.Cli
             new SensoryFeatureCue(.81f, .23f, .15f, .55f, .87f, salience: .98f)
         };
         static readonly string[] Forms = { "luma", "poki" };
-        enum Drawing { Full, MemoryMasked, RecombinationMasked, NoTool, OneSource, ToolReturns }
+        enum Drawing { Full, MemoryMasked, RecombinationMasked, NoTool, OneSource, ToolReturns, HigherMotorPrecision }
         enum Response { Matching, Reversed, Delayed, WatchedSilence, IntermittentVisibility, NoPeer }
 
         public static int Run(string output)
@@ -38,7 +38,7 @@ namespace DreamMachine.Cli
             }
             CsvTable.Write(Path.Combine(output, "drawing-controls.csv"), new[] { "seed", "condition", "stage",
                 "first_source", "second_source", "idea", "deposited_marks", "revision_passes", "artifact_record", "mark_replay_equal",
-                "mark_span_x", "mark_span_y" }, drawing);
+                "mark_span_x", "mark_span_y", "motor_precision_at_start", "final_tip_error" }, drawing);
             CsvTable.Write(Path.Combine(output, "reciprocal-controls.csv"), new[] { "seed", "condition", "utterance",
                 "candidate_selected", "correct_candidate", "response_evidence", "feedback_count",
                 "visible_samples", "intention_revisions", "repair_emitted" }, response);
@@ -62,6 +62,9 @@ namespace DreamMachine.Cli
             var state = world.Find("son").State;
             if (condition == Drawing.MemoryMasked) state.LibraryMasks |= LibraryAblationMask.MaskLibraryThree;
             if (condition == Drawing.RecombinationMasked) state.LibraryMasks |= LibraryAblationMask.MaskLibraryTwo;
+            var infant = world.GetInfantStateBySeat(FamilySeats.Son);
+            if (condition == Drawing.HigherMotorPrecision) infant.MotorPrecision = .80f;
+            float initialPrecision = infant.MotorPrecision;
             for (int tick = 0; tick < 24; tick++) Draw(world, condition, tick);
             var replay = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
             for (int tick = 24; tick < 144; tick++)
@@ -84,7 +87,7 @@ namespace DreamMachine.Cli
             bool recorded = state.Library.GetOrNull($"sketch:artifact:{sketch.ProposalTick}") != null;
             return new[] { N(seed), condition.ToString(), sketch.Stage.ToString(), sketch.FirstSource, sketch.SecondSource,
                 sketch.ProposalTick >= 0 ? sketch.IdeaId : "", N(sketch.Marks.Count), N(sketch.Revisions), B(recorded), B(equal),
-                CsvTable.Format(spanX), CsvTable.Format(spanY) };
+                CsvTable.Format(spanX), CsvTable.Format(spanY), CsvTable.Format(initialPrecision), CsvTable.Format(sketch.LastMotorError) };
         }
 
         static void Draw(WorldSimulation world, Drawing condition, int elapsed)
