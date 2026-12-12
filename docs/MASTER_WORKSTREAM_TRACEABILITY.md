@@ -2,6 +2,18 @@
 
 This register reconciles the November 27, 2026 *Project Dreamer — Master Development Specification* M01–M46 with implementation through H13. The audit compares the governing volume, conversation crosswalk and archived specifications to current source, executable paths and published evidence. The older v348 and original Phase II requirements remain in the specification archive. Their engineering numbers and the conversation crosswalk have separate meanings. The [existing requirement register](REQUIREMENTS_TRACEABILITY.md) retains detailed tests and older numbering. Status describes present evidence at the stated scope. Verified means the named capability met a documented test. Broader acceptance gates still apply. The [Minimum Viable Squire register](MINIMUM_VIABLE_SQUIRE.md) contains shared dependencies, deferred work and implementation order.
 
+## Cognitive Development Milestone VIII-E status
+
+| Workstream | Implementation and evidence | Outstanding |
+| --- | --- | --- |
+| Ordinary caregiving and participation | Care assignment, intention and learner support phases reconcile through need changes. Native need clearing released the Mentor before pickup, and the household outing departed, reached town and returned. | Longitudinal ordinary participation under varied needs, transport and rest schedules. |
+| Body-grafted perception and unassigned exploration | Individual first-person observatory exposes the captured retina and its two eye inputs. Static compliant pads placed using anatomical sight and reach improve ordinary floor access. | Trace reproducible independent pursuit, sustained manipulation, consequences and memory beyond the early observation and incidental contact windows. |
+| Spatiotemporal somatic cognition | Existing workshop attention and autobiographical recall are joined by contact-specific grip feedback and Library III–sourced tactile dream reconstruction. Same-checkpoint comparison measured command changes and retained the physical record. | Native grip stability, predictive calibration, downstream encoding and expression, plus dream effects on waking behavior under matched feedback and disabled conditions. |
+| Material behavior and contact | The existing compliant mechanism operates on installed household pads. Reach rejection now records hand, gap, shoulder distance and arm margin. | Reusable configurable material profiles with persistent state, localized fingertip and palm tissue deformation, collision-safe trajectories, and adaptive grip across unfamiliar properties. |
+| Acquired intelligence | Native short trials separate unassigned exposure, observation, passive contact and selected action. A somatic feedback ablation measures engineered behavior under identical source evidence. | Compare early and late saved individuals on the same binary with held-out observations, motor actions and expression. The thirty-day cohort stays gated. |
+
+[Continuation and verification](CONTINUATION_CHECKPOINT.md#cognitive-development-milestone-viii-e)
+
 ## Cognitive Development Milestone VIII-D status
 
 | Workstream | Implementation and evidence | Outstanding |
