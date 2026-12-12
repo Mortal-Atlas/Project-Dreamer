@@ -18,6 +18,8 @@ namespace DreamMachine.UnityBridge
         readonly WorldSimulation[] _referentWorlds = new WorldSimulation[2];
         readonly (WorldSimulation World, HeardExpression Heard)[] _incomingPeerExpressions =
             new (WorldSimulation, HeardExpression)[2];
+        readonly (WorldSimulation World, int Utterance, Rigidbody Left, Rigidbody Right)[] _preResponseHolds =
+            new (WorldSimulation, int, Rigidbody, Rigidbody)[2];
         readonly (int Heard, bool Recognized, HouseholdBody? Selected, bool Started, int Visible)[] _peerInterpretations =
             new (int, bool, HouseholdBody?, bool, int)[2];
 
@@ -224,8 +226,7 @@ namespace DreamMachine.UnityBridge
             for (int speaker = FamilySeats.Son; speaker < FamilySeats.Count; speaker++)
             {
                 var expression = _sim.Find(_sim.Home.PersonId(speaker))?.State.Expression;
-                if (expression == null || expression.PendingUtterance == 0 ||
-                    _sim.TickCount < expression.ResponseStartTick) continue;
+                if (expression == null || expression.PendingUtterance == 0) continue;
                 int recipient = expression.PendingRecipient;
                 if (recipient < FamilySeats.Son || recipient >= FamilySeats.Count) continue;
                 var observer = _livingActors[speaker]?.Body;
@@ -234,18 +235,35 @@ namespace DreamMachine.UnityBridge
                 var driver = peer?.GetComponent<EmbodimentDriver>();
                 if (eye == null || driver == null) continue;
 
+                int slot = speaker - FamilySeats.Son;
+                ref var baseline = ref _preResponseHolds[slot];
+                if (!ReferenceEquals(baseline.World, _sim) || baseline.Utterance != expression.PendingUtterance)
+                    baseline = (_sim, expression.PendingUtterance, null, null);
+                bool responseWindow = _sim.TickCount >= expression.ResponseStartTick;
                 var chest = peer.RigPivot("chest");
-                if (chest != null && SeesPeerResponsePoint(eye, observer, chest.position, null, peer, .16f))
+                if (responseWindow && chest != null && SeesPeerResponsePoint(eye, observer, chest.position, null, peer, .16f))
                     _sim.ObserveExpressionAudience(speaker, recipient);
 
                 for (int handIndex = 0; handIndex < 2; handIndex++)
                 {
                     var palm = driver.Palm(handIndex != 0);
                     var held = palm?.GrabbedBody;
-                    if (held == null || held.GetComponent<HouseholdPropContact>() == null) continue;
+                    if (palm == null || !SeesPeerResponsePoint(eye, observer, palm.ContactPoint, held, peer, .08f)) continue;
+                    ref Rigidbody prior = ref (handIndex == 0 ? ref baseline.Left : ref baseline.Right);
+                    if (held == null)
+                    {
+                        prior = null;
+                        continue;
+                    }
+                    if (held.GetComponent<HouseholdPropContact>() == null) continue;
                     Vector3 point = ClosestSurface(held, eye.position);
-                    if (!SeesPeerResponsePoint(eye, observer, palm.ContactPoint, held, peer, .08f) ||
-                        !SeesPeerResponsePoint(eye, observer, point, held)) continue;
+                    if (!SeesPeerResponsePoint(eye, observer, point, held)) continue;
+                    if (!responseWindow)
+                    {
+                        prior = held;
+                        continue;
+                    }
+                    if (prior == held) continue;
                     // The attribution comes from a visible hand/object relation, independent of the recipient's decision trace.
                     if (_sim.ObserveExpressionResponse(speaker, recipient, expression.PendingUtterance,
                         PerceivePropFeatures(held))) break;
