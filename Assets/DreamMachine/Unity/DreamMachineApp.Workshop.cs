@@ -77,9 +77,17 @@ namespace DreamMachine.UnityBridge
             var actor = _livingActors[seat];
             var attention = actor.State.ObjectAttention;
             if (attention.Focus != track.Id || attention.Samples < 3 || _sim.TickCount - attention.LastTick > 12)
+            {
+                TraceInquiry(seat, InquiryGate.WorkshopReachNotReady, track.Id);
                 return false;
+            }
             if (!BeginManipulation(seat, driver, infant, ManipulationIntent.Explore,
-                workshop: prop.GetComponent<Rigidbody>())) return false;
+                traceInquiry: _traceInquiry ? track.Id : 0, workshop: prop.GetComponent<Rigidbody>()))
+            {
+                TraceInquiry(seat, InquiryGate.WorkshopReachRejected, track.Id);
+                return false;
+            }
+            TraceInquiry(seat, InquiryGate.WorkshopReachStarted, track.Id);
             var attempt = _squireAttempts[seat - FamilySeats.Son];
             attempt.WorkshopTrack = track.Id;
             attempt.WorkshopPercept = attention.Percept;
@@ -100,7 +108,9 @@ namespace DreamMachine.UnityBridge
         {
             if (_sim.Home == null || _sim.IsNight || _workshopBodies.Count == 0) return;
             int seat = _sim.Home.FindPerson(actor.Spec.Id);
-            if (seat < FamilySeats.Son || !IsNearWorkshop(actor.ReachViewOrigin)) return;
+            if (seat < FamilySeats.Son) return;
+            if (_traceInquiry) TraceWorkshopView(actor, seat);
+            if (!IsNearWorkshop(actor.ReachViewOrigin)) return;
             var eyes = actor.State.Ocular;
             if (eyes == null || eyes.FixationConfidence < .55f) return;
             CameraWorldModel.ImageTrack track = null;
@@ -117,11 +127,53 @@ namespace DreamMachine.UnityBridge
             }
             if (track == null || !ResolveRetinalRegion(actor, track, out var marker, out _) || !_workshopBodies.Contains(marker))
                 return;
+            TraceInquiry(seat, InquiryGate.WorkshopFixated, track.Id);
             var cue = new SensoryFeatureCue(((track.Rgb >> 16) & 255) / 255f,
                 ((track.Rgb >> 8) & 255) / 255f, (track.Rgb & 255) / 255f,
                 Mathf.Clamp01(Mathf.Max(track.Width, track.Height)), 0f, salience: track.Confidence);
             var percept = new ObjectPercept(ObjectSenses.Visual, cue, 0f, 0f, 0f);
-            _sim.ObserveObjectAttention(seat, track.Id, percept, Mathf.Min(track.Confidence, eyes.FixationConfidence));
+            if (_sim.ObserveObjectAttention(seat, track.Id, percept, Mathf.Min(track.Confidence, eyes.FixationConfidence)))
+                TraceInquiry(seat, InquiryGate.WorkshopEncoded, track.Id);
+        }
+
+        void TraceWorkshopView(Actor actor, int seat)
+        {
+            const float aspect = (float)BinocularVision.Width / BinocularVision.Height;
+            float tangent = EyeProjectionTangent;
+            bool withinView = false;
+            foreach (var marker in _workshopBodies)
+            {
+                if (marker == null) continue;
+                Vector3 offset = ClosestSurface(marker.GetComponent<Rigidbody>(), actor.ReachViewOrigin) - actor.ReachViewOrigin;
+                Vector3 view = Quaternion.Inverse(actor.ReachViewRotation) * offset;
+                if (view.z <= 0f || Mathf.Abs(view.x) > view.z * tangent * aspect || Mathf.Abs(view.y) > view.z * tangent)
+                {
+                    TraceInquiry(seat, InquiryGate.WorkshopOutsideView);
+                    continue;
+                }
+                withinView = true;
+                if (!ReadTouchableRay(actor, actor.ReachViewOrigin, offset.normalized, out var hit, out var gate) || hit != marker)
+                {
+                    TraceInquiry(seat, offset.magnitude > .75f ? InquiryGate.WorkshopOutOfRange : InquiryGate.WorkshopOccluded,
+                        details: gate.ToString());
+                    continue;
+                }
+                TraceInquiry(seat, InquiryGate.WorkshopInView);
+                bool tracked = false;
+                foreach (var track in actor.State.CameraModel.Tracks)
+                {
+                    if (track.MissedViews != 0 || track.Tick != actor.ReachViewTick ||
+                        !ResolveRetinalRegion(actor, track, out var trackedProp, out _) || trackedProp != marker) continue;
+                    tracked = true;
+                    var eyes = actor.State.Ocular;
+                    if (eyes == null || eyes.FixationConfidence < .55f ||
+                        Vector2.Distance(new Vector2(track.X, track.Y), new Vector2(eyes.AttentionX, eyes.AttentionY)) > .17f)
+                        TraceInquiry(seat, InquiryGate.WorkshopNotFixated, track.Id);
+                    break;
+                }
+                if (!tracked) TraceInquiry(seat, InquiryGate.WorkshopUntracked);
+            }
+            if (withinView && IsNearWorkshop(actor.ReachViewOrigin)) TraceInquiry(seat, InquiryGate.WorkshopInRange);
         }
 
         void SampleWorkshopReach(int seat, SquireAttempt attempt, bool grip, bool supported, float rise)
@@ -133,13 +185,18 @@ namespace DreamMachine.UnityBridge
                 !SeesProp(actor.Body, head.position, attempt.Body)) return;
             _sim.MaintainObjectAttention(seat, attempt.WorkshopTrack);
             if (!grip || supported || rise < .065f) return;
+            if (!attempt.WorkshopConsequenceSeen) TraceInquiry(seat, InquiryGate.WorkshopConsequence, attempt.WorkshopTrack);
+            attempt.WorkshopConsequenceSeen = true;
             attempt.WorkshopObserved = _sim.ObserveObjectEffect(seat, attempt.WorkshopTrack, ObjectTrial.LiftClearance,
                 attempt.WorkshopPercept, true, .75f, attempt.WorkshopPrediction);
+            if (attempt.WorkshopObserved) TraceInquiry(seat, InquiryGate.WorkshopOutcomeAdmitted, attempt.WorkshopTrack);
         }
 
-        void RecordWorkshopReach(AgentPersistentState learner, SquireAttempt attempt)
+        void RecordWorkshopReach(int seat, AgentPersistentState learner, SquireAttempt attempt)
         {
             bool touched = attempt.Palm.ContactCount > attempt.ContactAtStart || attempt.Plan.Grasped;
+            TraceInquiry(seat, InquiryGate.WorkshopReachFinished, attempt.WorkshopTrack,
+                $"{attempt.Plan.Outcome}; contact={touched}");
             learner.Library.AppendExperience($"workshop:reach:{_sim.TickCount}", "Workshop reach",
                 $"Native reach outcome {attempt.Plan.Outcome}; contact {touched}; observed clearance {attempt.WorkshopObserved}",
                 touched ? .70f : .45f, _sim.TickCount, "self-initiated-engineered-motor");

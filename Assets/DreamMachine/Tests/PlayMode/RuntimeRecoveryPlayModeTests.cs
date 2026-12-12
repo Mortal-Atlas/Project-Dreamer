@@ -2017,12 +2017,16 @@ namespace DreamMachine.PlayModeTests
                 Assert.IsTrue(material.GetComponentInChildren<Collider>().enabled);
             }
             var world = app.Simulation;
+            app.SetHouseholdInquiryTracing(true);
             int start = world.TickCount;
-            for (int step = 0; step < 720 && world.TickCount - start < 240; step++)
+            for (int step = 0; step < 1200 && world.TickCount - start < 400; step++)
                 yield return new WaitForFixedUpdate();
-            Assert.GreaterOrEqual(world.TickCount - start, 200);
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-b"));
+            Assert.GreaterOrEqual(world.TickCount - start, 350);
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-c"));
             Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(output, "autonomous-gates.csv"), app.HouseholdInquiryTraceCsv(totals: true));
+            File.WriteAllText(Path.Combine(output, "autonomous-trace.csv"), app.HouseholdInquiryTraceCsv());
+            app.SetHouseholdInquiryTracing(false);
             using var report = new StreamWriter(Path.Combine(output, "native-workshop.csv"));
             report.WriteLine("learner,start_tick,end_tick,attention_encodings,observed_lifts,wet_patches");
             foreach (var learner in world.Children)

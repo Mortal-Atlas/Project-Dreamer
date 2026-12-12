@@ -32,7 +32,7 @@ namespace DreamMachine.UnityBridge
             public int WorkshopTrack = -1;
             public ObjectPercept WorkshopPercept;
             public InquiryDecision WorkshopPrediction;
-            public bool WorkshopObserved;
+            public bool WorkshopObserved, WorkshopConsequenceSeen;
         }
 
         readonly SquireAttempt[] _squireAttempts = new SquireAttempt[2];
@@ -601,7 +601,7 @@ namespace DreamMachine.UnityBridge
             if (learner == null) return;
             if (attempt.WorkshopTrack >= 0)
             {
-                RecordWorkshopReach(learner.State, attempt);
+                RecordWorkshopReach(slot + FamilySeats.Son, learner.State, attempt);
                 return;
             }
             if (attempt.SawRelease && attempt.SawLatestMotion && plan.HadImpact && attempt.ReleaseSamples >= 6)

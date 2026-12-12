@@ -13,7 +13,11 @@ namespace DreamMachine.UnityBridge
             Crawling, Unsupported, NoExploration, OtherGoal, Exploration, MissingFrame, StaleFrame, HeadMoved,
             LostTrack, UncertainTrack, ProvisionalTrack, RayOutsideRange, Occluded, RayOverflow, DuplicateSide, Candidate,
             Admission, NoUsableBody, NoGripAvailable, BeyondReach, OutsideArmEnvelope, Reachable,
-            Memory, NoMemory, Alternatives, Selection, Started, Interrupted, Outcome, Reflection
+            Memory, NoMemory, Alternatives, Selection, Started, Interrupted, Outcome, Reflection,
+            WorkshopOutOfRange, WorkshopInRange, WorkshopOutsideView, WorkshopOccluded,
+            WorkshopInView, WorkshopUntracked, WorkshopNotFixated, WorkshopFixated, WorkshopEncoded,
+            WorkshopReachNotReady, WorkshopReachRejected, WorkshopReachStarted, WorkshopReachFinished,
+            WorkshopConsequence, WorkshopOutcomeAdmitted
         }
 
         const int InquiryTraceCapacity = 2048;
