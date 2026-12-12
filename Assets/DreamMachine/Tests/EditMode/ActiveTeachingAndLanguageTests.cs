@@ -44,6 +44,20 @@ namespace DreamMachine.Tests
             }
             Assert.AreEqual(17, world.Find("son").State.ObjectAttention.ReinspectionTarget(world.TickCount));
             Assert.AreEqual(-1, world.Find("son").State.ObjectAttention.ReinspectionTarget(world.TickCount + 37));
+            var retinal = new BinocularVision();
+            var tracks = new[]
+            {
+                new CameraWorldModel.ImageTrack { Id = 17, X = .65f, Y = .5f, Confidence = .64f },
+                new CameraWorldModel.ImageTrack { Id = 18, X = .5f, Y = .5f, Confidence = .70f }
+            };
+            var eyes = new OcularState();
+            eyes.Observe(retinal, tracks, reinspectionTarget: -1);
+            Assert.AreEqual(18, eyes.FixatedTrack);
+            eyes.Observe(retinal, tracks, reinspectionTarget: 17);
+            Assert.AreEqual(17, eyes.FixatedTrack);
+            tracks[0].MissedViews = 1;
+            eyes.Observe(retinal, tracks, reinspectionTarget: 17);
+            Assert.AreEqual(18, eyes.FixatedTrack);
             Assert.IsFalse(world.ObserveObjectTouch(seat, 17, BodySegment.LeftHand, 2f, .02f,
                 System.Numerics.Vector3.Zero, assisted: true));
             Assert.IsTrue(world.ObserveObjectTouch(seat, 17, BodySegment.LeftHand, 2f, .04f,
