@@ -20,13 +20,13 @@ namespace DreamMachine.UnityBridge
             return false;
         }
 
-        WorldSimulation CreateFreshNewLifeSimulation()
+        WorldSimulation CreateFreshNewLifeSimulation(int worldSeed = 7)
         {
             TextAsset familyFile = Resources.Load<TextAsset>("family");
             PopulationConfig freshPop = familyFile != null
                 ? PopulationConfig.FromJson(familyFile.text)
                 : PopulationConfig.CreateDefault();
-            WorldSimulation sim = WorldSimulation.Create(freshPop, _preset, 7, restore: null);
+            WorldSimulation sim = WorldSimulation.Create(freshPop, _preset, worldSeed, restore: null);
             if (!LegacyHouseholdPresentation) sim.EnableHouseholdLife();
             if (sim.Skeleton != null) sim.Skeleton.Outing.ReciprocalVisitEnabled = true;
             if (!Application.isBatchMode &&
@@ -41,14 +41,16 @@ namespace DreamMachine.UnityBridge
         /// Explicitly starts a brand-new life at Day 1, tick 0 with newborn Arthur & Alice and empty personal memories.
         /// Never loads or overwrites pre-existing saves on disk.
         /// </summary>
-        public void StartNewLife()
+        public void StartNewLife() => StartNewLife(7);
+
+        public void StartNewLife(int worldSeed)
         {
             if (_remote != null && _remote.Active) return;
             ClearPracticeNative();
             _adaptiveTownLeaf?.Restore(null);
             _parkLeaf?.Restore(null);
             if (_mentorSpeech != null) _mentorSpeech.StopAndClear();
-            _sim = CreateFreshNewLifeSimulation();
+            _sim = CreateFreshNewLifeSimulation(worldSeed);
             _pop = _sim.Population;
             _preset = _sim.Preset;
             _day = 0;
@@ -254,6 +256,7 @@ namespace DreamMachine.UnityBridge
             _dreams.Clear();
             if (_sim.Home != null)
             {
+                if (resetBodiesToNewborn) PositionMatActivitySurfaces();
                 RestoreHouseholdBodies();
                 DrawLiving(WorldSimulation.Dt);
                 UpdateMentorContacts(snap: true);

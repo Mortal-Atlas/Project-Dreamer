@@ -1990,7 +1990,12 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
-        public IEnumerator HouseholdWorkshopProvidesUnassignedNativeInvestigationMaterials()
+        public IEnumerator HouseholdWorkshopProvidesUnassignedNativeInvestigationMaterials() => RunWorkshopOpportunityStudy(7);
+
+        [UnityTest]
+        public IEnumerator HouseholdWorkshopProvidesUnassignedNativeInvestigationMaterialsAlternateSeed() => RunWorkshopOpportunityStudy(19);
+
+        IEnumerator RunWorkshopOpportunityStudy(int seed)
         {
             string root = Application.persistentDataPath;
             string checkpoint = Path.Combine(root, "world.checkpoint");
@@ -2005,7 +2010,7 @@ namespace DreamMachine.PlayModeTests
                 app = _appGo.AddComponent<DreamMachineApp>();
                 yield return null;
             }
-            app.StartNewLife();
+            app.StartNewLife(seed);
             yield return new WaitForFixedUpdate();
             var station = GameObject.Find("Investigation materials");
             Assert.IsNotNull(station);
@@ -2022,7 +2027,7 @@ namespace DreamMachine.PlayModeTests
             for (int step = 0; step < 1900 && world.TickCount - start < 660; step++)
                 yield return new WaitForFixedUpdate();
             Assert.GreaterOrEqual(world.TickCount - start, 600);
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-d"));
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-e", "seed-" + seed));
             Directory.CreateDirectory(output);
             File.WriteAllText(Path.Combine(output, "autonomous-gates.csv"), app.HouseholdInquiryTraceCsv(totals: true));
             File.WriteAllText(Path.Combine(output, "autonomous-trace.csv"), app.HouseholdInquiryTraceCsv());

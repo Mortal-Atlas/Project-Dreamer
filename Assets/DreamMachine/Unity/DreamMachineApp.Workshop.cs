@@ -13,6 +13,7 @@ namespace DreamMachine.UnityBridge
     {
         readonly HashSet<HouseholdPropContact> _workshopBodies = new HashSet<HouseholdPropContact>();
         readonly Dictionary<Rigidbody, HouseholdBodyState> _pausedWorkshop = new Dictionary<Rigidbody, HouseholdBodyState>();
+        readonly (Rigidbody Anchor, Rigidbody Surface)[] _matActivitySurfaces = new (Rigidbody, Rigidbody)[2];
 
         void BuildInvestigationWorkshop(Transform room)
         {
@@ -33,6 +34,7 @@ namespace DreamMachine.UnityBridge
                 new Vector3(.031f, .026f, .12f), "#CDA55F");
             FinishPiece(scoop, .08f);
             BuildWorkshopPads(room);
+            BuildMatActivitySurfaces(room);
 
             Transform NewPiece(string pieceName, float offset)
             {
@@ -50,6 +52,50 @@ namespace DreamMachine.UnityBridge
                 body.mass = mass;
                 body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                 _workshopBodies.Add(piece.gameObject.AddComponent<HouseholdPropContact>());
+            }
+        }
+
+        void BuildMatActivitySurfaces(Transform room)
+        {
+            var rail = new GameObject("Play mat activity surfaces").transform;
+            rail.SetParent(room, false);
+            for (int i = 0; i < _matActivitySurfaces.Length; i++)
+            {
+                var backing = new GameObject("Activity surface anchor");
+                backing.transform.SetParent(rail, false);
+                var mat = InfantMatHomePosition(i + FamilySeats.Son);
+                backing.transform.localPosition = mat + Vector3.up * .31f;
+                var anchor = backing.AddComponent<Rigidbody>();
+                anchor.isKinematic = true;
+                var carrier = new GameObject("Compliant activity surface").transform;
+                carrier.SetParent(rail, false);
+                carrier.localPosition = backing.transform.localPosition;
+                var surface = SolidPiece(carrier, PrimitiveType.Sphere, "High-contrast soft pad", Vector3.zero,
+                    new Vector3(.12f, .07f, .105f), i == 0 ? "#29A995" : "#D89531");
+                surface.gameObject.layer = HouseholdPropLayer;
+                var body = carrier.gameObject.AddComponent<Rigidbody>();
+                body.mass = .04f;
+                CompliantSurface.Fit(anchor, body, 115f, 11f, .018f);
+                _workshopBodies.Add(body.gameObject.AddComponent<HouseholdPropContact>());
+                _matActivitySurfaces[i] = (anchor, body);
+            }
+        }
+
+        // Install once from the founding supported pose. The targets never follow gaze or movement.
+        void PositionMatActivitySurfaces()
+        {
+            for (int slot = 0; slot < _matActivitySurfaces.Length; slot++)
+            {
+                var (anchor, surface) = _matActivitySurfaces[slot];
+                var actor = _livingActors[FamilySeats.Son + slot];
+                var head = actor?.Body?.RigPivot("head");
+                if (anchor == null || surface == null || head == null || head.forward.y < .45f) continue;
+                var neck = actor.Body.RigPivot("chest");
+                Vector3 towardChest = neck == null ? Vector3.zero :
+                    Vector3.ProjectOnPlane(neck.position - head.position, Vector3.up).normalized;
+                Vector3 position = head.position + Vector3.up * .195f + towardChest * .075f;
+                anchor.position = surface.position = position;
+                surface.linearVelocity = surface.angularVelocity = Vector3.zero;
             }
         }
 
