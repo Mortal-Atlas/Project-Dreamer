@@ -2,6 +2,15 @@
 
 This register reconciles the November 27, 2026 *Project Dreamer — Master Development Specification* M01–M46 with implementation through H13. The audit compares the governing volume, conversation crosswalk and archived specifications to current source, executable paths and published evidence. The older v348 and original Phase II requirements remain in the specification archive. Their engineering numbers and the conversation crosswalk have separate meanings. The [existing requirement register](REQUIREMENTS_TRACEABILITY.md) retains detailed tests and older numbering. Status describes present evidence at the stated scope. Verified means the named capability met a documented test. Broader acceptance gates still apply. The [Minimum Viable Squire register](MINIMUM_VIABLE_SQUIRE.md) contains shared dependencies, deferred work and implementation order.
 
+## Cognitive Development Milestone VIII-B status
+
+| Workstream | Current evidence | Outstanding |
+| --- | --- | --- |
+| Grounded education and delayed recognition | Checkpoint audit traced vocabulary failure to sparse individual exposures. Witness-backed repeat practice produced one acquired word in each of eight headless learners. Each passed two delayed checks. | Native corrective instruction and learner-led investigation, more varied teaching and assessments across contexts. |
+| Functional attention and object learning | The same-code battery showed 48/72 correct unfamiliar choices after sleep for visually or physically informative conditions and 72/72 abstentions when exposure, outcome learning, sustained focus or autobiographical access was removed. Visual-only, physical-only and multimodal results matched. | Learn durable object identity across senses, measure perceptual errors and expression, and broaden matched tasks beyond containment. |
+| Native workshop, tactile interaction and the park | Unity runs the materials through the current collision and grasp path. The pool mesh regression passed. Neither learner sustained workshop attention or produced a lift or a wet skin patch during the 240-tick unassigned observation. | Establish counted autonomous contacts, cause-and-effect observation, native retention and transfer. Continue floating-object and leaf exploration, motor competence and park development. |
+| Substrate, expression and lifetime | Plastic and frozen substrate arms tied on affordance choice. The Practice view shows retained evidence. All 28 paired daily checkpoint hashes matched. | Measure neural contribution using a readout intervention, durable performance, independent expression, handwriting, experiential dreaming, and generational development. Keep the thirty-day gate closed pending integrated evidence. |
+
 ## Cognitive Development Milestone VIII status
 
 The statuses below describe changes or results in VIII. A dash marks a stage with no new evidence. Prior sections retain the evidence from earlier milestones.
