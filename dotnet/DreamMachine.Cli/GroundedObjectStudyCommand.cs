@@ -67,12 +67,13 @@ namespace DreamMachine.Cli
                     admitted |= world.ObserveObjectAttention(Seat, fixation, percept, .83f);
                 }
                 var forecast = world.ForecastObjectEffect(Seat, ObjectTrial.KeepDroppedItem, percept);
-                bool observed = apparatus.Execute();
+                var result = apparatus.Execute();
+                bool observed = result.Perceive(senses);
                 world.Tick();
                 bool learned = treatment != Treatment.OutcomeLearningDisabled && world.ObserveObjectEffect(Seat, track,
                     ObjectTrial.KeepDroppedItem, percept, observed, .86f, forecast, assisted: treatment == Treatment.MentorGuided);
                 attempts.Add(new[] { N(seed), treatment.ToString(), N(index), senses.ToString(), B(admitted), B(learned),
-                    B(observed), F(forecast.Forecast), F(Error(forecast.Forecast, observed)),
+                    B(result.Retained), F(forecast.Forecast), F(Error(forecast.Forecast, result.Retained)),
                     treatment == Treatment.MentorGuided ? "mentor" : "none" });
                 world.RunTicks(13);
             }
@@ -99,7 +100,7 @@ namespace DreamMachine.Cli
                 var candidates = correct == 0 ? new[] { targetPercept, foilPercept } : new[] { foilPercept, targetPercept };
                 // The scorer executes the fixtures after the learner has committed its selection.
                 int selected = world.ChooseObjectForAction(Seat, ObjectTrial.KeepDroppedItem, candidates, out float best, out float margin);
-                bool targetEffect = target.Execute(), foilEffect = foil.Execute();
+                bool targetEffect = target.Execute().Retained, foilEffect = foil.Execute().Retained;
                 int scoredTarget = targetEffect == foilEffect ? -1 : targetEffect ? correct : 1 - correct;
                 float pTarget = world.ForecastObjectEffect(Seat, ObjectTrial.KeepDroppedItem, targetPercept).Forecast;
                 float pFoil = world.ForecastObjectEffect(Seat, ObjectTrial.KeepDroppedItem, foilPercept).Forecast;
@@ -108,6 +109,32 @@ namespace DreamMachine.Cli
                     F(best), F(margin), F(Error(pTarget, targetEffect)), F(Error(pFoil, foilEffect)),
                     N(agent.HybridWetware?.TotalPlasticityUpdates ?? 0),
                     selected < 0 ? "abstained" : selected == scoredTarget ? "correct" : "incorrect" });
+            }
+        }
+
+        readonly struct BeadResult
+        {
+            readonly float _lastX, _rim;
+            readonly bool _contactInCollector;
+            readonly float _collectorImpact;
+
+            public BeadResult(float lastX, float rim, bool contactInCollector, float collectorImpact)
+            {
+                _lastX = lastX;
+                _rim = rim;
+                _contactInCollector = contactInCollector;
+                _collectorImpact = collectorImpact;
+            }
+
+            public bool Retained => !_contactInCollector && MathF.Abs(_lastX) < _rim;
+
+            // Final sight locates the bead, a tactile sweep can locate it in the collector,
+            // and a second impact below the fixture is audible. Each is an observation of the result.
+            public bool Perceive(ObjectSenses senses)
+            {
+                if ((senses & ObjectSenses.Visual) != 0) return MathF.Abs(_lastX) < _rim;
+                if ((senses & ObjectSenses.Touch) != 0) return !_contactInCollector;
+                return _collectorImpact < .30f;
             }
         }
 
@@ -144,7 +171,7 @@ namespace DreamMachine.Cli
 
             float SurfaceHeight(float x) => MathF.Abs(x) >= _radius ? 0f : -_depth;
 
-            public bool Execute()
+            public BeadResult Execute()
             {
                 const float dt = .005f, bead = .012f;
                 float y = .10f, x = _dropOffset, vy = 0f, vx = 0f;
@@ -162,11 +189,16 @@ namespace DreamMachine.Cli
                     x += vx * dt;
                     if (MathF.Abs(x) < _radius - bead) continue;
                     // Low rims and breaks do not stop the rolling bead.
-                    if (y - bead >= -.021f || _sideOpening >= bead) return false;
+                    if (y - bead >= -.021f || _sideOpening >= bead)
+                    {
+                        // After escaping, the bead falls to the lower collector.
+                        float impact = MathF.Sqrt(vy * vy + 2f * 9.81f * MathF.Max(.01f, y + .13f));
+                        return new BeadResult(MathF.CopySign(_radius + bead, x), _radius, true, impact);
+                    }
                     x = MathF.CopySign(_radius - bead - .0001f, x);
                     vx *= -.23f;
                 }
-                return MathF.Abs(x) < _radius;
+                return new BeadResult(x, _radius, false, 0f);
             }
         }
 
