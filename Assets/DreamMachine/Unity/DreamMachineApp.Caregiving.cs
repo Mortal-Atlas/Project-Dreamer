@@ -288,6 +288,7 @@ namespace DreamMachine.UnityBridge
                     (_supportedFloorSeconds[0] < FloorOpportunityBeforeOutingSeconds ||
                      _supportedFloorSeconds[1] < FloorOpportunityBeforeOutingSeconds);
             if (FamilyOutingActive) return;
+            ReconcileCareAssignments();
 
             // 2. Assign free parents (Merlin & Marie) to respond physically when Arthur or Alice needs care,
             // or kneel & engage in stage-appropriate play/teaching when comfortable.
@@ -327,8 +328,9 @@ namespace DreamMachine.UnityBridge
                 if (infant == null || !infant.NeedsCaregiverAttention) continue;
                 if (IsInfantAssignedToAnyParent(seat)) continue;
 
-                int chosenParent = PickAvailableParentForInfant(seat);
+                int chosenParent = PickAvailableParentForInfant(seat, urgent: true);
                 if (chosenParent < 0) continue;
+                ReleaseCareAssignment(chosenParent, "preempted by an active need");
                 _sim.Home.NotifyCaregiverInterrupt(chosenParent);
 
                 Actor babyActor = _livingActors[seat];
@@ -352,6 +354,7 @@ namespace DreamMachine.UnityBridge
                     ReleasedOnReturn = false
                 };
                 infant.CarePhase = CaregivingPhase.Approaching;
+                TraceInquiry(seat, InquiryGate.CareAssigned, details: $"parent={chosenParent}; need={_careAssignments[chosenParent].ActiveNeed}");
             }
 
             // Priority B: Stage-adaptive playful teaching & sensory engagement when an infant is comfortable and awake.
@@ -400,6 +403,47 @@ namespace DreamMachine.UnityBridge
                 infant.CarePhase = startPhase;
                 _infantDemoPlayCooldown[slot] = 10f;
             }
+        }
+
+        void ReconcileCareAssignments()
+        {
+            for (int parent = FamilySeats.Father; parent <= FamilySeats.Mother; parent++)
+            {
+                ref var job = ref _careAssignments[parent];
+                if (job.Phase == CaregivingPhase.Idle || job.DirectedTransport || job.InfantSeat < FamilySeats.Son) continue;
+                var learner = _sim.GetInfantStateBySeat(job.InfantSeat);
+                bool beforeContact = job.Phase is CaregivingPhase.Approaching or CaregivingPhase.KneelingCheck or CaregivingPhase.PickingUp;
+                if (learner == null || (beforeContact && !learner.BeingHeld &&
+                    (!learner.NeedsCaregiverAttention || _forcedMentorSeat[parent] != -1)))
+                    ReleaseCareAssignment(parent, learner == null ? "learner unavailable" :
+                        _forcedMentorSeat[parent] != -1 ? "caregiver unavailable" : "need cleared before pickup", .4f);
+                else if (beforeContact && learner.PrimaryNeed != InfantNeedKind.None)
+                    job.ActiveNeed = learner.PrimaryNeed;
+            }
+            for (int seat = FamilySeats.Son; seat < FamilySeats.Count; seat++)
+            {
+                var learner = _sim.GetInfantStateBySeat(seat);
+                if (learner == null || learner.BeingHeld || learner.CarePhase == CaregivingPhase.Idle ||
+                    IsInfantAssignedToAnyParent(seat)) continue;
+                TraceInquiry(seat, InquiryGate.CareReleased, details: $"unowned {learner.CarePhase}");
+                learner.CarePhase = CaregivingPhase.Idle;
+            }
+        }
+
+        void ReleaseCareAssignment(int parent, string reason, float cooldown = 0f)
+        {
+            var job = _careAssignments[parent];
+            if (job.Phase == CaregivingPhase.Idle) return;
+            _careAssignments[parent] = new CareAssignment { InfantSeat = -1 };
+            _caregiverCooldown[parent] = Mathf.Max(_caregiverCooldown[parent], cooldown);
+            if (job.InfantSeat >= FamilySeats.Son)
+            {
+                var learner = _sim.GetInfantStateBySeat(job.InfantSeat);
+                if (learner != null && !learner.BeingHeld && !IsInfantAssignedToAnyParent(job.InfantSeat))
+                    learner.CarePhase = CaregivingPhase.Idle;
+                TraceInquiry(job.InfantSeat, InquiryGate.CareReleased, details: $"parent={parent}; phase={job.Phase}; {reason}");
+            }
+            _livingActors[parent]?.Body?.GetComponent<MentorEmbodiment>()?.ClearCaregivingPose();
         }
 
         CareTeachingMode SelectStageAdaptiveTeachingMode(InfantState infant, SimChild child)
@@ -773,18 +817,18 @@ namespace DreamMachine.UnityBridge
             return false;
         }
 
-        int PickAvailableParentForInfant(int infantSeat)
+        int PickAvailableParentForInfant(int infantSeat, bool urgent = false)
         {
             // Prefer opposite-index or closest free parent so Merlin & Marie share care naturally across Arthur & Alice.
             int preferred = infantSeat == FamilySeats.Son ? FamilySeats.Father : FamilySeats.Mother;
             int alternate = preferred == FamilySeats.Father ? FamilySeats.Mother : FamilySeats.Father;
-            if (_careAssignments[preferred].Phase == CaregivingPhase.Idle && _caregiverCooldown[preferred] <= 0f)
+            if (_forcedMentorSeat[preferred] == -1 && _careAssignments[preferred].Phase == CaregivingPhase.Idle && _caregiverCooldown[preferred] <= 0f)
                 return preferred;
-            if (_careAssignments[alternate].Phase == CaregivingPhase.Idle && _caregiverCooldown[alternate] <= 0f)
+            if (_forcedMentorSeat[alternate] == -1 && _careAssignments[alternate].Phase == CaregivingPhase.Idle && _caregiverCooldown[alternate] <= 0f)
                 return alternate;
             // If an infant is crying and both are merely in casual play, interrupt play immediately to respond!
-            for (int p = 0; p < 2; p++)
-                if (_careAssignments[p].Phase == CaregivingPhase.PlayingDemonstrating)
+            for (int p = 0; urgent && p < 2; p++)
+                if (_forcedMentorSeat[p] == -1 && _careAssignments[p].Phase is CaregivingPhase.PlayingDemonstrating or CaregivingPhase.TeachingMovement)
                     return p;
             return -1;
         }
@@ -828,7 +872,7 @@ namespace DreamMachine.UnityBridge
                 new Vector3(approachSpot.x, 0f, approachSpot.z));
 
             void RecordNativeCaregiving(string id, int seat, string name, InfantNeedKind need, string action,
-                float discomfortBefore, float discomfortAfter, bool heardVoice)
+                float discomfortBefore, float discomfortAfter, bool heardVoice, bool heldWithHeadSupport = true)
             {
                 Vector3 caregiverPosition = mentor.WorldPosition;
                 _sim.SyncCaregiverScentPosition(seat, caregiverPosition.x, caregiverPosition.z);
@@ -836,7 +880,7 @@ namespace DreamMachine.UnityBridge
                     ? new System.Numerics.Vector2(babyWorld.x, babyWorld.z)
                     : null;
                 _sim.RecordCaregivingExperience(id, seat, name, need, action, discomfortBefore, discomfortAfter,
-                    heardVoice, heldWithHeadSupport: true, nativeLearnerPosition: learnerPosition);
+                    heardVoice, heldWithHeadSupport, nativeLearnerPosition: learnerPosition);
             }
 
             seatedNow = false;
@@ -894,9 +938,7 @@ namespace DreamMachine.UnityBridge
                     else if (!job.DirectedTransport && job.PhaseElapsed > 5f)
                     {
                         // Reopen assignment so a caregiver can try another physical approach.
-                        infant.CarePhase = CaregivingPhase.Idle;
-                        job = new CareAssignment { InfantSeat = -1, Phase = CaregivingPhase.Idle };
-                        _caregiverCooldown[parentSeat] = .4f;
+                        ReleaseCareAssignment(parentSeat, "approach timed out", .4f);
                     }
                     break;
 
@@ -916,6 +958,15 @@ namespace DreamMachine.UnityBridge
                     if (job.PhaseElapsed >= 0.85f)
                     {
                         bool floorContact = driver != null && driver.HasGroundContact && !infant.BeingHeld;
+                        if (!job.DirectedTransport && !infant.NeedsCaregiverAttention && !infant.BeingHeld)
+                        {
+                            if (floorContact)
+                                RecordNativeCaregiving(learnerId, parentSeat, parentSeat == FamilySeats.Father ? "Merlin" : "Marie",
+                                    job.ActiveNeed, "floor-side reassurance", job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice,
+                                    heldWithHeadSupport: false);
+                            ReleaseCareAssignment(parentSeat, "need cleared during kneeling", 2.5f);
+                            return false;
+                        }
                         bool mildLoneliness = !job.DirectedTransport && job.ActiveNeed == InfantNeedKind.Lonely &&
                             (infant.PrimaryNeed == InfantNeedKind.None || infant.PrimaryNeed == InfantNeedKind.Lonely) &&
                             infant.Discomfort < .42f && floorContact &&
@@ -926,12 +977,11 @@ namespace DreamMachine.UnityBridge
                             if (infant.Discomfort <= .22f && !infant.NeedsCaregiverAttention)
                             {
                                 RecordNativeCaregiving(learnerId, parentSeat, parentSeat == FamilySeats.Father ? "Merlin" : "Marie",
-                                    job.ActiveNeed, "floor-side reassurance", job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice);
+                                    job.ActiveNeed, "floor-side reassurance", job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice,
+                                    heldWithHeadSupport: false);
                                 TraceInquiry(job.InfantSeat, InquiryGate.WorkshopFloorCare);
-                                infant.CarePhase = CaregivingPhase.Idle;
-                                job = new CareAssignment { InfantSeat = -1, Phase = CaregivingPhase.Idle };
-                                _caregiverCooldown[parentSeat] = 2.5f;
-                                break;
+                                ReleaseCareAssignment(parentSeat, "floor-side care completed", 2.5f);
+                                return false;
                             }
                             if (job.PhaseElapsed < 2.5f) break;
                         }
@@ -1139,9 +1189,7 @@ namespace DreamMachine.UnityBridge
                                 RecordNativeCaregiving(learnerId, parentSeat, caregiverName, job.ActiveNeed, careAction,
                                     job.DiscomfortAtStart, job.DiscomfortAfterSupportedCare ?? infant.Discomfort, job.HeardVoice);
                             infant.CarePhase = CaregivingPhase.Idle;
-                            job = new CareAssignment { InfantSeat = -1, Phase = CaregivingPhase.Idle };
-                            _caregiverCooldown[parentSeat] = 2.5f;
-                            mentor.ClearCaregivingPose();
+                        ReleaseCareAssignment(parentSeat, "supported return completed", 2.5f);
                         }
                     }
                     break;
@@ -1207,11 +1255,7 @@ namespace DreamMachine.UnityBridge
                         string teachLabel = calmRest ? "respectful-quiet-rest-support" : "stage-adaptive-play-and-voice-" + job.TeachingMode;
                         RecordNativeCaregiving(learnerId, parentSeat, caregiverName, InfantNeedKind.None,
                             teachLabel, job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice);
-                        infant.CarePhase = CaregivingPhase.Idle;
-                        job.Phase = CaregivingPhase.Idle;
-                        job.InfantSeat = -1;
-                        _caregiverCooldown[parentSeat] = 2.4f;
-                        mentor.ClearCaregivingPose();
+                        ReleaseCareAssignment(parentSeat, "floor activity completed", 2.4f);
                     }
                     break;
                 }

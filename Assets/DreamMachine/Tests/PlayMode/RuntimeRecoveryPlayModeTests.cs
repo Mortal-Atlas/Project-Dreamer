@@ -4542,6 +4542,42 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ResolvedNeedReleasesBothSidesOfTheNativeCareAssignment()
+        {
+            string save = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            string outing = Path.Combine(Application.persistentDataPath, "outing_world_state.json");
+            using var files = new SaveFileBackup(save, save + ".previous", outing, outing + ".bak",
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
+            yield return null;
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            _appGo = app != null ? app.gameObject : new GameObject("Care ownership fixture");
+            if (app == null)
+            {
+                app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+            }
+            app.StartNewLife();
+            app.SetHouseholdInquiryTracing(true);
+            Assert.IsTrue(app.TriggerInfantNeedForDemo("son", InfantNeedKind.Lonely, .60f));
+            var child = app.Simulation.Find("son");
+            var infant = app.Simulation.GetInfantState("son");
+            for (int step = 0; step < 32 && infant.CarePhase != CaregivingPhase.Approaching; step++)
+                yield return new WaitForFixedUpdate();
+            Assert.AreEqual(CaregivingPhase.Approaching, infant.CarePhase);
+            Assert.IsFalse(infant.BeingHeld);
+            infant.PrimaryNeed = InfantNeedKind.None;
+            infant.CryIntensity = infant.Agitation = infant.Discomfort = infant.Loneliness = 0f;
+            child.Body.Hunger = .15f;
+            child.Body.Energy = .85f;
+            for (int step = 0; step < 32 && infant.CarePhase == CaregivingPhase.Approaching; step++)
+                yield return new WaitForFixedUpdate();
+            StringAssert.Contains("need cleared before pickup", app.HouseholdInquiryTraceCsv());
+            Assert.IsFalse(infant.BeingHeld);
+            Assert.AreNotEqual(CaregivingPhase.PickingUp, infant.CarePhase);
+            app.SetHouseholdInquiryTracing(false);
+        }
+
+        [UnityTest]
         public IEnumerator OrdinaryHouseholdLeavesTownAndReturnsWithAMemory()
         {
             string checkpoint = Path.Combine(Application.persistentDataPath, "world.checkpoint");
