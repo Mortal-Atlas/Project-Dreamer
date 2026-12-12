@@ -322,7 +322,13 @@ namespace DreamMachine.UnityBridge
                     if (gap >= distance) { Gate(InquiryGate.BeyondReach); continue; }
                     var reachProp = driver.EvaluateArmReach(right, point);
                     bool allowCloseNewborn = gap < .16f && reachProp.Margin > -.12f;
-                    if (!reachProp.Reachable && !allowCloseNewborn) { Gate(InquiryGate.OutsideArmEnvelope); continue; }
+                    if (!reachProp.Reachable && !allowCloseNewborn)
+                    {
+                        if (traceInquiry > 0)
+                            TraceInquiry(seat, InquiryGate.OutsideArmEnvelope, traceInquiry,
+                                System.FormattableString.Invariant($"hand={(right ? "right" : "left")}; gap={gap:F3}m; shoulder-to-target={reachProp.DistanceM:F3}m; margin={reachProp.Margin:F3}"));
+                        continue;
+                    }
                     Gate(InquiryGate.Reachable);
                     float score = reachProp.Margin - gap * .35f;
                     if (intent == ManipulationIntent.Stack)

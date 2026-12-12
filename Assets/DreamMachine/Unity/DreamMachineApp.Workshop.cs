@@ -94,6 +94,32 @@ namespace DreamMachine.UnityBridge
                 Vector3 towardChest = neck == null ? Vector3.zero :
                     Vector3.ProjectOnPlane(neck.position - head.position, Vector3.up).normalized;
                 Vector3 position = head.position + Vector3.up * .195f + towardChest * .075f;
+                var driver = actor.Body.GetComponent<EmbodimentDriver>();
+                if (driver != null && driver.HasRoot)
+                {
+                    float best = float.NegativeInfinity;
+                    Vector3 side = Vector3.Cross(Vector3.up, towardChest);
+                    for (int h = 0; h < 2; h++)
+                    {
+                        var palm = driver.Palm(h == 1);
+                        if (palm == null) continue;
+                        for (int step = 0; step < 7; step++)
+                        {
+                            float advance = .075f + .015f * step;
+                            for (int level = 0; level < 3; level++)
+                            {
+                                Vector3 center = head.position + Vector3.up * (.15f + .02f * level) +
+                                    towardChest * advance + side * (h == 0 ? -.048f : .048f);
+                                if (Vector3.Dot(head.forward, (center - head.position).normalized) < .73f) continue;
+                                Vector3 nearest = center + (palm.PalmCentre - center).normalized * .035f;
+                                var reach = driver.EvaluateArmReach(h == 1, nearest);
+                                if (!reach.Reachable || reach.Margin <= best) continue;
+                                best = reach.Margin;
+                                position = center;
+                            }
+                        }
+                    }
+                }
                 anchor.position = surface.position = position;
                 surface.linearVelocity = surface.angularVelocity = Vector3.zero;
             }
