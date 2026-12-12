@@ -54,6 +54,8 @@ namespace DreamMachine.Tests
             Assert.IsTrue(world.EnableHouseholdLife());
             var outing = world.Skeleton.Outing;
             var travel = world.Skeleton.Travel;
+            var learner = world.Find("son").State.Infant;
+            learner.CarePhase = CaregivingPhase.TeachingMovement;
             outing.NativeFloorPlayPending = true;
             outing.BeforeTravel(world);
             Assert.IsTrue(travel.HoldDepartureFromHome);
@@ -61,6 +63,10 @@ namespace DreamMachine.Tests
             travel.HeldSeconds = HouseholdOutingDirector.MaxFloorPlayDelaySeconds;
             outing.BeforeTravel(world);
             Assert.IsFalse(travel.HoldDepartureFromHome);
+            learner.CarePhase = CaregivingPhase.Feeding;
+            outing.BeforeTravel(world);
+            Assert.IsTrue(travel.HoldDepartureFromHome);
+            learner.CarePhase = CaregivingPhase.Idle;
             travel.HeldSeconds = 0f;
             outing.RequestForce();
             outing.BeforeTravel(world);

@@ -293,9 +293,10 @@ namespace DreamMachine.Social
                 string name = child.Spec?.DisplayName ?? child.Spec?.Id ?? "child";
                 var body = child.Body;
                 var infant = child.State?.Infant;
-                if (infant != null && (infant.BeingHeld || infant.CarePhase != CaregivingPhase.Idle))
+                if (infant != null && (infant.BeingHeld || infant.CarePhase is not
+                    (CaregivingPhase.Idle or CaregivingPhase.PlayingDemonstrating or CaregivingPhase.TeachingMovement)))
                 {
-                    why = "Caregiving delay: " + name + " is being tended.";
+                    why = $"Caregiving delay: {name} is being tended ({infant.CarePhase}, {infant.PrimaryNeed}).";
                     return true;
                 }
                 if (infant != null && infant.NeedsCaregiverAttention)

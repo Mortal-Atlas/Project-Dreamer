@@ -355,6 +355,7 @@ namespace DreamMachine.UnityBridge
             }
 
             // Priority B: Stage-adaptive playful teaching & sensory engagement when an infant is comfortable and awake.
+            if (_sim.Skeleton != null && _sim.Skeleton.Travel.Place != "home") return;
             for (int seat = FamilySeats.Son; seat <= FamilySeats.Daughter; seat++)
             {
                 int slot = seat - FamilySeats.Son;
