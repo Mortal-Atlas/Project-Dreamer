@@ -194,6 +194,11 @@ namespace DreamMachine.UnityBridge
                 }
                 var intention = child.State.Intention;
                 var inquiry = child.State.MotionStudy;
+                var education = child.State.Education;
+                if (education.Exposures > 0)
+                    body += $"\nMentor follow-up for {education.Concept}. Joint exposures {education.Exposures}. " +
+                        $"Retention {education.CorrectRetention}/{education.RetentionChecks}. Transfer {education.CorrectTransfer}/{education.TransferChecks}. " +
+                        $"Due day {education.DueDay + 1}{(education.PracticeDue ? " for further practice" : "")}.";
                 if (inquiry.LastObservation >= 0)
                     body += FormattableString.Invariant(
                         $"\nMotion inquiry {inquiry.Progress}. Attempts {inquiry.Attempts}, changes of shape {inquiry.Comparisons}. Last forecast {inquiry.LastForecast:P0}.");

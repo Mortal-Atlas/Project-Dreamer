@@ -221,6 +221,71 @@ namespace DreamMachine.Development
         }
     }
 
+    public sealed class TeachingFollowUp
+    {
+        public string Concept { get; private set; } = "";
+        public int OriginalExemplar { get; private set; } = -1;
+        public int Exposures { get; private set; }
+        public int RetentionChecks { get; private set; }
+        public int TransferChecks { get; private set; }
+        public int CorrectRetention { get; private set; }
+        public int CorrectTransfer { get; private set; }
+        public int DueDay { get; private set; }
+        public bool PracticeDue { get; private set; }
+        public bool IsDue(int day) => Exposures > 0 && day >= DueDay;
+
+        public void ObserveTeaching(string concept, int exemplar, int day)
+        {
+            // Protect the pending follow-up from an unrelated new lesson.
+            if (Exposures > 0 && Concept != concept && (PracticeDue || CorrectRetention + CorrectTransfer == 0)) return;
+            if (Concept != concept)
+            {
+                Concept = concept;
+                OriginalExemplar = exemplar;
+                Exposures = 0;
+                RetentionChecks = TransferChecks = CorrectRetention = CorrectTransfer = 0;
+                DueDay = day + 1;
+            }
+            if (PracticeDue) DueDay = day + 1;
+            Exposures++;
+            PracticeDue = false;
+        }
+
+        public bool ObserveAssessment(int day, int exemplar, bool correct)
+        {
+            if (!IsDue(day) || PracticeDue) return false;
+            if (exemplar == OriginalExemplar)
+            {
+                RetentionChecks++;
+                if (correct) CorrectRetention++;
+            }
+            else
+            {
+                TransferChecks++;
+                if (correct) CorrectTransfer++;
+            }
+            PracticeDue = !correct;
+            DueDay = correct ? day + Math.Min(5, 1 + CorrectRetention + CorrectTransfer) : day;
+            return true;
+        }
+
+        internal Dictionary<string, object> ToData() => new Dictionary<string, object>
+        {
+            ["concept"] = Concept, ["example"] = OriginalExemplar, ["exposures"] = Exposures, ["due"] = DueDay,
+            ["retention"] = RetentionChecks, ["transfer"] = TransferChecks, ["correctRetention"] = CorrectRetention,
+            ["correctTransfer"] = CorrectTransfer, ["practice"] = PracticeDue
+        };
+
+        internal static TeachingFollowUp FromData(Dictionary<string, object> data) => new TeachingFollowUp
+        {
+            Concept = MiniJson.AsString(data["concept"]), OriginalExemplar = MiniJson.AsInt(data["example"]),
+            Exposures = MiniJson.AsInt(data["exposures"]), DueDay = MiniJson.AsInt(data["due"]),
+            RetentionChecks = MiniJson.AsInt(data["retention"]), TransferChecks = MiniJson.AsInt(data["transfer"]),
+            CorrectRetention = MiniJson.AsInt(data["correctRetention"]), CorrectTransfer = MiniJson.AsInt(data["correctTransfer"]),
+            PracticeDue = MiniJson.AsBool(data["practice"])
+        };
+    }
+
     /// <summary>
     /// Stateful active teaching episode linking mentor demonstration, processing delay,
     /// independent learner attempt, and observable physical feedback.

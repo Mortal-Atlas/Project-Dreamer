@@ -19,6 +19,30 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void MentorFollowUpWaitsForNextDayAndDistinguishesRetentionFromNovelExemplars()
+        {
+            var world = CreateWorld();
+            var learner = world.Find("son").State;
+            learner.Education.ObserveTeaching("block", (int)HouseholdBody.BlockA, 0);
+            Assert.AreEqual(0, learner.Education.CorrectRetention);
+            Assert.IsFalse(learner.Education.ObserveAssessment(0, (int)HouseholdBody.BlockA, true));
+            world.RunTicks((int)Math.Ceiling(WorldSimulation.DayLength / WorldSimulation.Dt) + 2);
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var education = world.Find("son").State.Education;
+            Assert.AreEqual(1, education.Exposures);
+            Assert.IsTrue(education.ObserveAssessment(world.DayIndex, (int)HouseholdBody.BlockA, false));
+            Assert.IsTrue(education.PracticeDue);
+            Assert.AreEqual(1, education.RetentionChecks);
+            Assert.AreEqual(0, education.CorrectRetention);
+            education.ObserveTeaching("block", (int)HouseholdBody.BlockA, world.DayIndex);
+            Assert.IsTrue(education.ObserveAssessment(world.DayIndex + 1, (int)HouseholdBody.BlockB, true));
+            Assert.AreEqual(1, education.CorrectTransfer);
+            Assert.AreEqual(0, education.CorrectRetention);
+            Assert.IsFalse(education.PracticeDue);
+            Assert.AreEqual(0, world.Find("daughter").State.Education.Exposures);
+        }
+
+        [Test]
         public void WakingMotionQuestionCanWaitAndSurviveAnInterruptedInvestigation()
         {
             var world = CreateWorld();

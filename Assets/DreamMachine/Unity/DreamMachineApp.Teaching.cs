@@ -27,7 +27,7 @@ namespace DreamMachine.UnityBridge
 
         // An assessment provides speech and candidate visibility. Only the learner selects a body.
         public (bool Recognized, HouseholdBody? Selected, bool Started, float Confidence, int Heard, int Visible) OfferSquireReferentChoice(
-            int mentorSeat, string learnerId, string spokenPrompt)
+            int mentorSeat, string learnerId, string spokenPrompt, bool attemptMovement = true)
         {
             if (_sim?.Home == null || (uint)mentorSeat >= 2u || _sim.IsNight || _governor.Paused)
                 return default;
@@ -57,11 +57,11 @@ namespace DreamMachine.UnityBridge
             }
 
             HouseholdBody choice = props[selected];
-            bool started = BeginManipulation(seat, driver, infant, ManipulationIntent.Drop, choice,
+            bool started = attemptMovement && BeginManipulation(seat, driver, infant, ManipulationIntent.Drop, choice,
                 initiationOverride: ManipulationInitiation.MentorPrompted);
             _referentReadouts[slot] = FormattableString.Invariant(
                 $"Selected {choice} from {cues.Length} visible candidates at confidence {confidence:0.00}. ") +
-                (started ? "Physical attempt started." : "Motor controller could not start the reach.");
+                (started ? "Physical attempt started." : attemptMovement ? "Motor controller could not start the reach." : "Delayed comprehension check.");
             return (recognized, choice, started, confidence, words.Length, cues.Length);
         }
 
@@ -430,7 +430,8 @@ namespace DreamMachine.UnityBridge
                         (_sim.TickCount % 45) == 0)
                     {
                         int freeMentor = PickAvailableParentForLesson();
-                        if (freeMentor >= 0 && TryFindNearbyPropForLesson(driver, out HouseholdBody nearProp))
+                        if (freeMentor >= 0 && !TryTeachingFollowUp(freeMentor, seat, child, babyActor.Body) &&
+                            TryFindNearbyPropForLesson(driver, out HouseholdBody nearProp))
                             TryStartActiveLesson(freeMentor, learnerId, nearProp);
                     }
                     continue;
@@ -505,10 +506,17 @@ namespace DreamMachine.UnityBridge
                             bool joint = MeasureJointAttention(learnerRig, mentorPos, propBody, out float salience);
                             SensoryFeatureCue cue = PerceivePropFeatures(propBody, salience);
                             SensoryFeatureCue[] distractors = BuildVisibleDistractors(learnerRig, propBody);
+                            uint form = PhonemeWordCodec.ComputeWordSignature(session.SpokenConcept);
+                            int priorExposure = child.State.Lexicon.FindBySignature(form)?.CoOccurrences ?? 0;
                             _sim.SpeakHouseholdUtterance(session.MentorSeat, seat, UtteranceKind.MentorToLearner,
                                 SpeechProsody.Descriptive, session.SpokenConcept, cue, distractors,
                                 mentorPos.x, mentorPos.z, babyPos.x, babyPos.z, hasJointAttention: joint);
-                            if (joint) _sim.ObserveExpressiveReferent(seat, cue);
+                            if (joint)
+                            {
+                                _sim.ObserveExpressiveReferent(seat, cue);
+                                if ((child.State.Lexicon.FindBySignature(form)?.CoOccurrences ?? 0) > priorExposure)
+                                    child.State.Education.ObserveTeaching(session.SpokenConcept, (int)session.TargetProp, _sim.DayIndex);
+                            }
                             session.Phase = LessonPhase.WaitForProcessing;
                             session.PhaseElapsed = 0f;
                         }
@@ -640,6 +648,35 @@ namespace DreamMachine.UnityBridge
                     }
                 }
             }
+        }
+
+        bool TryTeachingFollowUp(int mentor, int seat, SimChild learner, SegmentedBody rig)
+        {
+            var plan = learner.State.Education;
+            var eye = rig.RigPivot("head");
+            if (!plan.IsDue(_sim.DayIndex) || eye == null || _sim.Conversation.TryGetActive(_sim.SimSeconds, out _))
+                return false;
+            var (visible, _) = ReadVisibleReferents(rig, eye);
+            HouseholdBody? example = null;
+            foreach (var body in visible)
+            {
+                if (SpokenConceptForProp(body) != plan.Concept) continue;
+                if (example.HasValue) return false;
+                example = body;
+            }
+            if (!example.HasValue || visible.Count < 2) return false;
+            string learnerId = _sim.Home.PersonId(seat);
+            if (plan.PracticeDue) return TryStartActiveLesson(mentor, learnerId, example.Value);
+            var response = OfferSquireReferentChoice(mentor, learnerId, $"Find the {plan.Concept}.", attemptMovement: false);
+            if (response.Heard > 0 && response.Visible >= 2 &&
+                plan.ObserveAssessment(_sim.DayIndex, (int)example.Value, response.Selected == example))
+            {
+                learner.State.Library.AppendExperience("education:follow-up:" + plan.Concept, "Delayed language assessment",
+                    $"mode={((int)example.Value == plan.OriginalExemplar ? "retention" : "transfer")}; " +
+                    $"recognized={response.Recognized}; selected={response.Selected}; exemplar={example}",
+                    response.Confidence, _sim.TickCount, "observed-mentor-assessment");
+            }
+            return true;
         }
 
         bool DriveActiveTeachingMentor(int parentSeat, MentorEmbodiment mentor, float dt,
