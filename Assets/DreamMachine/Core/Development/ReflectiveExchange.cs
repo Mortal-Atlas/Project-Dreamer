@@ -28,10 +28,10 @@ namespace DreamMachine.Development
         internal bool CanDisambiguate(string source, int peer) =>
             Outcome == ResponseEvidence.Different && Source == source && Peer == peer && Evidence.Length > 0;
 
-        internal void Predict(string source, int peer, uint form, float confidence, ExchangeStrategy strategy,
+        internal void Predict(string source, int peer, uint form, float referentFit, float lexicalBaseline, ExchangeStrategy strategy,
             bool distant, ExchangeConfidenceMode confidenceMode)
         {
-            ReferentFit = Math.Clamp(confidence, 0f, 1f);
+            ReferentFit = referentFit;
             var reliability = _reliability.Predict(peer, form, distant);
             ComparableObservations = confidenceMode == ExchangeConfidenceMode.Adaptive ? reliability.Observations : 0;
             Source = source;
@@ -39,7 +39,7 @@ namespace DreamMachine.Development
             Form = form;
             PredictedMatch = confidenceMode switch
             {
-                ExchangeConfidenceMode.LexicalBaseline => Math.Clamp(confidence, .05f, .95f),
+                ExchangeConfidenceMode.LexicalBaseline => Math.Clamp(lexicalBaseline, .05f, .95f),
                 ExchangeConfidenceMode.Frozen => .5f,
                 _ => reliability.Probability
             };

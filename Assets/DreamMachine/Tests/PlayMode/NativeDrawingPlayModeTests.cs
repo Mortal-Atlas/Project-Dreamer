@@ -79,7 +79,7 @@ namespace DreamMachine.PlayModeTests
             var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
             var recovered = restored.Find("son").State.Sketch;
             CollectionAssert.AreEqual(sketch.NativeMarks, recovered.NativeMarks);
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-six"));
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-seven"));
             Directory.CreateDirectory(output);
             File.WriteAllBytes(Path.Combine(output, "native-tool-trace.png"),
                 DreamMachine.Vision.DreamMediaVerifier.EncodeValidRgbaPng(288, 224, recovered.RenderPaper(288, 224, native: true)));

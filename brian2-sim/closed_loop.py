@@ -39,7 +39,7 @@ class Substrate:
                 raise ValueError("Invalid neural input")
             self.cells.drive = np.clip(drive, 0.0, 1.0)
             before = np.asarray(self.monitor.count[:]).copy()
-            self.network.run(duration * brian.ms)
+            self.network.run(duration * brian.ms, namespace={})
             spikes = np.asarray(self.monitor.count[:]) - before
             self.rates[:] = np.clip(spikes * 6.0 / duration, 0.0, 1.0)
             return {"rates": self.rates.tolist(), "spikes": int(sum(spikes))}

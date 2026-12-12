@@ -147,6 +147,15 @@ namespace DreamMachine.Development
             return signature != 0;
         }
 
+        internal static float MeasureReferentFit(GroundedLexicon lexicon, uint form, in SensoryFeatureCue cue)
+        {
+            var word = lexicon.FindBySignature(form);
+            if (word == null) return 0f;
+            float resemblance = word.GroundsColor ? word.ColorMatch(cue) :
+                word.GroundsShape ? word.ShapeMatch(cue) : word.Prototype.Similarity(cue);
+            return resemblance * word.EvidenceWeight * word.Specificity;
+        }
+
         internal void Record(int tick, ExpressionDisposition disposition, int utterance, int recipient,
             uint signature, uint companion, float confidence, in SensoryFeatureCue cue, bool spontaneous,
             string source, int responseStart)

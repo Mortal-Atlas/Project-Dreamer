@@ -1959,11 +1959,12 @@ namespace DreamMachine.PlayModeTests
             for (int frame = 0; expression.PendingUtterance == utterance && frame < 650; frame++)
                 yield return new WaitForFixedUpdate();
             Assert.AreNotEqual(utterance, expression.PendingUtterance, "Observe the full response window or an earlier acknowledgement.");
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-six"));
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-seven"));
             Directory.CreateDirectory(output);
+            var motion = world.Find("son").State.MotionStudy;
             File.WriteAllText(Path.Combine(output, spontaneous ? "native-spontaneous.csv" : "native-prompted-regression.csv"),
-                "origin,heard,recognized,selected,motor_started,outcome,contacts,observed_feedback,display_text_length,spontaneous,visible,response_evidence,sender_visible_samples\n" +
-                $"{expression.LastDisposition},{choice.Heard},{choice.Recognized},{choice.Selected},{choice.Started},{motorOutcome},{contacts},{expression.ReceivedFeedbackCount},{speech.Text.Length},{expression.PendingSpontaneous},{choice.Visible},{expression.ResponseEvidence},{expression.VisibleResponseSamples}\n");
+                "origin,heard,recognized,selected,motor_started,outcome,contacts,observed_feedback,display_text_length,spontaneous,visible,response_evidence,sender_visible_samples,motion_stage,last_motion_tick,motion_attempts\n" +
+                $"{expression.LastDisposition},{choice.Heard},{choice.Recognized},{choice.Selected},{choice.Started},{motorOutcome},{contacts},{expression.ReceivedFeedbackCount},{speech.Text.Length},{expression.PendingSpontaneous},{choice.Visible},{expression.ResponseEvidence},{expression.VisibleResponseSamples},{motion.Progress},{motion.LastObservation},{motion.Attempts}\n");
             Assert.AreEqual(spontaneous, expression.PendingSpontaneous);
             Assert.AreEqual(FamilySeats.Son, speech.SpeakerSeat, "The utterance must originate from Arthur.");
             Assert.AreEqual("", speech.Text, "No Mentor-authored transcript should route the communication.");

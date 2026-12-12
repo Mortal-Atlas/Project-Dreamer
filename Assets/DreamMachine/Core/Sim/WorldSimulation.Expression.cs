@@ -225,8 +225,12 @@ namespace DreamMachine.Sim
                 listener, acousticForm, otherForm, confidence, cue, spontaneous, sourceId,
                 TickCount + (int)Math.Ceiling(Math.Max(0f, availableAt - SimSeconds) / Dt));
             if (disposition == ExpressionDisposition.Articulated && ExpressionReflectionMode != ExchangeReflectionMode.Frozen)
-                expression.Reflection.Predict(sourceId, listener, acousticForm, confidence, strategy,
+            {
+                float fit = ExpressiveDevelopment.MeasureReferentFit(state.Lexicon, acousticForm, cue);
+                if (otherForm != 0) fit = Math.Min(fit, ExpressiveDevelopment.MeasureReferentFit(state.Lexicon, otherForm, cue));
+                expression.Reflection.Predict(sourceId, listener, acousticForm, fit, confidence, strategy,
                     (sx - lx) * (sx - lx) + (sz - lz) * (sz - lz) >= 1.44f, ExpressionConfidenceMode);
+            }
             state.Library.AppendExperience($"expression:attempt:{expression.AttemptCount}",
                 $"Learner expression {disposition}", $"source={source?.Id}; spontaneous={spontaneous}; repair={repairing}; strategy={strategy}; modality=articulatory; form={acousticForm}; companion={otherForm}; utterance={utterance}; assistance=none",
                 confidence, TickCount, "learner-originated-expression");
