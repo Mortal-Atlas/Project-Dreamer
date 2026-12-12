@@ -68,6 +68,8 @@ namespace DreamMachine.Cli
                         return ReflectiveCommunicationCommand.Run(args[i + 1]);
                     if (args[i] == "--independent-learning" && i + 1 < args.Length)
                         return IndependentLearningCommand.Run(args[i + 1]);
+                    if (args[i] == "--brian2-closed-loop" && i + 3 < args.Length)
+                        return Brian2ClosedLoopCommand.Run(args[i + 1], args[i + 2], args[i + 3]);
                     if (args[i] == "--inspect-legacy-outing" && i + 1 < args.Length)
                     {
                         bool valid = WorldCheckpointCodec.TryInspectLegacyOuting(args[i + 1], out int tick, out int day, out string error);

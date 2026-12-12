@@ -21,7 +21,8 @@ namespace DreamMachine.Wetware
         ConnectomeUnmodified = 1,
         ConnectomeDegreeMatchedRandom = 2,
         ConnectomeAdaptedFixed = 3,
-        ConnectomeAdaptedPlastic = 4
+        ConnectomeAdaptedPlastic = 4,
+        Brian2Experiment = 5
     }
 
     public readonly struct WetwareReadoutSignal
@@ -68,6 +69,11 @@ namespace DreamMachine.Wetware
         float PopulationRate(int population);
         void ApplyOutcome(float signedOutcome);
         byte[] CaptureState();
+    }
+
+    public interface IBatchedNeuralSubstrateBackend : INeuralSubstrateBackend
+    {
+        int StepMilliseconds(int steps, float body, float sensory, float cultural, float social);
     }
 
     public sealed class SyntheticWetwareBackend : INeuralSubstrateBackend
@@ -286,12 +292,19 @@ namespace DreamMachine.Wetware
             {
                 PartialTimeCreditMs -= steps;
                 if (PartialTimeCreditMs < 0.0) PartialTimeCreditMs = 0.0;
-                for (int s = 0; s < steps; s++)
+                if (_backend is IBatchedNeuralSubstrateBackend batch)
                 {
-                    _backend.StepMillisecond(d0, d1, d2, d3);
-                    TotalStepsMs++;
-                    TotalSpikes += _backend.SpikesLastStep;
+                    TotalSpikes += batch.StepMilliseconds(steps, d0, d1, d2, d3);
                 }
+                else
+                {
+                    for (int s = 0; s < steps; s++)
+                    {
+                        _backend.StepMillisecond(d0, d1, d2, d3);
+                        TotalSpikes += _backend.SpikesLastStep;
+                    }
+                }
+                TotalStepsMs += steps;
                 RefreshPopulationRates();
             }
         }
