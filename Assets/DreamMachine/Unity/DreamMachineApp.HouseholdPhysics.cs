@@ -364,6 +364,7 @@ namespace DreamMachine.UnityBridge
                 ApplyBodyState(body, _householdPaused[i], paused);
             }
             SetWalkerWheelsPaused(paused);
+            SetWorkshopPaused(paused);
             _householdBodiesPaused = paused;
         }
 

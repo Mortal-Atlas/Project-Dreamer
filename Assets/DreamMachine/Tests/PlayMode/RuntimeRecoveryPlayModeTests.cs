@@ -30,7 +30,7 @@ namespace DreamMachine.PlayModeTests
             }
             if (DreamAudioRig.Instance != null) Object.DestroyImmediate(DreamAudioRig.Instance.gameObject);
             if (AmbiencePlayer.Instance != null) Object.DestroyImmediate(AmbiencePlayer.Instance.gameObject);
-            foreach (var name in new[] { "Ground", "Household play and rest area", "People", "DreamAnchor", "Banner", "Home", "Roof", "Baby Eye", "Baby Segmentation", "MobileHud", "EventSystem", "Sun" })
+            foreach (var name in new[] { "Ground", "Household play and rest area", "BattleSummonerTownWorld", "People", "DreamAnchor", "Banner", "Home", "Roof", "Baby Eye", "Baby Segmentation", "MobileHud", "EventSystem", "Sun" })
             {
                 var found = GameObject.Find(name);
                 if (found != null) Object.DestroyImmediate(found);
@@ -1987,6 +1987,46 @@ namespace DreamMachine.PlayModeTests
                 body.rotation = Quaternion.identity;
                 if (!body.isKinematic) body.linearVelocity = body.angularVelocity = Vector3.zero;
             }
+        }
+
+        [UnityTest]
+        public IEnumerator HouseholdWorkshopProvidesUnassignedNativeInvestigationMaterials()
+        {
+            string root = Application.persistentDataPath;
+            string checkpoint = Path.Combine(root, "world.checkpoint");
+            string outing = Path.Combine(root, "outing_world_state.json");
+            using var files = new SaveFileBackup(checkpoint, checkpoint + ".previous",
+                Path.Combine(root, "growth_days.csv"), outing, outing + ".bak");
+            yield return null;
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            _appGo = app != null ? app.gameObject : new GameObject("Household workshop fixture");
+            if (app == null)
+            {
+                app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+            }
+            app.StartNewLife();
+            yield return new WaitForFixedUpdate();
+            var station = GameObject.Find("Investigation materials");
+            Assert.IsNotNull(station);
+            var materials = station.GetComponentsInChildren<Rigidbody>();
+            Assert.AreEqual(3, materials.Length);
+            foreach (var material in materials)
+            {
+                Assert.IsNotNull(material.GetComponent<HouseholdPropContact>());
+                Assert.IsTrue(material.GetComponentInChildren<Collider>().enabled);
+            }
+            var world = app.Simulation;
+            int start = world.TickCount;
+            for (int step = 0; step < 360 && world.TickCount - start < 100; step++)
+                yield return new WaitForFixedUpdate();
+            Assert.GreaterOrEqual(world.TickCount - start, 65);
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-b"));
+            Directory.CreateDirectory(output);
+            using var report = new StreamWriter(Path.Combine(output, "native-workshop.csv"));
+            report.WriteLine("learner,start_tick,end_tick,attention_encodings,observed_lifts,wet_patches");
+            foreach (var learner in world.Children)
+                report.WriteLine($"{learner.Spec.Id},{start},{world.TickCount},{learner.State.ObjectAttention.Encoded},{learner.State.ObjectAttention.ObservedOutcomes},{learner.State.Moisture.ActivePatches}");
         }
 
         [UnityTest]

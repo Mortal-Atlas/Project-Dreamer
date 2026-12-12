@@ -29,6 +29,10 @@ namespace DreamMachine.UnityBridge
             public SensoryFeatureCue ReleaseCue;
             public int ReleaseSamples, VisibleMotionSamples;
             public bool SawRelease, SawLatestMotion;
+            public int WorkshopTrack = -1;
+            public ObjectPercept WorkshopPercept;
+            public InquiryDecision WorkshopPrediction;
+            public bool WorkshopObserved;
         }
 
         readonly SquireAttempt[] _squireAttempts = new SquireAttempt[2];
@@ -168,7 +172,7 @@ namespace DreamMachine.UnityBridge
                 return false;
             }
             var self = actor.State.ReachModel;
-            var left = (Track: (CameraWorldModel.ImageTrack)null, Target: default(HouseholdBody), Option: default(InquiryOption));
+            var left = (Track: (CameraWorldModel.ImageTrack)null, Prop: (HouseholdPropContact)null, Option: default(InquiryOption));
             var right = left;
             foreach (var track in model.Tracks)
             {
@@ -208,7 +212,9 @@ namespace DreamMachine.UnityBridge
                 TraceInquiry(seat, InquiryGate.Alternatives, selected.Track.Id, decision.Alternatives);
                 TraceInquiry(seat, InquiryGate.Selection, selected.Track.Id, decision.Reason);
             }
-            if (!BeginManipulation(seat, driver, infant, ManipulationIntent.Explore, selected.Target,
+            if (selected.Prop.App == null)
+                return ConsiderWorkshopReach(seat, driver, infant, selected.Track, selected.Prop);
+            if (!BeginManipulation(seat, driver, infant, ManipulationIntent.Explore, selected.Prop.Id,
                 traceInquiry: audit ? selected.Track.Id : 0)) return false;
             TraceInquiry(seat, InquiryGate.Started, selected.Track.Id);
             self ??= new ReachSelfModel();
@@ -220,7 +226,7 @@ namespace DreamMachine.UnityBridge
             return true;
         }
 
-        bool ResolveRetinalRegion(Actor actor, CameraWorldModel.ImageTrack track, out HouseholdBody hit, out InquiryGate rejection)
+        bool ResolveRetinalRegion(Actor actor, CameraWorldModel.ImageTrack track, out HouseholdPropContact hit, out InquiryGate rejection)
         {
             const int width = BinocularVision.Width, height = BinocularVision.Height;
             float optical = EyeProjectionTangent;
@@ -245,7 +251,7 @@ namespace DreamMachine.UnityBridge
             return false;
         }
 
-        bool ReadTouchableRay(Actor actor, Vector3 origin, Vector3 direction, out HouseholdBody body, out InquiryGate rejection)
+        bool ReadTouchableRay(Actor actor, Vector3 origin, Vector3 direction, out HouseholdPropContact body, out InquiryGate rejection)
         {
             body = default;
             int hits = Physics.RaycastNonAlloc(origin, direction, _toySightHits, .75f, ~0, QueryTriggerInteraction.Ignore);
@@ -261,14 +267,14 @@ namespace DreamMachine.UnityBridge
                 prop = hit.rigidbody != null ? hit.rigidbody.GetComponent<HouseholdPropContact>() : null;
             }
             rejection = float.IsPositiveInfinity(nearest) ? InquiryGate.RayOutsideRange : InquiryGate.Occluded;
-            if (prop == null) return false;
-            body = prop.Id;
+            if (prop == null || (prop.App != this && !_workshopBodies.Contains(prop))) return false;
+            body = prop;
             return true;
         }
 
         bool BeginManipulation(int seat, EmbodimentDriver driver, InfantState infant, ManipulationIntent intent,
             HouseholdBody? target = null, bool researcherAssigned = false, float? pressureOverride = null,
-            ManipulationInitiation? initiationOverride = null, int traceInquiry = 0)
+            ManipulationInitiation? initiationOverride = null, int traceInquiry = 0, Rigidbody workshop = null)
         {
             int slot = seat - 2;
             void Gate(InquiryGate gate)
@@ -288,13 +294,15 @@ namespace DreamMachine.UnityBridge
                 !SeesProp(rig, eye, _householdBodies[(int)HouseholdBody.BlockBase])) return false;
             Rigidbody support = _householdBodies[(int)HouseholdBody.BlockBase];
             float bestScore = float.NegativeInfinity;
-            for (int i = 0; i < _householdBodies.Length; i++)
+            int candidateCount = workshop == null ? _householdBodies.Length : 1;
+            for (int i = 0; i < candidateCount; i++)
             {
-                var body = _householdBodies[i];
+                var body = workshop == null ? _householdBodies[i] : workshop;
                 var item = (HouseholdBody)i;
-                if (body == null || _householdEscaped[i] || body.isKinematic || item is HouseholdBody.BlockBase or HouseholdBody.Box or HouseholdBody.FoodContainer or HouseholdBody.PushWalker ||
-                    (intent == ManipulationIntent.Stack && item != HouseholdBody.BlockA && item != HouseholdBody.BlockB)) continue;
-                bool lid = item == HouseholdBody.BoxLid || item >= HouseholdBody.CedarLid;
+                if (body == null || body.isKinematic || (workshop == null &&
+                    (_householdEscaped[i] || item is HouseholdBody.BlockBase or HouseholdBody.Box or HouseholdBody.FoodContainer or HouseholdBody.PushWalker ||
+                    (intent == ManipulationIntent.Stack && item != HouseholdBody.BlockA && item != HouseholdBody.BlockB)))) continue;
+                bool lid = workshop == null && (item == HouseholdBody.BoxLid || item >= HouseholdBody.CedarLid);
                 if (target.HasValue && item != target.Value || (intent == ManipulationIntent.Open) != lid) continue;
                 if (!researcherAssigned && !SeesProp(rig, eye, body)) continue;
                 for (int h = 0; h < 2; h++)
@@ -330,7 +338,7 @@ namespace DreamMachine.UnityBridge
             if (prop == null) { Gate(InquiryGate.NoUsableBody); return false; }
             var marker = prop.GetComponent<HouseholdPropContact>();
             string learnerId = _sim.Home.PersonId(seat);
-            float learned = _sim.ReadGripAdaptation(learnerId, marker.Id);
+            float learned = workshop == null ? _sim.ReadGripAdaptation(learnerId, marker.Id) : 0f;
             float policyOffset = _sim.Find(learnerId)?.State.Competence.GripPressureOffset ?? 0f;
             float pressure = pressureOverride.HasValue
                 ? Mathf.Clamp(pressureOverride.Value, .05f, .95f)
@@ -432,7 +440,7 @@ namespace DreamMachine.UnityBridge
                 SquireAttempt a = _squireAttempts[slot];
                 if (a == null) continue;
                 if (a.Body == null || a.Body.isKinematic || a.Driver.IsHeldByCaregiver || _sim.IsNight ||
-                    _householdEscaped[(int)a.Prop.Id] ||
+                    (a.WorkshopTrack < 0 && _householdEscaped[(int)a.Prop.Id]) ||
                     (a.Plan.Initiation != ManipulationInitiation.ControlledMotor &&
                         _sim.GetInfantStateBySeat(slot + 2)?.PostureMode == InfantPostureMode.QuadrupedCrawl))
                 {
@@ -469,7 +477,8 @@ namespace DreamMachine.UnityBridge
                     ? _householdBodies[(int)HouseholdBody.Box].rotation : Quaternion.identity;
                 bool opened = plan.Intent == ManipulationIntent.Open && Quaternion.Angle(lidParent, a.Body.rotation) > 44f;
                 bool supported = DreamMachineApp.HouseholdFixedTime - a.Prop.LastSupportTime < Time.fixedDeltaTime * 1.5f;
-                if (wasReleased) SampleReleasedMotion(a);
+                if (a.WorkshopTrack >= 0) SampleWorkshopReach(slot + FamilySeats.Son, a, grip, supported, movement.y);
+                else if (wasReleased) SampleReleasedMotion(a);
                 plan.Advance(Time.fixedDeltaTime, grip, supported ? 0f : movement.y, lateral.magnitude, releaseMotion.magnitude,
                     slow, hitSupport, stacked, opened, releaseRange);
                 if (plan.Completed)
@@ -590,6 +599,11 @@ namespace DreamMachine.UnityBridge
             string id = _sim.Home.PersonId(slot + 2);
             var learner = _sim.Find(id);
             if (learner == null) return;
+            if (attempt.WorkshopTrack >= 0)
+            {
+                RecordWorkshopReach(learner.State, attempt);
+                return;
+            }
             if (attempt.SawRelease && attempt.SawLatestMotion && plan.HadImpact && attempt.ReleaseSamples >= 6)
             {
                 float travel = Vector3.ProjectOnPlane(attempt.LastMotionPoint - attempt.ReleaseViewPoint, Vector3.up).magnitude;

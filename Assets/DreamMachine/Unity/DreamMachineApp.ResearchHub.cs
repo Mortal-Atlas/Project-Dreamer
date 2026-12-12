@@ -179,6 +179,19 @@ namespace DreamMachine.UnityBridge
                     $"Dream episodes {child.State.Dreams?.Episodes.Count ?? 0}. Native independent practice attempts {child.State.Competence.IndependentAttempts}.";
                 if (child.State.Moisture.ActivePatches > 0)
                     body += $" Wet skin patches {child.State.Moisture.ActivePatches}.";
+                var attention = child.State.ObjectAttention;
+                if (attention.Encoded > 0)
+                {
+                    bool current = !_sim.IsNight && _sim.TickCount - attention.LastTick <= 12;
+                    body += $"\nObject attention {(current ? $"track {attention.Focus}" : "inactive")}. Samples {attention.Samples}. " +
+                        $"Encoded observations {attention.Encoded}. Admitted action effects {attention.ObservedOutcomes}. Last source {attention.LastEvidence}.";
+                    var percept = attention.Percept;
+                    body += $"\nLast admitted channels {percept.Senses}.";
+                    if ((percept.Senses & ObjectSenses.Visual) != 0)
+                        body += FormattableString.Invariant($" RGB {percept.Visual.ColorR:F2}, {percept.Visual.ColorG:F2}, {percept.Visual.ColorB:F2}. Apparent size {percept.Visual.SizeBucket:F2}.");
+                    if (attention.ObservedOutcomes > 0)
+                        body += FormattableString.Invariant($"\nLatest effect forecast {attention.LastPrediction:P0}. Uncertainty {attention.LastUncertainty:P0}. Signed error {attention.LastOutcomeError:+0.00;-0.00;0}. Recalled evidence {attention.RecalledEvidence}.");
+                }
                 body += $"\nAcoustic associations {child.State.Lexicon.VocabularyCount}";
                 var expression = child.State.Expression;
                 if (expression.HasEvidence)

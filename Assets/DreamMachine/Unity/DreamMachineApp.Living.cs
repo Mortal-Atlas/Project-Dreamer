@@ -143,6 +143,7 @@ namespace DreamMachine.UnityBridge
             });
             // Thin textile covers share the underlying floor support.
             Piece(root, PrimitiveType.Cube, "Play mat", new Vector3(0, .010f, 1.44f), new Vector3(2.15f, .006f, 1.32f), "#688C80");
+            BuildInvestigationWorkshop(root);
             for (int i = 0; i < _livingItems.Length; i++)
             {
                 var item = new GameObject(HouseholdLife.ItemName(i)).transform;
