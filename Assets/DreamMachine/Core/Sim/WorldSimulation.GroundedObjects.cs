@@ -40,6 +40,7 @@ namespace DreamMachine.Sim
                 !float.IsFinite(localContact.X) || !float.IsFinite(localContact.Y) || !float.IsFinite(localContact.Z) ||
                 (palm != Body.BodySegment.LeftHand && palm != Body.BodySegment.RightHand)) return false;
             string id = $"object:touch:{TickCount}";
+            if (learner.ObjectAttention.LastTouchEvidence == id) return false;
             string anchor = learner.ObjectAttention.LastEvidence;
             learner.Library.AppendExperience(id, "Felt surface contact at a palm patch",
                 FormattableString.Invariant($"patch {palm}, peak normal force {normalForce:F3} N, sampled contact {seconds:F3} s, local point {localContact.X:F4}/{localContact.Y:F4}/{localContact.Z:F4} m, linked attention {anchor}, assisted {assisted}"),
@@ -51,6 +52,7 @@ namespace DreamMachine.Sim
             canvas.ObserveMultimodalReality(id, "Palm contact", palm.ToString(), localContact.X, localContact.Y,
                 localContact.Z, .70f, .5f, learner.Emotions.Valence, CoordinateMilliseconds, sensory, id);
             canvas.LinkAssociation(id, anchor, .70f, .5f, CanvasSourceKind.ObservedReality);
+            learner.ObjectAttention.LastTouchEvidence = id;
             return true;
         }
 

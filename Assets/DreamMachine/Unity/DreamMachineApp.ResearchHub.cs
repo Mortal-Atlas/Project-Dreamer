@@ -186,11 +186,17 @@ namespace DreamMachine.UnityBridge
                     body += $"\nObject attention {(current ? $"track {attention.Focus}" : "inactive")}. Samples {attention.Samples}. " +
                         $"Encoded observations {attention.Encoded}. Admitted action effects {attention.ObservedOutcomes}. Last source {attention.LastEvidence}.";
                     var percept = attention.Percept;
-                    body += $"\nLast admitted channels {percept.Senses}.";
+                    body += $"\nLatest sampled channels {percept.Senses}.";
+                    var ocular = child.State.Ocular;
+                    if (ocular != null && !_sim.IsNight)
+                        body += FormattableString.Invariant($" Gaze {ocular.AttentionX:F2}, {ocular.AttentionY:F2}. Fixation {ocular.FixationConfidence:P0}.");
                     if ((percept.Senses & ObjectSenses.Visual) != 0)
                         body += FormattableString.Invariant($" RGB {percept.Visual.ColorR:F2}, {percept.Visual.ColorG:F2}, {percept.Visual.ColorB:F2}. Apparent size {percept.Visual.SizeBucket:F2}.");
                     if (attention.ObservedOutcomes > 0)
                         body += FormattableString.Invariant($"\nLatest effect forecast {attention.LastPrediction:P0}. Uncertainty {attention.LastUncertainty:P0}. Signed error {attention.LastOutcomeError:+0.00;-0.00;0}. Recalled evidence {attention.RecalledEvidence}.");
+                    var contact = child.State.Library.GetOrNull(attention.LastTouchEvidence);
+                    if (contact != null && contact.Appendices.Count > 0)
+                        body += $"\nPalm evidence {contact.Appendices[contact.Appendices.Count - 1].Evidence}.";
                 }
                 body += $"\nAcoustic associations {child.State.Lexicon.VocabularyCount}";
                 var expression = child.State.Expression;

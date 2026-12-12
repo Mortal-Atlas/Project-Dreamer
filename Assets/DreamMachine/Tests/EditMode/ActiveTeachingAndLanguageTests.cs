@@ -42,6 +42,8 @@ namespace DreamMachine.Tests
                 Assert.AreEqual(sample == 2, world.ObserveObjectAttention(seat, 17, percept, .85f));
                 Assert.IsFalse(world.ObserveObjectAttention(seat, 17, percept, .85f));
             }
+            Assert.AreEqual(17, world.Find("son").State.ObjectAttention.ReinspectionTarget(world.TickCount));
+            Assert.AreEqual(-1, world.Find("son").State.ObjectAttention.ReinspectionTarget(world.TickCount + 37));
             Assert.IsFalse(world.ObserveObjectTouch(seat, 17, BodySegment.LeftHand, 2f, .02f,
                 System.Numerics.Vector3.Zero, assisted: true));
             Assert.IsTrue(world.ObserveObjectTouch(seat, 17, BodySegment.LeftHand, 2f, .04f,
@@ -54,6 +56,8 @@ namespace DreamMachine.Tests
             Assert.AreEqual(percept.Visual.ColorB, learner.ObjectAttention.Percept.Visual.ColorB);
             Assert.IsNotNull(learner.Library.GetOrNull(learner.ObjectAttention.LastEvidence));
             Assert.IsNotNull(learner.Library.GetOrNull($"object:touch:{restored.TickCount}"));
+            Assert.AreEqual($"object:touch:{restored.TickCount}", learner.ObjectAttention.LastTouchEvidence);
+            Assert.AreEqual(-1, learner.ObjectAttention.ReinspectionTarget(restored.TickCount));
             Assert.IsFalse(restored.ObserveObjectEffect(seat, 17, ObjectTrial.KeepDroppedItem, percept, true, .9f, prediction));
             CollectionAssert.AreEqual(snapshot, restored.CaptureCheckpoint());
         }

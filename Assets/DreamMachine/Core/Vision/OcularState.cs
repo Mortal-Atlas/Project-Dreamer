@@ -16,6 +16,7 @@ namespace DreamMachine.Vision
         public float AttentionX { get; private set; } = .5f;
         public float AttentionY { get; private set; } = .5f;
         public float FixationConfidence { get; private set; }
+        public int FixatedTrack { get; private set; } = -1;
         public float FocusDiopters { get; private set; } = 1f;
         public float Pupil { get; private set; } = .5f;
         public float FusionConfidence { get; private set; }
@@ -88,7 +89,7 @@ namespace DreamMachine.Vision
         }
 
         public void Observe(BinocularVision frame, IReadOnlyList<CameraWorldModel.ImageTrack> tracks,
-            byte[] processed = null, int tick = 0, int seed = 0, bool allowProbe = true)
+            byte[] processed = null, int tick = 0, int seed = 0, bool allowProbe = true, int reinspectionTarget = -1)
         {
             FusionConfidence = frame.FusionConfidence;
             if (!LeftOpen && !RightOpen) return;
@@ -110,10 +111,12 @@ namespace DreamMachine.Vision
                 if (track.MissedViews != 0) continue;
                 float score = track.Confidence - .45f *
                     (MathF.Abs(track.X - AttentionX) + MathF.Abs(track.Y - AttentionY));
+                if (track.Id == reinspectionTarget && track.Confidence >= .55f) score += .16f;
                 if (score <= best) continue;
                 best = score;
                 target = track;
             }
+            FixatedTrack = target?.Id ?? -1;
             if (target == null) FixationConfidence *= .8f;
             else
             {

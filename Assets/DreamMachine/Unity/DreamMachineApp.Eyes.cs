@@ -1,4 +1,5 @@
 using System;
+using DreamMachine.Libraries;
 using DreamMachine.Mind;
 using DreamMachine.Sim;
 using DreamMachine.Vision;
@@ -438,8 +439,10 @@ namespace DreamMachine.UnityBridge
                 actor.ReachViewOrigin = (_stereo.RightReference ? _rightEye : _eye).transform.position;
                 actor.ReachRetina ??= new byte[_processed.Length];
                 System.Array.Copy(_processed, actor.ReachRetina, _processed.Length);
+                int reinspection = (memory.LibraryMasks & LibraryAblationMask.MaskLibraryThree) == 0
+                    ? memory.ObjectAttention.ReinspectionTarget(_sim.TickCount) : -1;
                 state.Observe(_stereo, memory.CameraModel.Tracks, _processed, _sim.TickCount, actor.Spec.BirthSeed,
-                    allowProbe: memory.WakingViewTrial?.Active != true);
+                    allowProbe: memory.WakingViewTrial?.Active != true, reinspectionTarget: reinspection);
                 ObserveWorkshopFixation(actor);
             }
             else if (remember) TraceInquiry(seat, InquiryGate.ClosedEyes);

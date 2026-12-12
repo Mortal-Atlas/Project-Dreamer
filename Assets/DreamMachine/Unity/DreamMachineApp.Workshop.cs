@@ -112,18 +112,15 @@ namespace DreamMachine.UnityBridge
             if (_traceInquiry) TraceWorkshopView(actor, seat);
             if (!IsNearWorkshop(actor.ReachViewOrigin)) return;
             var eyes = actor.State.Ocular;
-            if (eyes == null || eyes.FixationConfidence < .55f) return;
+            if (eyes == null || eyes.Mode != OcularMode.Adaptive || eyes.FixationConfidence < .55f) return;
             CameraWorldModel.ImageTrack track = null;
-            float bestDistance = .17f * .17f;
             foreach (var candidate in actor.State.CameraModel.Tracks)
             {
-                if (candidate.MissedViews != 0 || candidate.Tick != actor.ReachViewTick || candidate.Confidence < .55f)
+                if (candidate.Id != eyes.FixatedTrack || candidate.MissedViews != 0 ||
+                    candidate.Tick != actor.ReachViewTick || candidate.Confidence < .55f)
                     continue;
-                float dx = candidate.X - eyes.AttentionX, dy = candidate.Y - eyes.AttentionY;
-                float distance = dx * dx + dy * dy;
-                if (distance >= bestDistance) continue;
                 track = candidate;
-                bestDistance = distance;
+                break;
             }
             if (track == null || !ResolveRetinalRegion(actor, track, out var marker, out _) || !_workshopBodies.Contains(marker))
                 return;
@@ -166,8 +163,7 @@ namespace DreamMachine.UnityBridge
                         !ResolveRetinalRegion(actor, track, out var trackedProp, out _) || trackedProp != marker) continue;
                     tracked = true;
                     var eyes = actor.State.Ocular;
-                    if (eyes == null || eyes.FixationConfidence < .55f ||
-                        Vector2.Distance(new Vector2(track.X, track.Y), new Vector2(eyes.AttentionX, eyes.AttentionY)) > .17f)
+                    if (eyes == null || eyes.FixationConfidence < .55f || eyes.FixatedTrack != track.Id)
                         TraceInquiry(seat, InquiryGate.WorkshopNotFixated, track.Id);
                     break;
                 }

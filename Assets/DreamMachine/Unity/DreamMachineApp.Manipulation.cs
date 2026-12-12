@@ -647,6 +647,9 @@ namespace DreamMachine.UnityBridge
         {
             var attempt = _squireAttempts[slot];
             if (attempt == null) return;
+            if (attempt.WorkshopTrack >= 0 && !attempt.Plan.Completed)
+                TraceInquiry(slot + FamilySeats.Son, InquiryGate.WorkshopInterrupted, attempt.WorkshopTrack,
+                    attempt.Plan.Phase.ToString());
             if (attempt.Inquiry.HasValue && !attempt.Plan.Completed)
                 TraceInquiry(slot + 2, InquiryGate.Interrupted, attempt.ReachPrediction?.Track ?? 0);
             if (attempt.MotionPrediction.HasValue && _sim.Find(_sim.Home.PersonId(slot + FamilySeats.Son))?.State.MotionStudy.Progress == InquiryProgress.Exploring)

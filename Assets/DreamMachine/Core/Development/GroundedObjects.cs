@@ -42,6 +42,8 @@ namespace DreamMachine.Development
         public float LastUncertainty { get; internal set; }
         public string RecalledEvidence { get; internal set; } = "";
         public string LastEvidence { get; internal set; } = "";
+        public string LastTouchEvidence { get; internal set; } = "";
+        internal int LastEncodedTick = -1;
         internal string LastTrialEvidence = "";
         public ObjectPercept Percept { get; internal set; }
 
@@ -58,7 +60,15 @@ namespace DreamMachine.Development
             Samples = Math.Min(4, Samples + 1);
             if (Samples != 3) return false;
             Encoded++;
+            LastEncodedTick = tick;
             return true;
+        }
+
+        public int ReinspectionTarget(int tick)
+        {
+            if (Samples < 3 || LastEncodedTick < 0 || tick - LastEncodedTick > 36 ||
+                LastEvidence == LastTrialEvidence || (Percept.Senses & ObjectSenses.Visual) == 0) return -1;
+            return Focus;
         }
 
         internal bool IsAttending(int track, int tick) => track == Focus && Samples >= 3 && tick - LastTick <= 12;
@@ -73,6 +83,7 @@ namespace DreamMachine.Development
             ["focus"] = Focus, ["samples"] = Samples, ["tick"] = LastTick, ["encoded"] = Encoded,
             ["trials"] = ObservedOutcomes, ["prediction"] = LastPrediction, ["error"] = LastOutcomeError,
             ["uncertainty"] = LastUncertainty, ["recall"] = RecalledEvidence,
+            ["encodedTick"] = LastEncodedTick, ["touchSource"] = LastTouchEvidence,
             ["source"] = LastEvidence, ["lastTrial"] = LastTrialEvidence, ["senses"] = (int)Percept.Senses,
             ["visual"] = ExpressiveDevelopment.CueData(Percept.Visual),
             ["recess"] = Percept.Recess, ["yield"] = Percept.Yield, ["resonance"] = Percept.Resonance
@@ -84,6 +95,8 @@ namespace DreamMachine.Development
             Encoded = MiniJson.AsInt(data["encoded"]), ObservedOutcomes = MiniJson.AsInt(data["trials"]),
             LastPrediction = MiniJson.AsFloat(data["prediction"]), LastOutcomeError = MiniJson.AsFloat(data["error"]),
             LastUncertainty = MiniJson.AsFloat(data["uncertainty"]), RecalledEvidence = MiniJson.AsString(data["recall"]),
+            LastEncodedTick = data.TryGetValue("encodedTick", out var encodedTick) ? MiniJson.AsInt(encodedTick) : -1,
+            LastTouchEvidence = data.TryGetValue("touchSource", out var touchSource) ? MiniJson.AsString(touchSource) : "",
             LastTrialEvidence = MiniJson.AsString(data["lastTrial"]),
             LastEvidence = MiniJson.AsString(data["source"]), Percept = new ObjectPercept((ObjectSenses)MiniJson.AsInt(data["senses"]),
                 ExpressiveDevelopment.ReadCue(data["visual"]), MiniJson.AsFloat(data["recess"]),
