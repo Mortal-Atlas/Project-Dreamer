@@ -19,6 +19,38 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void WakingMotionQuestionCanWaitAndSurviveAnInterruptedInvestigation()
+        {
+            var world = CreateWorld();
+            var round = new SensoryFeatureCue(.4f, .7f, .1f, .3f, .93f);
+            var flat = new SensoryFeatureCue(.4f, .7f, .1f, .3f, .12f);
+            const int seat = FamilySeats.Son;
+            world.ObserveReleaseMotion(seat, round, .25f, .9f);
+            world.Tick();
+            world.ObserveReleaseMotion(seat, flat, .03f, .25f);
+            Assert.IsFalse(world.CanConsiderMotionInquiry(seat));
+            world.ObserveReleaseMotion(seat, flat, .03f, .9f);
+            Assert.IsTrue(world.CanConsiderMotionInquiry(seat));
+            var learner = world.Find("son");
+            learner.Body.Energy = .20f;
+            Assert.AreEqual(-1, world.ChooseMotionInvestigation(seat, new[] { round, flat }, out _));
+            Assert.AreEqual(InquiryProgress.Deferred, learner.State.MotionStudy.Progress);
+            learner.Body.Energy = .90f;
+            world.RunTicks(24);
+            int selected = world.ChooseMotionInvestigation(seat, new[] { round, flat }, out var plan);
+            Assert.GreaterOrEqual(selected, 0);
+            world.BeginMotionInvestigation(seat, plan);
+            Assert.AreEqual(InquiryProgress.Exploring, learner.State.MotionStudy.Progress);
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            learner = world.Find("son");
+            Assert.AreEqual(InquiryProgress.Deferred, learner.State.MotionStudy.Progress);
+            Assert.AreEqual(1, learner.State.MotionStudy.Attempts);
+            Assert.IsTrue(learner.State.MindCloud.Questions.Exists(q => q.Target == MotionInquiry.Topic && !q.Resolved));
+            Assert.Greater(world.ForecastReleaseMotion(seat, round).Forecast, .5f);
+            Assert.Less(world.ForecastReleaseMotion(seat, flat).Forecast, .5f);
+        }
+
+        [Test]
         public void DrawingPossibilityRemainsDistinctFromWakingMarksAndSurvivesRestore()
         {
             var world = CreateWorld(841);

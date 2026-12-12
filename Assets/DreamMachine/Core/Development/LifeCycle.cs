@@ -8,6 +8,7 @@ using DreamMachine.Physiology;
 using DreamMachine.Body;
 using DreamMachine.Libraries;
 using DreamMachine.Mind;
+using DreamMachine.Sim;
 using DreamMachine.Social;
 using DreamMachine.Util;
 using DreamMachine.Vision;
@@ -82,6 +83,7 @@ namespace DreamMachine.Development
         public ExpressiveDevelopment Expression = new ExpressiveDevelopment();
         public SpontaneousIntention Intention = new SpontaneousIntention();
         public CreativeSketch Sketch = new CreativeSketch();
+        public MotionInquiry MotionStudy = new MotionInquiry();
         public LearnerCompetenceTracker Competence = new LearnerCompetenceTracker();
         public AdaptiveDevelopmentState Development = new AdaptiveDevelopmentState();
         public ComfortAttachmentMemory Attachment = new ComfortAttachmentMemory();
@@ -326,6 +328,7 @@ namespace DreamMachine.Development
             if (Expression.HasEvidence) snapshot["expression"] = Expression.ToData();
             if (Intention.HasEvidence) snapshot["intention"] = Intention.ToData();
             if (Sketch.HasEvidence || Sketch.NativeMarks.Count > 0) snapshot["sketch"] = Sketch.ToData();
+            if (MotionStudy.LastObservation >= 0) snapshot["motionInquiry"] = MotionStudy.ToData();
             if (MentalCanvas != null) snapshot["mentalCanvas"] = MentalCanvas.ToData();
             if (ExperienceQueue != null) snapshot["experienceQueue"] = ExperienceQueue.ToData();
             if (ActiveDreamSession != null) snapshot["activeDreamSession"] = ActiveDreamSession.ToData();
@@ -377,6 +380,8 @@ namespace DreamMachine.Development
                 state.Intention = SpontaneousIntention.FromData(MiniJson.AsObject(intention));
             if (data.TryGetValue("sketch", out object sketch) && sketch != null)
                 state.Sketch = CreativeSketch.FromData(MiniJson.AsObject(sketch));
+            if (data.TryGetValue("motionInquiry", out object inquiry) && inquiry != null)
+                state.MotionStudy = MotionInquiry.FromData(MiniJson.AsObject(inquiry));
             if (data.ContainsKey("competence") && data["competence"] != null) state.Competence.LoadData(MiniJson.AsObject(data["competence"]));
             state.Development.InitializeFromSeed(state.BirthSeed);
             if (data.ContainsKey("development") && data["development"] != null) state.Development.LoadData(MiniJson.AsObject(data["development"]));

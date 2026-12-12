@@ -15,33 +15,41 @@ namespace DreamMachine.Development
         public int Peer { get; private set; } = -1;
         public uint Form { get; private set; }
         public float PredictedMatch { get; private set; } = .5f;
+        public float ReferentFit { get; private set; }
+        public int ComparableObservations { get; private set; }
         public ResponseEvidence Outcome { get; private set; }
         public ExchangeStrategy Strategy { get; private set; }
         public int ScoredPredictions { get; private set; }
         public float MeanSquaredError { get; private set; }
         internal SensoryFeatureCue ObservedAlternative { get; private set; }
+        readonly ExchangeReliability _reliability = new ExchangeReliability();
+        bool _distant;
 
         internal bool CanDisambiguate(string source, int peer) =>
             Outcome == ResponseEvidence.Different && Source == source && Peer == peer && Evidence.Length > 0;
 
-        internal void Predict(string source, int peer, uint form, float confidence, ExchangeStrategy strategy)
+        internal void Predict(string source, int peer, uint form, float confidence, ExchangeStrategy strategy,
+            bool distant, ExchangeConfidenceMode confidenceMode)
         {
-            if (Source == source && Peer == peer && Form == form &&
-                Outcome is ResponseEvidence.Matching or ResponseEvidence.Different)
-            {
-                float observedSuccess = Outcome == ResponseEvidence.Matching ? .75f : .25f;
-                confidence = .7f * confidence + .3f * observedSuccess;
-            }
+            ReferentFit = Math.Clamp(confidence, 0f, 1f);
+            var reliability = _reliability.Predict(peer, form, distant);
+            ComparableObservations = confidenceMode == ExchangeConfidenceMode.Adaptive ? reliability.Observations : 0;
             Source = source;
             Peer = peer;
             Form = form;
-            PredictedMatch = Math.Clamp(confidence, .05f, .95f);
+            PredictedMatch = confidenceMode switch
+            {
+                ExchangeConfidenceMode.LexicalBaseline => Math.Clamp(confidence, .05f, .95f),
+                ExchangeConfidenceMode.Frozen => .5f,
+                _ => reliability.Probability
+            };
+            _distant = distant;
             Strategy = strategy;
             Outcome = ResponseEvidence.Awaiting;
             Evidence = "";
         }
 
-        internal void Evaluate(ResponseEvidence outcome, string evidence, in SensoryFeatureCue observed)
+        internal void Evaluate(ResponseEvidence outcome, string evidence, in SensoryFeatureCue observed, bool adapt = false)
         {
             if (Outcome != ResponseEvidence.Awaiting) return;
             Outcome = outcome;
@@ -49,6 +57,7 @@ namespace DreamMachine.Development
             ObservedAlternative = observed;
             if (outcome is ResponseEvidence.Matching or ResponseEvidence.Different)
             {
+                if (adapt) _reliability.Observe(Peer, Form, _distant, outcome == ResponseEvidence.Matching);
                 float error = PredictedMatch - (outcome == ResponseEvidence.Matching ? 1f : 0f);
                 MeanSquaredError += (error * error - MeanSquaredError) / ++ScoredPredictions;
             }
@@ -61,13 +70,15 @@ namespace DreamMachine.Development
             ["form"] = Form.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["prediction"] = PredictedMatch, ["outcome"] = (int)Outcome, ["strategy"] = (int)Strategy,
             ["count"] = ScoredPredictions, ["meanError"] = MeanSquaredError,
-            ["observed"] = ExpressiveDevelopment.CueData(ObservedAlternative)
+            ["observed"] = ExpressiveDevelopment.CueData(ObservedAlternative),
+            ["distant"] = _distant, ["fit"] = ReferentFit, ["comparables"] = ComparableObservations,
+            ["reliability"] = _reliability.ToData()
         };
 
         internal static ReflectiveExchange FromData(Dictionary<string, object> data)
         {
             uint.TryParse(MiniJson.AsString(data["form"]), out uint form);
-            return new ReflectiveExchange
+            var exchange = new ReflectiveExchange
             {
                 Source = MiniJson.AsString(data["source"]), Evidence = MiniJson.AsString(data["evidence"]),
                 Peer = MiniJson.AsInt(data["peer"]), Form = form, PredictedMatch = MiniJson.AsFloat(data["prediction"]),
@@ -76,6 +87,14 @@ namespace DreamMachine.Development
                 ScoredPredictions = MiniJson.AsInt(data["count"]), MeanSquaredError = MiniJson.AsFloat(data["meanError"]),
                 ObservedAlternative = ExpressiveDevelopment.ReadCue(data["observed"])
             };
+            if (data.TryGetValue("reliability", out var history))
+            {
+                exchange._reliability.Restore(history);
+                exchange._distant = MiniJson.AsBool(data["distant"]);
+                exchange.ReferentFit = MiniJson.AsFloat(data["fit"]);
+                exchange.ComparableObservations = MiniJson.AsInt(data["comparables"]);
+            }
+            return exchange;
         }
     }
 }

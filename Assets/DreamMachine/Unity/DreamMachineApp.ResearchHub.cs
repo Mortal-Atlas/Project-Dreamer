@@ -185,7 +185,7 @@ namespace DreamMachine.UnityBridge
                     if (reflection.Outcome != ResponseEvidence.None)
                     {
                         body += FormattableString.Invariant(
-                            $"\nExchange strategy {reflection.Strategy}. Expected matching response {reflection.PredictedMatch:P0}.");
+                            $"\nExchange strategy {reflection.Strategy}. Referent fit {reflection.ReferentFit:P0}. Expected matching response {reflection.PredictedMatch:P0} from {reflection.ComparableObservations} comparable observations.");
                         if (reflection.Evidence.Length > 0) body += $" Observed evidence {reflection.Evidence}.";
                         if (reflection.ScoredPredictions > 0)
                             body += FormattableString.Invariant(
@@ -193,6 +193,10 @@ namespace DreamMachine.UnityBridge
                     }
                 }
                 var intention = child.State.Intention;
+                var inquiry = child.State.MotionStudy;
+                if (inquiry.LastObservation >= 0)
+                    body += FormattableString.Invariant(
+                        $"\nMotion inquiry {inquiry.Progress}. Attempts {inquiry.Attempts}, changes of shape {inquiry.Comparisons}. Last forecast {inquiry.LastForecast:P0}.");
                 if (intention.HasEvidence)
                     body += FormattableString.Invariant(
                         $"\nIndependent intention {intention.Selection}. Source {intention.Source}. Share {intention.SharePriority:0.00}, observe {intention.ObservePriority:0.00}, rest {intention.RestPriority:0.00}. Spontaneous emissions {intention.Emissions}, demonstrative reaches {intention.Gestures}, revisions {intention.Revisions}.");

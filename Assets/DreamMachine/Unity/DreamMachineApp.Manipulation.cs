@@ -24,6 +24,11 @@ namespace DreamMachine.UnityBridge
             public int GestureRecipient = -1;
             public ReachPrediction? ReachPrediction;
             public InquiryDecision? Inquiry;
+            public InquiryDecision? MotionPrediction;
+            public Vector3 ReleaseViewPoint, LastMotionPoint;
+            public SensoryFeatureCue ReleaseCue;
+            public int ReleaseSamples, VisibleMotionSamples;
+            public bool SawRelease, SawLatestMotion;
         }
 
         readonly SquireAttempt[] _squireAttempts = new SquireAttempt[2];
@@ -101,6 +106,22 @@ namespace DreamMachine.UnityBridge
             {
                 if (audit) TraceOpportunity(InquiryGate.Exploration);
                 var actor = _livingActors[seat];
+                if (exploring && _sim.CanConsiderMotionInquiry(seat))
+                {
+                    var eye = actor.Body.RigPivot("head");
+                    if (eye != null)
+                    {
+                        var visible = ReadVisibleReferents(actor.Body, eye);
+                        int selection = _sim.ChooseMotionInvestigation(seat, visible.Cues, out var prediction);
+                        if (selection >= 0 && BeginManipulation(seat, driver, infant, ManipulationIntent.Drop, visible.Bodies[selection]))
+                        {
+                            _squireAttempts[slot].MotionPrediction = prediction;
+                            _sim.BeginMotionInvestigation(seat, prediction);
+                            return;
+                        }
+                        if (selection >= 0) _sim.InterruptMotionInvestigation(seat);
+                    }
+                }
                 int tick = _sim.TickCount;
                 if (_lastInquiryView[slot] < 0 || tick - _lastInquiryView[slot] >= 6)
                 {
@@ -448,6 +469,7 @@ namespace DreamMachine.UnityBridge
                     ? _householdBodies[(int)HouseholdBody.Box].rotation : Quaternion.identity;
                 bool opened = plan.Intent == ManipulationIntent.Open && Quaternion.Angle(lidParent, a.Body.rotation) > 44f;
                 bool supported = DreamMachineApp.HouseholdFixedTime - a.Prop.LastSupportTime < Time.fixedDeltaTime * 1.5f;
+                if (wasReleased) SampleReleasedMotion(a);
                 plan.Advance(Time.fixedDeltaTime, grip, supported ? 0f : movement.y, lateral.magnitude, releaseMotion.magnitude,
                     slow, hitSupport, stacked, opened, releaseRange);
                 if (plan.Completed)
@@ -461,6 +483,7 @@ namespace DreamMachine.UnityBridge
                     if (!wasReleased)
                     {
                         a.SupportAtRelease = a.Prop.SupportContacts;
+                        SampleReleasedMotion(a);
                         a.Driver.StopHandTarget(a.Palm);
                     }
                     continue;
@@ -539,6 +562,27 @@ namespace DreamMachine.UnityBridge
             }
         }
 
+        void SampleReleasedMotion(SquireAttempt attempt)
+        {
+            if (attempt.Plan.Initiation != ManipulationInitiation.SelfInitiated ||
+                attempt.Plan.Intent is not (ManipulationIntent.Explore or ManipulationIntent.Drop)) return;
+            var rig = attempt.Driver.GetComponent<SegmentedBody>();
+            var eye = rig?.RigPivot("head");
+            attempt.ReleaseSamples++;
+            attempt.SawLatestMotion = eye != null && SeesProp(rig, eye.position, attempt.Body);
+            if (!attempt.SawLatestMotion) return;
+            // The visibility ray admits an approximate object centroid, which avoids measuring a shift of the near face as travel.
+            Vector3 point = attempt.Body.worldCenterOfMass;
+            if (attempt.ReleaseSamples == 1)
+            {
+                attempt.ReleaseViewPoint = point;
+                attempt.ReleaseCue = PerceivePropFeatures(attempt.Body);
+                attempt.SawRelease = true;
+            }
+            attempt.LastMotionPoint = point;
+            attempt.VisibleMotionSamples++;
+        }
+
         void RecordSquireManipulation(int slot, SquireAttempt attempt)
         {
             var plan = attempt.Plan;
@@ -546,6 +590,12 @@ namespace DreamMachine.UnityBridge
             string id = _sim.Home.PersonId(slot + 2);
             var learner = _sim.Find(id);
             if (learner == null) return;
+            if (attempt.SawRelease && attempt.SawLatestMotion && plan.HadImpact && attempt.ReleaseSamples >= 6)
+            {
+                float travel = Vector3.ProjectOnPlane(attempt.LastMotionPoint - attempt.ReleaseViewPoint, Vector3.up).magnitude;
+                _sim.ObserveReleaseMotion(slot + FamilySeats.Son, attempt.ReleaseCue, travel,
+                    (float)attempt.VisibleMotionSamples / attempt.ReleaseSamples, attempt.MotionPrediction);
+            }
             int contacts = attempt.Palm.ContactCount - attempt.ContactAtStart;
             _sim.RecordHouseholdManipulation(id, attempt.Prop.Id, plan, contacts);
             if (attempt.GestureRecipient >= FamilySeats.Son)
@@ -585,6 +635,8 @@ namespace DreamMachine.UnityBridge
             if (attempt == null) return;
             if (attempt.Inquiry.HasValue && !attempt.Plan.Completed)
                 TraceInquiry(slot + 2, InquiryGate.Interrupted, attempt.ReachPrediction?.Track ?? 0);
+            if (attempt.MotionPrediction.HasValue && _sim.Find(_sim.Home.PersonId(slot + FamilySeats.Son))?.State.MotionStudy.Progress == InquiryProgress.Exploring)
+                _sim.InterruptMotionInvestigation(slot + FamilySeats.Son);
             attempt.Driver.StopHandTarget(attempt.Palm);
             _squireAttempts[slot] = null;
             _nextExploration[slot] = DreamMachineApp.HouseholdFixedTime + 4f;

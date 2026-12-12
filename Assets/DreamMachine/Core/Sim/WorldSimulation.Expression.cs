@@ -26,6 +26,7 @@ namespace DreamMachine.Sim
     {
         // Research control for the running fixture. Existing saves use the production default.
         public ExchangeReflectionMode ExpressionReflectionMode { get; set; }
+        public ExchangeConfidenceMode ExpressionConfidenceMode { get; set; }
 
         SimChild ExpressionChild(int seat) =>
             seat >= FamilySeats.Son && seat < FamilySeats.Count ? Find(FamilySeats.Keys[seat]) : null;
@@ -224,7 +225,8 @@ namespace DreamMachine.Sim
                 listener, acousticForm, otherForm, confidence, cue, spontaneous, sourceId,
                 TickCount + (int)Math.Ceiling(Math.Max(0f, availableAt - SimSeconds) / Dt));
             if (disposition == ExpressionDisposition.Articulated && ExpressionReflectionMode != ExchangeReflectionMode.Frozen)
-                expression.Reflection.Predict(sourceId, listener, acousticForm, confidence, strategy);
+                expression.Reflection.Predict(sourceId, listener, acousticForm, confidence, strategy,
+                    (sx - lx) * (sx - lx) + (sz - lz) * (sz - lz) >= 1.44f, ExpressionConfidenceMode);
             state.Library.AppendExperience($"expression:attempt:{expression.AttemptCount}",
                 $"Learner expression {disposition}", $"source={source?.Id}; spontaneous={spontaneous}; repair={repairing}; strategy={strategy}; modality=articulatory; form={acousticForm}; companion={otherForm}; utterance={utterance}; assistance=none",
                 confidence, TickCount, "learner-originated-expression");
@@ -262,7 +264,8 @@ namespace DreamMachine.Sim
                 $"matchesRecalledCue={expression.LastAcknowledgement}; recipient={listener}",
                 .65f, TickCount, "expression-sensory-feedback");
             if (learn && ExpressionReflectionMode != ExchangeReflectionMode.Frozen)
-                expression.Reflection.Evaluate(expression.ResponseEvidence, record, response);
+                expression.Reflection.Evaluate(expression.ResponseEvidence, record, response,
+                    adapt: ExpressionConfidenceMode == ExchangeConfidenceMode.Adaptive);
             state.EnsureMindCloud().AddObservation(TickCount, "social", record,
                 expression.LastAcknowledgement ? "similar response cue" : "different response cue", 0f, .65f);
             if (learn)

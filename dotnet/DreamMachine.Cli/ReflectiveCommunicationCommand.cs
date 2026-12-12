@@ -40,6 +40,7 @@ namespace DreamMachine.Cli
             var example1 = new SensoryFeatureCue(.9f, .12f, .1f, .37f, .10f);
             var example2 = new SensoryFeatureCue(.9f, .12f, .1f, .37f, .55f);
             world.ExpressionReflectionMode = mode;
+            world.ExpressionConfidenceMode = ExchangeConfidenceMode.LexicalBaseline;
             for (int pass = 0; pass < 6; pass++)
             {
                 Teach(world, FamilySeats.Son, "dax", target);
@@ -69,6 +70,7 @@ namespace DreamMachine.Cli
             world.RunTicks(12);
             world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
             world.ExpressionReflectionMode = mode;
+            world.ExpressionConfidenceMode = ExchangeConfidenceMode.LexicalBaseline;
             expression = world.Find("son").State.Expression;
             bool retained = evidence.Length > 0 && evidence == expression.Reflection.Evidence &&
                 world.Find("son").State.Library.GetOrNull(evidence) != null;
