@@ -2031,6 +2031,18 @@ namespace DreamMachine.PlayModeTests
             report.WriteLine("learner,start_tick,end_tick,attention_encodings,recorded_lift_outcomes,wet_patches");
             foreach (var learner in world.Children)
                 report.WriteLine($"{learner.Spec.Id},{start},{world.TickCount},{learner.State.ObjectAttention.Encoded},{learner.State.ObjectAttention.ObservedOutcomes},{learner.State.Moisture.ActivePatches}");
+            using var signals = new StreamWriter(Path.Combine(output, "native-somatic-window.csv"));
+            signals.WriteLine("learner,anatomical_site,channel,origin,source,time_ms,value,unit,duration_seconds,confidence");
+            foreach (var learner in world.Children)
+            {
+                var field = learner.State.Somatic;
+                Assert.IsNotNull(field);
+                Assert.IsNotEmpty(field.Trace(SomaticSite.Heart, SomaticChannel.HeartRate));
+                foreach (var stream in field.Latest)
+                foreach (var sample in field.Trace(stream.Site, stream.Channel, stream.Origin))
+                    signals.WriteLine(System.FormattableString.Invariant(
+                        $"{learner.Spec.Id},{SomaticSite.Describe(sample.Site)},{sample.Channel},{sample.Origin},{sample.Source},{sample.Milliseconds},{sample.Value:R},{sample.Unit},{sample.Duration:R},{sample.Confidence:R}"));
+            }
         }
 
         [UnityTest]
