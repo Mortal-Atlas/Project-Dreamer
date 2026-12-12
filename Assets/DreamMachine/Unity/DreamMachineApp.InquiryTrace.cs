@@ -17,7 +17,7 @@ namespace DreamMachine.UnityBridge
             WorkshopOutOfRange, WorkshopInRange, WorkshopOutsideView, WorkshopOccluded,
             WorkshopInView, WorkshopUntracked, WorkshopNotFixated, WorkshopFixated, WorkshopEncoded,
             WorkshopReachNotReady, WorkshopReachRejected, WorkshopReachStarted, WorkshopReachFinished,
-            WorkshopConsequence, WorkshopOutcomeAdmitted, WorkshopInterrupted
+            WorkshopConsequence, WorkshopOutcomeAdmitted, WorkshopInterrupted, WorkshopApproachSelected
         }
 
         const int InquiryTraceCapacity = 2048;

@@ -473,6 +473,7 @@ namespace DreamMachine.UnityBridge
                 {
                     Vector3 crawlTarget = Vector3.zero;
                     float bestCrawlScore = -999f;
+                    bool investigatingWorkshop = TryWorkshopApproach(seat, babyPos, infant, out var workshopGoal, out float workshopScore);
 
                     // Candidate 1: closest reachable play-mat toy/object >= 0.50m away.
                     for (int idx = 0; idx < _livingItems.Length; idx++)
@@ -493,6 +494,13 @@ namespace DreamMachine.UnityBridge
                         if (d < 0.50f || d > 2.2f) continue;
                         float score = 2.0f - d;
                         if (score > bestCrawlScore) { bestCrawlScore = score; crawlTarget = tp; }
+                    }
+
+                    if (investigatingWorkshop && workshopScore > bestCrawlScore)
+                    {
+                        crawlTarget = workshopGoal;
+                        bestCrawlScore = workshopScore;
+                        TraceInquiry(seat, InquiryGate.WorkshopApproachSelected);
                     }
 
                     // Candidate 2: caregiver speaking or kneeling nearby at safe distance >= 0.65m.

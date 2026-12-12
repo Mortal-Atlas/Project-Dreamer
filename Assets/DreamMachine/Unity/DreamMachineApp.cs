@@ -55,6 +55,8 @@ namespace DreamMachine.UnityBridge
             public int ReachViewTick = -1;
             public byte[] ReachRetina;
             public Vector3 ReachViewOrigin;
+            public Vector3 WorkshopSightPoint;
+            public int WorkshopSightTick = -1;
             public int EyeTick;
             public readonly List<PoseFrame> Seen = new List<PoseFrame>();
         }

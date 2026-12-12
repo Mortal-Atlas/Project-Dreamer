@@ -131,6 +131,32 @@ namespace DreamMachine.UnityBridge
             var percept = new ObjectPercept(ObjectSenses.Visual, cue, 0f, 0f, 0f);
             if (_sim.ObserveObjectAttention(seat, track.Id, percept, Mathf.Min(track.Confidence, eyes.FixationConfidence)))
                 TraceInquiry(seat, InquiryGate.WorkshopEncoded, track.Id);
+            if (actor.State.ObjectAttention.ReinspectionTarget(_sim.TickCount) == track.Id &&
+                track.EstimatedDepth is float depth && track.DepthConfidence >= .20f && depth > 0f && depth <= .75f)
+            {
+                float aspect = (float)BinocularVision.Width / BinocularVision.Height;
+                Vector3 retinalRay = new Vector3((2f * track.X - 1f) * EyeProjectionTangent * aspect,
+                    (2f * track.Y - 1f) * EyeProjectionTangent, 1f);
+                actor.WorkshopSightPoint = actor.ReachViewOrigin + actor.ReachViewRotation * (depth * retinalRay);
+                actor.WorkshopSightTick = _sim.TickCount;
+            }
+        }
+
+        bool TryWorkshopApproach(int seat, Vector3 position, InfantState infant, out Vector3 goal, out float score)
+        {
+            var actor = _livingActors[seat];
+            goal = default;
+            score = 0f;
+            if (actor.WorkshopSightTick < 0 || _sim.TickCount - actor.WorkshopSightTick > 12 ||
+                infant.NeedsCaregiverAttention || infant.PersistentCuriosity < .52f) return false;
+            var sight = actor.WorkshopSightPoint;
+            if (sight.x < -1.35f || sight.x > 1.35f || sight.z < .85f || sight.z > 2.05f) return false;
+            var delta = new Vector3(sight.x - position.x, 0f, sight.z - position.z);
+            float distance = delta.magnitude;
+            if (distance < .5f || distance > .85f) return false;
+            goal = new Vector3(sight.x, 0f, sight.z) - delta.normalized * .22f;
+            score = 2f - distance + .2f * infant.PersistentCuriosity;
+            return true;
         }
 
         void TraceWorkshopView(Actor actor, int seat)

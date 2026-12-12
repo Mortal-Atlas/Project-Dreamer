@@ -135,7 +135,12 @@ namespace DreamMachine.UnityBridge
                 if (TryVisualReach(seat, driver, infant, audit)) return;
                 if (!exploring) return;
             }
-            else Gate(InquiryGate.OtherGoal);
+            else
+            {
+                if (exploring && !target.HasValue && !arrangingStack && TryVisualReach(seat, driver, infant, audit, workshopOnly: true))
+                    return;
+                Gate(InquiryGate.OtherGoal);
+            }
             if (!BeginManipulation(seat, driver, infant, intent, target)) _nextExploration[slot] = DreamMachineApp.HouseholdFixedTime + .5f;
 
             void TraceOpportunity(InquiryGate gate)
@@ -146,7 +151,7 @@ namespace DreamMachine.UnityBridge
             }
         }
 
-        bool TryVisualReach(int seat, EmbodimentDriver driver, InfantState infant, bool audit)
+        bool TryVisualReach(int seat, EmbodimentDriver driver, InfantState infant, bool audit, bool workshopOnly = false)
         {
             void Gate(InquiryGate gate, int track = 0)
             {
@@ -189,6 +194,7 @@ namespace DreamMachine.UnityBridge
                     left.Track != null && prior.Estimate <= left.Option.Prior) { Gate(InquiryGate.DuplicateSide, track.Id); continue; }
                 if (!ResolveRetinalRegion(actor, track, out var hit, out var rejection))
                 { Gate(rejection, track.Id); continue; }
+                if (workshopOnly && !_workshopBodies.Contains(hit)) continue;
                 Gate(InquiryGate.Candidate, track.Id);
                 int cues = (track.DepthConfidence >= .15f ? 1 : 0) |
                     (track.EstimatedDepth is float depth && depth < .35f ? 2 : 0) |
