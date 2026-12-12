@@ -7,6 +7,35 @@ import brian2 as brian
 import numpy as np
 
 
+def peak_memory_bytes():
+    if sys.platform != "win32":
+        import resource
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return int(peak if sys.platform == "darwin" else peak * 1024)
+
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("faults", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t) for name in (
+                "peak_working_set", "working_set", "peak_paged", "paged",
+                "peak_nonpaged", "nonpaged", "pagefile", "peak_pagefile",
+            )
+        ]
+
+    counters = Counters()
+    counters.size = ctypes.sizeof(counters)
+    current = ctypes.windll.kernel32.GetCurrentProcess
+    current.restype = wintypes.HANDLE
+    measure = ctypes.windll.psapi.GetProcessMemoryInfo
+    measure.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    if not measure(current(), ctypes.byref(counters), counters.size):
+        raise OSError("Could not measure the Brian2 worker's peak memory")
+    return counters.peak_working_set
+
+
 class Substrate:
     def __init__(self):
         brian.prefs.codegen.target = "numpy"
@@ -32,6 +61,8 @@ class Substrate:
         if operation == "reset":
             self.network.restore("initial")
             self.rates[:] = 0
+        elif operation == "memory":
+            return {"bytes": peak_memory_bytes()}
         elif operation == "step":
             duration = int(packet["ms"])
             drive = np.asarray(packet["drive"], dtype=float)
@@ -60,7 +91,7 @@ def main():
             if len(line) > 4096:
                 raise ValueError("Oversized request")
             result = substrate.request(json.loads(line))
-        except (ValueError, TypeError, KeyError) as error:
+        except (ValueError, TypeError, KeyError, OSError) as error:
             result = {"error": str(error)}
         print(json.dumps(result, allow_nan=False), flush=True)
 

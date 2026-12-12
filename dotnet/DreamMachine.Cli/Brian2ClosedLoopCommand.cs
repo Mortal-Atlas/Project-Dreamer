@@ -23,7 +23,7 @@ namespace DreamMachine.Cli
             public long ElapsedMilliseconds { get; private set; }
             public int SpikesLastStep { get; private set; }
             public bool Plastic { get; private set; }
-            public long PeakMemory => _process.PeakWorkingSet64;
+            public long PeakMemory => (long)MiniJson.AsDouble(Send(new Dictionary<string, object> { ["op"] = "memory" })["bytes"]);
 
             public ProcessSubstrate(string python, string script)
             {
@@ -145,7 +145,7 @@ namespace DreamMachine.Cli
                 float informationBonus = readout.Active
                     ? .35f * readout.VerificationDrive * alternate.Uncertainty + readout.ExplorationBias
                     : 0f;
-                var selected = primary.Forecast - alternate.Forecast < informationBonus ? alternate : primary;
+                var selected = informationBonus > 0f && primary.Forecast - alternate.Forecast < informationBonus ? alternate : primary;
                 // The environment evaluates the selected attempt after planning. The bridge receives only its observed consequence.
                 bool criterion = context ^ (tick >= 12);
                 bool success = selected.Option.Action == (criterion ? 1 : 0);
