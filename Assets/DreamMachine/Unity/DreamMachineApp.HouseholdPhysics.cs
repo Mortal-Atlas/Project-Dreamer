@@ -242,7 +242,11 @@ namespace DreamMachine.UnityBridge
         {
             if (ScriptedHouseholdPhysics || !_ready || _sim?.Home == null) return;
             UpdateMentorContacts(snap: false);
-            if (!_governor.Paused && !_awaitingLifeChoice) StepSquireManipulation();
+            if (!_governor.Paused && !_awaitingLifeChoice)
+            {
+                StepPeerResponseSensing();
+                StepSquireManipulation();
+            }
         }
 
         void UpdateMentorContacts(bool snap)

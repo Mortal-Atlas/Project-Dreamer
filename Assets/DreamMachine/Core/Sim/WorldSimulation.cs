@@ -1063,6 +1063,7 @@ namespace DreamMachine.Sim
             Skeleton?.Step(this, night);
             Conversation.StepAutoConversation(this, night);
             StepVocalCondition();
+            StepExpressionResponses();
             StepDevelopmentAndPlay(night);
             StepLiveLanguageMusicAndCulture(night);
         }

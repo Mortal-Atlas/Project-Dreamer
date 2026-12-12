@@ -180,6 +180,7 @@ namespace DreamMachine.UnityBridge
                     body += $"\nExpressive forms practiced {expression.PracticedForms}. Opportunities {expression.AttemptCount}. " +
                         $"Articulated {expression.ArticulatedCount}. Observed responses {expression.ReceivedFeedbackCount}." +
                         $"\nLatest intention source {expression.SourceMemoryId}. Disposition {expression.LastDisposition}.";
+                    body += $"\nResponse evidence {expression.ResponseEvidence}. Visible audience samples {expression.VisibleResponseSamples}.";
                 }
                 var intention = child.State.Intention;
                 if (intention.HasEvidence)

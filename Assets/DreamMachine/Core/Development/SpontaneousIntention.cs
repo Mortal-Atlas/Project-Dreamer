@@ -18,6 +18,7 @@ namespace DreamMachine.Development
         public int Gestures { get; private set; }
         public int ReachPractices { get; private set; }
         public float ExperiencedCadence => .86f + .28f * _expectation;
+        public bool Repairing => _revised && !_consumed;
         public IntentSelection Selection { get; private set; }
         public float SharePriority { get; private set; }
         public float ObservePriority { get; private set; }

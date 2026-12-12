@@ -11,6 +11,8 @@ namespace DreamMachine.Development
         None, Inhibited, Unformed, Ambiguous, Articulated, Cooed
     }
 
+    public enum ResponseEvidence : byte { None, Awaiting, Matching, Different, NoObservedResponse, Unobservable }
+
     /// <summary>Current recalled percept and practiced vocal forms. Autobiographical events live in Library III.</summary>
     public sealed class ExpressiveDevelopment
     {
@@ -36,6 +38,12 @@ namespace DreamMachine.Development
         public uint PendingCompanionSignature { get; private set; }
         public float PendingConfidence { get; private set; }
         public bool PendingSpontaneous { get; private set; }
+        public string PendingSource { get; private set; } = "";
+        public int ResponseStartTick { get; private set; }
+        public int ResponseDeadlineTick { get; private set; }
+        public int VisibleResponseSamples { get; private set; }
+        public int LastResponseWatchTick { get; private set; } = -1;
+        public ResponseEvidence ResponseEvidence { get; private set; }
         public ExpressionDisposition LastDisposition { get; private set; }
         public bool LastAcknowledgement { get; private set; }
         SensoryFeatureCue _pendingCue;
@@ -113,7 +121,8 @@ namespace DreamMachine.Development
         }
 
         internal void Record(int tick, ExpressionDisposition disposition, int utterance, int recipient,
-            uint signature, uint companion, float confidence, in SensoryFeatureCue cue, bool spontaneous)
+            uint signature, uint companion, float confidence, in SensoryFeatureCue cue, bool spontaneous,
+            string source, int responseStart)
         {
             LastOpportunityTick = tick;
             LastDisposition = disposition;
@@ -126,14 +135,42 @@ namespace DreamMachine.Development
             PendingConfidence = confidence;
             _pendingCue = cue;
             PendingSpontaneous = spontaneous;
+            PendingSource = source ?? "";
+            ResponseStartTick = responseStart;
+            ResponseDeadlineTick = utterance == 0 ? 0 : responseStart + 140;
+            VisibleResponseSamples = 0;
+            LastResponseWatchTick = -1;
+            ResponseEvidence = utterance == 0 ? ResponseEvidence.None : ResponseEvidence.Awaiting;
         }
 
-        internal bool Acknowledge(int utterance, int recipient, in SensoryFeatureCue perceivedResponse, bool learn)
+        internal bool CanObserveResponse(int tick) => PendingUtterance > 0 &&
+            (ResponseDeadlineTick == 0 || (tick >= ResponseStartTick && tick < ResponseDeadlineTick));
+
+        internal void WatchResponse(int tick)
         {
-            if (utterance <= 0 || utterance != PendingUtterance || recipient != PendingRecipient) return false;
+            if (!CanObserveResponse(tick) || tick <= LastResponseWatchTick) return;
+            LastResponseWatchTick = tick;
+            VisibleResponseSamples++;
+        }
+
+        internal int ExpireResponse(int tick)
+        {
+            if (PendingUtterance <= 0 || ResponseDeadlineTick == 0 || tick < ResponseDeadlineTick) return 0;
+            int utterance = PendingUtterance;
+            PendingUtterance = 0;
+            ResponseEvidence = VisibleResponseSamples >= 25 &&
+                LastResponseWatchTick >= ResponseDeadlineTick - 20
+                ? ResponseEvidence.NoObservedResponse : ResponseEvidence.Unobservable;
+            return utterance;
+        }
+
+        internal bool Acknowledge(int tick, int utterance, int recipient, in SensoryFeatureCue perceivedResponse, bool learn)
+        {
+            if (!CanObserveResponse(tick) || utterance != PendingUtterance || recipient != PendingRecipient) return false;
             PendingUtterance = 0;
             ReceivedFeedbackCount++;
             LastAcknowledgement = _pendingCue.Similarity(perceivedResponse) >= .84f;
+            ResponseEvidence = LastAcknowledgement ? ResponseEvidence.Matching : ResponseEvidence.Different;
             if (learn && _forms.TryGetValue(PendingSignature, out var form))
                 form.Expectation = .8f * form.Expectation + .2f * (LastAcknowledgement ? 1f : 0f);
             if (learn && _forms.TryGetValue(PendingCompanionSignature, out var companion))
@@ -160,6 +197,8 @@ namespace DreamMachine.Development
                 ["companion"] = PendingCompanionSignature.ToString(CultureInfo.InvariantCulture),
                 ["confidence"] = PendingConfidence, ["disposition"] = (int)LastDisposition,
                 ["spontaneous"] = PendingSpontaneous,
+                ["source"] = PendingSource, ["responseStart"] = ResponseStartTick, ["responseDeadline"] = ResponseDeadlineTick,
+                ["responseSamples"] = VisibleResponseSamples, ["lastWatch"] = LastResponseWatchTick, ["responseEvidence"] = (int)ResponseEvidence,
                 ["ack"] = LastAcknowledgement, ["forms"] = forms
             };
         }
@@ -180,6 +219,21 @@ namespace DreamMachine.Development
             uint.TryParse(MiniJson.AsString(data["signature"]), out uint signature);
             state.PendingSignature = signature;
             state.PendingSpontaneous = data.TryGetValue("spontaneous", out var origin) && MiniJson.AsBool(origin);
+            if (data.TryGetValue("responseEvidence", out var evidence))
+            {
+                state.ResponseEvidence = (ResponseEvidence)MiniJson.AsInt(evidence);
+                state.PendingSource = MiniJson.AsString(data["source"]);
+                state.ResponseStartTick = MiniJson.AsInt(data["responseStart"]);
+                state.ResponseDeadlineTick = MiniJson.AsInt(data["responseDeadline"]);
+                state.VisibleResponseSamples = MiniJson.AsInt(data["responseSamples"]);
+                state.LastResponseWatchTick = MiniJson.AsInt(data["lastWatch"]);
+            }
+            else if (state.PendingUtterance > 0)
+            {
+                state.ResponseStartTick = state.LastOpportunityTick;
+                state.ResponseDeadlineTick = state.LastOpportunityTick + 180;
+                state.ResponseEvidence = ResponseEvidence.Awaiting;
+            }
             if (data.TryGetValue("companion", out var other) &&
                 uint.TryParse(MiniJson.AsString(other), out uint companion))
                 state.PendingCompanionSignature = companion;

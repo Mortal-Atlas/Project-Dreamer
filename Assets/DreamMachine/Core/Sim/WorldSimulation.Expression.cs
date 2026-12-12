@@ -60,6 +60,7 @@ namespace DreamMachine.Sim
             var proposal = state.Expression.Plan(state.Lexicon, intent.Cue, neural?.ConfidenceDelta ?? 0f,
                 out _, out _, out float confidence);
             bool available = peerAvailable && !Conversation.TryGetActive(SimSeconds, out _) &&
+                state.Expression.PendingUtterance == 0 &&
                 (state.Expression.LastOpportunityTick < 0 || TickCount - state.Expression.LastOpportunityTick >= 80);
             bool share = intent.Deliberate(TickCount, child.Body.Energy, state.Emotions.Curiosity, state.Emotions.Valence,
                 proposal == ExpressionDisposition.Articulated ? confidence : gestureAvailable ? .62f : 0f, hasMemory, available,
@@ -126,6 +127,7 @@ namespace DreamMachine.Sim
             int utterance = 0;
             float availableAt = SimSeconds;
             uint[] heard = Array.Empty<uint>();
+            bool repairing = spontaneous && state.Intention.Repairing;
             ExpressionDisposition disposition = ExpressionDisposition.Inhibited;
             if (canPlan)
             {
@@ -167,10 +169,11 @@ namespace DreamMachine.Sim
             if (disposition is ExpressionDisposition.Articulated or ExpressionDisposition.Cooed)
             {
                 float loudness = .50f * Math.Clamp(child.Body.BreathingEfficiency, .55f, 1f);
+                if (repairing) loudness = Math.Min(.58f, loudness * 1.12f);
                 var emitted = Conversation.EmitLearnerSounds(TickCount, SimSeconds, speaker, listener,
                     disposition == ExpressionDisposition.Cooed || (spontaneous && state.Emotions.Valence > .32f)
                         ? SpeechProsody.Warm : SpeechProsody.Calm, sounds, loudness,
-                    spontaneous ? state.Intention.ExperiencedCadence : 1f);
+                    spontaneous ? state.Intention.ExperiencedCadence * (repairing ? .82f : 1f) : 1f);
                 utterance = emitted.SequenceId;
                 availableAt = emitted.StartSimSeconds + emitted.DurationSec;
                 var ear = Skeleton.Ears[listener];
@@ -194,9 +197,10 @@ namespace DreamMachine.Sim
             uint[] planned = PhonemeWordCodec.SegmentAcousticWords(sounds);
             uint otherForm = planned.Length > 1 ? planned[1] : 0;
             expression.Record(TickCount, disposition, disposition == ExpressionDisposition.Articulated ? utterance : 0,
-                listener, acousticForm, otherForm, confidence, cue, spontaneous);
+                listener, acousticForm, otherForm, confidence, cue, spontaneous, sourceId,
+                TickCount + (int)Math.Ceiling(Math.Max(0f, availableAt - SimSeconds) / Dt));
             state.Library.AppendExperience($"expression:attempt:{expression.AttemptCount}",
-                $"Learner expression {disposition}", $"source={source?.Id}; spontaneous={spontaneous}; modality=articulatory; form={acousticForm}; companion={otherForm}; utterance={utterance}; assistance=none",
+                $"Learner expression {disposition}", $"source={source?.Id}; spontaneous={spontaneous}; repair={repairing}; modality=articulatory; form={acousticForm}; companion={otherForm}; utterance={utterance}; assistance=none",
                 confidence, TickCount, "learner-originated-expression");
             return new HeardExpression(utterance, listener, availableAt, heard);
         }
@@ -221,10 +225,10 @@ namespace DreamMachine.Sim
         {
             var child = ExpressionChild(speaker);
             if (child == null || response.VisualSalience < .2f ||
-                !child.State.Expression.Acknowledge(utterance, listener, response, learn)) return false;
+                !child.State.Expression.Acknowledge(TickCount, utterance, listener, response, learn)) return false;
             var state = child.State;
             var expression = state.Expression;
-            if (learn && expression.PendingSpontaneous)
+            if (learn && expression.PendingSpontaneous && expression.PendingSource == state.Intention.Source)
                 state.Intention.Reflect(expression.LastAcknowledgement, TickCount);
             string record = $"expression:feedback:{utterance}";
             state.Library.AppendExperience(record, "Saw the recipient's subsequent interaction",
@@ -234,7 +238,37 @@ namespace DreamMachine.Sim
                 expression.LastAcknowledgement ? "similar response cue" : "different response cue", 0f, .65f);
             if (learn)
                 state.HybridWetware?.ApplyExperiencedOutcome(utterance, record, expression.LastAcknowledgement, expression.PendingConfidence);
+            var cloud = state.EnsureMindCloud();
+            string questionTarget = "expression:meaning:" + expression.PendingSource;
+            if (expression.LastAcknowledgement) cloud.ResolveQuestionForTarget(questionTarget);
+            else cloud.GenerateQuestion(TickCount, questionTarget, .7f, "perceived-response-mismatch");
             return true;
+        }
+
+        public void ObserveExpressionAudience(int speaker, int visibleRecipient)
+        {
+            var expression = ExpressionChild(speaker)?.State.Expression;
+            if (expression != null && expression.PendingRecipient == visibleRecipient)
+                expression.WatchResponse(TickCount);
+        }
+
+        void StepExpressionResponses()
+        {
+            foreach (var child in Children)
+            {
+                var state = child.State;
+                var expression = state.Expression;
+                int expired = expression.ExpireResponse(TickCount);
+                if (expired == 0) continue;
+                string record = $"expression:timeout:{expired}";
+                state.Library.AppendExperience(record, expression.ResponseEvidence.ToString(),
+                    $"observedAudienceSamples={expression.VisibleResponseSamples}", .45f, TickCount, "response-window");
+                if (expression.ResponseEvidence != ResponseEvidence.NoObservedResponse) continue;
+                state.EnsureMindCloud().GenerateQuestion(TickCount, "expression:meaning:" + expression.PendingSource,
+                    .76f, "watched-without-visible-response");
+                if (expression.PendingSpontaneous && expression.PendingSource == state.Intention.Source)
+                    state.Intention.Reflect(false, TickCount);
+            }
         }
     }
 }

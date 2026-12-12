@@ -43,6 +43,34 @@ namespace DreamMachine.Tests
             Assert.AreEqual(1, world.Find("son").State.Intention.Emissions);
         }
 
+        [TestCase(true, ResponseEvidence.NoObservedResponse)]
+        [TestCase(false, ResponseEvidence.Unobservable)]
+        public void ResponseWindowDistinguishesWatchedSilenceFromOcclusion(bool watches, ResponseEvidence expected)
+        {
+            var world = CreateWorld();
+            var cue = new SensoryFeatureCue(.72f, .22f, .12f, .32f, .08f);
+            for (int i = 0; i < 4; i++)
+                world.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son,
+                    UtteranceKind.MentorToLearner, SpeechProsody.Descriptive, "luma", cue, loudness: .85f);
+            world.RunTicks(45);
+            world.ObserveExpressiveReferent(FamilySeats.Son, cue, investigated: true);
+            var emitted = world.StepSpontaneousExpression(FamilySeats.Son, FamilySeats.Daughter, true, 0f, 1.4f, .4f, 1.4f);
+            Assert.Greater(emitted.Utterance, 0);
+            Assert.IsFalse(world.ObserveExpressionResponse(FamilySeats.Son, FamilySeats.Daughter, emitted.Utterance, cue));
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var sender = world.Find("son").State;
+            while (world.TickCount < sender.Expression.ResponseDeadlineTick)
+            {
+                if (watches) world.ObserveExpressionAudience(FamilySeats.Son, FamilySeats.Daughter);
+                world.Tick();
+            }
+            Assert.AreEqual(expected, sender.Expression.ResponseEvidence);
+            Assert.AreEqual(0, sender.Expression.ReceivedFeedbackCount);
+            Assert.AreEqual(watches ? 1 : 0, sender.Intention.Revisions);
+            Assert.AreEqual(watches, sender.MindCloud.Questions.Exists(q => q.Trigger == "watched-without-visible-response"));
+            Assert.IsFalse(world.ObserveExpressionResponse(FamilySeats.Son, FamilySeats.Daughter, emitted.Utterance, cue));
+        }
+
         [Test]
         public void VisualDeixisUsesArmAndCandidateGeometryAndAbstainsOnAmbiguity()
         {
