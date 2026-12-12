@@ -1062,6 +1062,7 @@ namespace DreamMachine.Sim
             }
             Skeleton?.Step(this, night);
             Conversation.StepAutoConversation(this, night);
+            Lifetime?.Step(this);
             StepVocalCondition();
             StepExpressionResponses();
             StepDevelopmentAndPlay(night);

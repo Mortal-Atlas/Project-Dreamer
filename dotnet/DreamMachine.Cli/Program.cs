@@ -70,6 +70,8 @@ namespace DreamMachine.Cli
                         return IndependentLearningCommand.Run(args[i + 1]);
                     if (args[i] == "--brian2-closed-loop" && i + 3 < args.Length)
                         return Brian2ClosedLoopCommand.Run(args[i + 1], args[i + 2], args[i + 3]);
+                    if (args[i] == "--lifetime-study" && i + 2 < args.Length)
+                        return LifetimeStudyCommand.Run(args[i + 1], int.Parse(args[i + 2]));
                     if (args[i] == "--inspect-legacy-outing" && i + 1 < args.Length)
                     {
                         bool valid = WorldCheckpointCodec.TryInspectLegacyOuting(args[i + 1], out int tick, out int day, out string error);

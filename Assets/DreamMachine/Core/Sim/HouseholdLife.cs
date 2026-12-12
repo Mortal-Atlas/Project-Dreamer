@@ -133,6 +133,25 @@ namespace DreamMachine.Sim
         public int LastSocketDecision(int index) => _people[index].LastScan;
         public int ActiveSocketDecision(int index) => _people[index].ActiveScan;
         public HomePersonView ReadPerson(int index) => new HomePersonView(_people[index]);
+        internal bool UsesKinematicReference => !HasPhysicalBodies && !_embodiedContextActive;
+
+        internal bool CanSeeTeachingItem(int learner, int item)
+        {
+            var observer = _people[learner];
+            var position = ItemPosition(item);
+            return IsFacing(observer, position.X, position.Z) &&
+                Distance2(observer.X, observer.Z, position.X, position.Z) <= 4f &&
+                YardClearance.HouseMotionFraction(observer.X, observer.Z,
+                    position.X - observer.X, position.Z - observer.Z, 0) >= .99f;
+        }
+
+        internal bool TryAttendTeaching(int learner, int mentor, int item)
+        {
+            var student = _people[learner];
+            var teacher = _people[mentor];
+            return teacher.SleepStage == SleepStage.Awake && teacher.Activity is not (HomeActivity.Eat or HomeActivity.Drink) &&
+                Distance2(student.X, student.Z, teacher.X, teacher.Z) <= 4f && CanSeeTeachingItem(learner, item);
+        }
         public HomeCompetence ReadCompetence(int actor, int item)
         {
             Person p = _people[actor];

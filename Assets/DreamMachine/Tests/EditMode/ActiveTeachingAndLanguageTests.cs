@@ -19,6 +19,23 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void LifetimeBatchesPreserveTheFixedTickStateAndEducationCursor()
+        {
+            var world = CreateWorld();
+            world.EnableLifetimeDevelopment();
+            world.RunTicks(160);
+            byte[] checkpoint = world.CaptureCheckpoint();
+            var resumed = WorldSimulation.RestoreCheckpoint(checkpoint);
+            Assert.AreEqual(world.Lifetime.WitnessedOpportunities, resumed.Lifetime.WitnessedOpportunities);
+            CollectionAssert.AreEqual(checkpoint, resumed.CaptureCheckpoint());
+            var batched = WorldSimulation.RestoreCheckpoint(checkpoint);
+            world.RunTicks(43);
+            int stepped = batched.AdvanceLifetime(world.DayIndex + 1, 43, 10000);
+            Assert.AreEqual(43, stepped);
+            CollectionAssert.AreEqual(world.CaptureCheckpoint(), batched.CaptureCheckpoint());
+        }
+
+        [Test]
         public void MentorFollowUpWaitsForNextDayAndDistinguishesRetentionFromNovelExemplars()
         {
             var world = CreateWorld();

@@ -43,6 +43,7 @@ namespace DreamMachine.Sim
         const uint ConversationTrailerMagic = 0x434F4E56u; // "CONV"
         const uint S612TrailerMagic = 0x32313653u; // "S612"
         const uint VocalConditionTrailerMagic = 0x564F434Cu; // "VOCL"
+        const uint LifetimeTrailerMagic = 0x4546494Cu; // "LIFE"
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
 
@@ -165,6 +166,11 @@ namespace DreamMachine.Sim
                     writer.Write(shape.PitchHz);
                 }
             }
+            if (Lifetime != null)
+            {
+                writer.Write(LifetimeTrailerMagic);
+                Lifetime.Write(writer);
+            }
             byte[] bytes = payload.ToArray();
             using var envelope = new MemoryStream();
             using var manifest = new BinaryWriter(envelope);
@@ -227,6 +233,8 @@ namespace DreamMachine.Sim
                         world.Conversation.ReadCheckpoint(payload);
                     else if (maybeMagic == S612TrailerMagic)
                         world.ReadS612Trailer(payload);
+                    else if (maybeMagic == LifetimeTrailerMagic)
+                        world.Lifetime = LifetimeDevelopment.Read(payload, world.Home);
                     else if (maybeMagic == VocalConditionTrailerMagic)
                     {
                         if (world.Skeleton == null) throw new InvalidDataException("Missing vocal anatomy.");
