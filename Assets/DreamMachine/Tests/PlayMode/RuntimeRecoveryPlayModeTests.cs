@@ -4547,6 +4547,58 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator FirstPersonObservatoryShowsBothRealRetinasWithoutAdvancingTheWorld()
+        {
+            string root = Application.persistentDataPath;
+            string worldPath = Path.Combine(root, "world.checkpoint");
+            string outing = Path.Combine(root, "outing_world_state.json");
+            using var files = new SaveFileBackup(worldPath, worldPath + ".previous", outing, outing + ".bak",
+                Path.Combine(root, "growth_days.csv"));
+            yield return null;
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            _appGo = app != null ? app.gameObject : new GameObject("Native sensory observatory fixture");
+            if (app == null)
+            {
+                app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+            }
+            app.StartNewLife();
+            for (int step = 0; step < 150 && app.Simulation.TickCount < 46; step++)
+                yield return new WaitForFixedUpdate();
+            Assert.GreaterOrEqual(app.Simulation.TickCount, 40);
+            app.PauseSimulation();
+            var panel = Object.FindAnyObjectByType<ResearchHubPanel>(FindObjectsInactive.Include);
+            Assert.IsNotNull(panel);
+            panel.SetVisible(true);
+            var world = app.Simulation;
+            byte[] before = world.CaptureCheckpoint();
+            ClickRuntimeButton("First person");
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-e"));
+            Directory.CreateDirectory(output);
+            bool sawArthur = false, sawAlice = false;
+            for (int view = 0; view < 2; view++)
+            {
+                ClickRuntimeButton("Next person");
+                string title = "";
+                foreach (var label in panel.GetComponentsInChildren<Text>())
+                    if (label.name == "Title") { title = label.text; break; }
+                string who;
+                if (title.EndsWith("Arthur", System.StringComparison.Ordinal)) { sawArthur = true; who = "arthur"; }
+                else if (title.EndsWith("Alice", System.StringComparison.Ordinal)) { sawAlice = true; who = "alice"; }
+                else { Assert.Fail(title); yield break; }
+                Texture2D retina = null;
+                foreach (var display in panel.GetComponentsInChildren<RawImage>())
+                    if (display.name == "Display") { retina = display.texture as Texture2D; break; }
+                Assert.IsNotNull(retina, title);
+                Assert.AreEqual(48, retina.width);
+                Assert.AreEqual(36, retina.height);
+                File.WriteAllBytes(Path.Combine(output, who + "-retinal-sample.png"), retina.EncodeToPNG());
+            }
+            Assert.IsTrue(sawArthur && sawAlice);
+            CollectionAssert.AreEqual(before, world.CaptureCheckpoint());
+        }
+
+        [UnityTest]
         public IEnumerator ResolvedNeedReleasesBothSidesOfTheNativeCareAssignment()
         {
             string save = Path.Combine(Application.persistentDataPath, "world.checkpoint");
