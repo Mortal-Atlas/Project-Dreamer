@@ -49,6 +49,7 @@ namespace DreamMachine.UnityBridge
         readonly float[] _infantDemoPlayCooldown = new float[2];
         readonly float[] _sensoryScanCooldown = new float[2];
         readonly float[] _supportedFloorSeconds = new float[2];
+        readonly int[] _lastFloorAccrualTick = { -1, -1 };
         const float FloorOpportunityBeforeOutingSeconds = 10f;
         readonly Vector3[] _sensoryGoalWorld =
         {
@@ -95,6 +96,7 @@ namespace DreamMachine.UnityBridge
                 _infantDemoPlayCooldown[p] = 1.8f + p * 1.5f;
                 _sensoryScanCooldown[p] = 0.25f + p * 0.2f;
                 _supportedFloorSeconds[p] = 0f;
+                _lastFloorAccrualTick[p] = -1;
                 _sensoryGoalWorld[p] = InfantMatHomePosition(FamilySeats.Son + p);
                 _hasSensoryGoal[p] = false;
                 _forcedMentorSeat[p] = -1;
@@ -115,6 +117,7 @@ namespace DreamMachine.UnityBridge
                 _infantDemoPlayCooldown[parent] = 1.5f + parent * 1.2f;
                 _sensoryScanCooldown[parent] = 0f;
                 _supportedFloorSeconds[parent] = 0f;
+                _lastFloorAccrualTick[parent] = -1;
             }
         }
 
@@ -260,12 +263,14 @@ namespace DreamMachine.UnityBridge
                     stimYawRad, caregiverSpeaking, caregiverKneelingNearby, _sim.TickCount, child.Spec.BirthSeed);
                 RecordWorkshopOpportunity(seat, infant, driver, night);
                 child.State.Somatic ??= new SomaticField();
-                if (!night && !infant.BeingHeld && !infant.NeedsCaregiverAttention &&
-                    driver != null && driver.HasGroundContact && nearestDist <= 2f)
+                int opportunitySlot = seat - FamilySeats.Son;
+                if (_lastFloorAccrualTick[opportunitySlot] != _sim.TickCount)
                 {
-                    int slot = seat - FamilySeats.Son;
-                    _supportedFloorSeconds[slot] = Mathf.Min(FloorOpportunityBeforeOutingSeconds,
-                        _supportedFloorSeconds[slot] + dt);
+                    _lastFloorAccrualTick[opportunitySlot] = _sim.TickCount;
+                    if (!night && !infant.BeingHeld && !infant.NeedsCaregiverAttention &&
+                        driver != null && driver.HasGroundContact && nearestDist <= 2f)
+                        _supportedFloorSeconds[opportunitySlot] = Mathf.Min(FloorOpportunityBeforeOutingSeconds,
+                            _supportedFloorSeconds[opportunitySlot] + WorldSimulation.Dt);
                 }
 
                 // Gentle natural daytime need emergence during normal real-time play (never harsh, welfare-capped).

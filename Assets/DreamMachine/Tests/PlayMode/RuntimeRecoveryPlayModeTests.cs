@@ -4533,12 +4533,18 @@ namespace DreamMachine.PlayModeTests
         public IEnumerator OrdinaryHouseholdLeavesTownAndReturnsWithAMemory()
         {
             string checkpoint = Path.Combine(Application.persistentDataPath, "world.checkpoint");
+            string outing = Path.Combine(Application.persistentDataPath, "outing_world_state.json");
             using var saveFiles = new SaveFileBackup(checkpoint, checkpoint + ".previous",
-                Path.Combine(Application.persistentDataPath, "growth_days.csv"));
-            _appGo = new GameObject("DreamMachineOrdinaryOuting");
-            var app = _appGo.AddComponent<DreamMachineApp>();
+                Path.Combine(Application.persistentDataPath, "growth_days.csv"), outing, outing + ".bak");
             yield return null;
-            ClickRuntimeButton("New Life");
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            _appGo = app != null ? app.gameObject : new GameObject("DreamMachineOrdinaryOuting");
+            if (app == null)
+            {
+                app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+            }
+            app.StartNewLife();
             yield return null;
             app.SetSimulationSpeed(5f);
             app.ResumeSimulation();
