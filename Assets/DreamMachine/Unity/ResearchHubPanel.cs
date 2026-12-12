@@ -35,6 +35,7 @@ namespace DreamMachine.UnityBridge
         Texture2D _texture;
 
         public string Query => _query != null ? _query.text : "";
+        public float TraceCursor => _scrub != null ? _scrub.value : 1f;
         public bool Visible => gameObject.activeSelf;
 
         public void Build(Font font)
@@ -77,6 +78,7 @@ namespace DreamMachine.UnityBridge
             AddButton(pages, font, "Performance", () => Choose("Performance"));
             AddButton(pages, font, "Atlas", () => Choose("Atlas"));
             AddButton(pages, font, "Practice", () => Choose("Practice"));
+            AddButton(pages, font, "Somatic", () => Choose("Somatic"));
             AddButton(pages, font, "Diagnostics", () => Choose("Diagnostics"));
             AddButton(pages, font, "Experiments", () => Choose("Experiments"));
             AddButton(pages, font, "Wetware", () => Choose("Wetware"));
@@ -147,6 +149,17 @@ namespace DreamMachine.UnityBridge
             scrubGo.AddComponent<Image>().color = new Color(0.15f, 0.16f, 0.18f, 1f);
             _scrub = scrubGo.AddComponent<Slider>();
             _scrub.targetGraphic = scrubGo.GetComponent<Image>();
+            var handleRail = new GameObject("Handle rail").AddComponent<RectTransform>();
+            handleRail.SetParent(scrubRect, false);
+            handleRail.anchorMin = Vector2.zero;
+            handleRail.anchorMax = Vector2.one;
+            handleRail.offsetMin = new Vector2(6f, 3f);
+            handleRail.offsetMax = new Vector2(-6f, -3f);
+            var handle = new GameObject("Time cursor").AddComponent<Image>();
+            handle.transform.SetParent(handleRail, false);
+            handle.rectTransform.sizeDelta = new Vector2(10f, 0f);
+            handle.color = new Color(.72f, .85f, .86f);
+            _scrub.handleRect = handle.rectTransform;
             _scrub.onValueChanged.AddListener(Scrub);
             _scrub.gameObject.SetActive(false);
 
@@ -370,6 +383,7 @@ namespace DreamMachine.UnityBridge
 
         public void Scrub(float unit)
         {
+            if (Page == "Somatic") { QueryChanged?.Invoke(); return; }
             if (_player == null || _player.length <= 0.01) return;
             _player.time = Mathf.Clamp01(unit) * _player.length;
         }

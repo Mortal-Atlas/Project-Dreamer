@@ -2019,10 +2019,10 @@ namespace DreamMachine.PlayModeTests
             var world = app.Simulation;
             app.SetHouseholdInquiryTracing(true);
             int start = world.TickCount;
-            for (int step = 0; step < 1200 && world.TickCount - start < 400; step++)
+            for (int step = 0; step < 1900 && world.TickCount - start < 660; step++)
                 yield return new WaitForFixedUpdate();
-            Assert.GreaterOrEqual(world.TickCount - start, 350);
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-c"));
+            Assert.GreaterOrEqual(world.TickCount - start, 600);
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-d"));
             Directory.CreateDirectory(output);
             File.WriteAllText(Path.Combine(output, "autonomous-gates.csv"), app.HouseholdInquiryTraceCsv(totals: true));
             File.WriteAllText(Path.Combine(output, "autonomous-trace.csv"), app.HouseholdInquiryTraceCsv());
@@ -2031,6 +2031,82 @@ namespace DreamMachine.PlayModeTests
             report.WriteLine("learner,start_tick,end_tick,attention_encodings,recorded_lift_outcomes,wet_patches");
             foreach (var learner in world.Children)
                 report.WriteLine($"{learner.Spec.Id},{start},{world.TickCount},{learner.State.ObjectAttention.Encoded},{learner.State.ObjectAttention.ObservedOutcomes},{learner.State.Moisture.ActivePatches}");
+        }
+
+        [UnityTest]
+        public IEnumerator LocalContactPadsSeparateRigidityRecoveryAndDamping()
+        {
+            yield return null;
+            _appGo = new GameObject("Native pad assay");
+            var faces = new Rigidbody[3];
+            var pads = new CompliantSurface[3];
+            float[] stiffness = { 0f, 280f, 85f }, damping = { 0f, 7f, 14f }, stroke = { 0f, .021f, .032f };
+            var measurements = new (float Load, float Release, float Recovered, float MaxDepth)[3];
+            var previous = Physics.simulationMode;
+            try
+            {
+                Physics.simulationMode = SimulationMode.Script;
+                for (int i = 0; i < faces.Length; i++)
+                {
+                    var backing = new GameObject("Backing");
+                    backing.transform.SetParent(_appGo.transform);
+                    backing.transform.position = new Vector3(75f + i * .7f, 6f, 50f);
+                    var root = backing.AddComponent<Rigidbody>();
+                    root.isKinematic = true;
+                    var face = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    face.transform.SetParent(_appGo.transform);
+                    face.transform.position = root.position + Vector3.up * .08f;
+                    var faceCollider = face.GetComponent<BoxCollider>();
+                    faceCollider.size = new Vector3(.15f, .05f, .15f);
+                    var surface = face.AddComponent<Rigidbody>();
+                    surface.mass = .13f;
+                    faces[i] = surface;
+                    pads[i] = CompliantSurface.Fit(root, surface, stiffness[i], damping[i], stroke[i]);
+                    var puck = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    puck.transform.SetParent(_appGo.transform);
+                    puck.transform.localScale = Vector3.one * .04f;
+                    puck.transform.position = surface.position + Vector3.up * .049f;
+                    var load = puck.AddComponent<Rigidbody>();
+                    load.mass = .20f;
+                    load.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+                    Physics.SyncTransforms();
+                    float depth = 0f;
+                    for (int step = 0; step < 50; step++)
+                    {
+                        Physics.Simulate(.02f);
+                        var sphere = puck.GetComponent<SphereCollider>();
+                        if (Physics.ComputePenetration(faceCollider, surface.position, surface.rotation,
+                            sphere, load.position, load.rotation, out _, out float penetration))
+                            depth = Mathf.Max(depth, penetration);
+                    }
+                    float loaded = pads[i].CompressionMetres;
+                    Object.DestroyImmediate(puck);
+                    for (int step = 0; step < 5; step++) Physics.Simulate(.02f);
+                    float early = pads[i].CompressionMetres;
+                    for (int step = 0; step < 65; step++) Physics.Simulate(.02f);
+                    measurements[i] = (loaded, early, pads[i].CompressionMetres, depth);
+                }
+            }
+            finally { Physics.simulationMode = previous; }
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-d"));
+            Directory.CreateDirectory(output);
+            using var report = new StreamWriter(Path.Combine(output, "compliant-contact.csv"));
+            report.WriteLine("profile,applied_load_n,loaded_m,recovery_at_100ms_m,recovery_at_1400ms_m,puck_face_max_penetration_m");
+            for (int i = 0; i < measurements.Length; i++)
+            {
+                var row = measurements[i];
+                report.WriteLine(System.FormattableString.Invariant(
+                    $"{i},{.20f * Physics.gravity.magnitude:F4},{row.Load:F6},{row.Release:F6},{row.Recovered:F6},{row.MaxDepth:F6}"));
+            }
+            Assert.Less(measurements[0].Load, .002f);
+            Assert.Greater(measurements[1].Load, .003f);
+            Assert.Greater(measurements[2].Load, measurements[1].Load + .006f);
+            Assert.Greater(measurements[2].Release, measurements[1].Release + .003f);
+            foreach (var row in measurements)
+            {
+                Assert.Less(row.Recovered, .002f);
+                Assert.Less(row.MaxDepth, .005f);
+            }
         }
 
         [UnityTest]

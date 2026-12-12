@@ -18,20 +18,21 @@ namespace DreamMachine.UnityBridge
         {
             var workshop = new GameObject("Investigation materials").transform;
             workshop.SetParent(room, false);
-            workshop.localPosition = new Vector3(1.32f, 0f, .94f);
-            var cup = NewPiece("Open wooden cup", 0f);
+            workshop.localPosition = new Vector3(0f, 0f, .84f);
+            var cup = NewPiece("Open wooden cup", -.64f);
             Box(cup, .116f, .095f, "#527F87");
             FinishPiece(cup, .11f);
-            var pebble = NewPiece("Rounded stone", .22f);
+            var pebble = NewPiece("Rounded stone", 0f);
             SolidPiece(pebble, PrimitiveType.Sphere, "Stone surface", Vector3.up * .037f,
                 new Vector3(.12f, .071f, .091f), "#737663");
             FinishPiece(pebble, .25f);
-            var scoop = NewPiece("Wooden scoop", .44f);
+            var scoop = NewPiece("Wooden scoop", .64f);
             SolidPiece(scoop, PrimitiveType.Sphere, "Scoop bowl", new Vector3(0f, .021f, .048f),
                 new Vector3(.081f, .037f, .075f), "#CDA55F");
             SolidPiece(scoop, PrimitiveType.Cube, "Handle", new Vector3(0f, .022f, -.041f),
                 new Vector3(.031f, .026f, .12f), "#CDA55F");
             FinishPiece(scoop, .08f);
+            BuildWorkshopPads(room);
 
             Transform NewPiece(string pieceName, float offset)
             {
@@ -50,6 +51,49 @@ namespace DreamMachine.UnityBridge
                 body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                 _workshopBodies.Add(piece.gameObject.AddComponent<HouseholdPropContact>());
             }
+        }
+
+        void BuildWorkshopPads(Transform room)
+        {
+            var rack = new GameObject("Floor contact surfaces").transform;
+            rack.SetParent(room, false);
+            AddPad(-.73f, 0f, 0f, 0f);
+            AddPad(0f, 280f, 7f, .021f);
+            AddPad(.73f, 85f, 14f, .032f);
+
+            void AddPad(float x, float stiffness, float damping, float stroke)
+            {
+                var support = new GameObject("Pad backing");
+                support.transform.SetParent(rack, false);
+                support.transform.localPosition = new Vector3(x, 0f, 1.99f);
+                var backing = support.AddComponent<Rigidbody>();
+                backing.isKinematic = true;
+                var face = SolidPiece(support.transform, PrimitiveType.Cube, "Contact pad", Vector3.up * .085f,
+                    new Vector3(.14f, .065f, .13f), "#6D8F87");
+                // Primitive scaling belongs on the shape. Keep the rigidbody and joint in metre coordinates.
+                var carrier = new GameObject("Pad face").transform;
+                carrier.SetParent(rack, false);
+                carrier.position = face.position;
+                face.SetParent(carrier, worldPositionStays: true);
+                face.gameObject.layer = HouseholdPropLayer;
+                var body = carrier.gameObject.AddComponent<Rigidbody>();
+                body.mass = .13f;
+                CompliantSurface.Fit(backing, body, stiffness, damping, stroke);
+                _workshopBodies.Add(carrier.gameObject.AddComponent<HouseholdPropContact>());
+            }
+        }
+
+        void RecordWorkshopOpportunity(int seat, InfantState infant, EmbodimentDriver driver, bool sleeping)
+        {
+            if (!_traceInquiry) return;
+            int slot = seat - FamilySeats.Son;
+            if (_lastWorkshopOpportunity[slot] == _sim.TickCount) return;
+            _lastWorkshopOpportunity[slot] = _sim.TickCount;
+            TraceInquiry(seat, sleeping ? InquiryGate.WorkshopOpportunityAsleep :
+                infant.BeingHeld ? InquiryGate.WorkshopOpportunityHeld :
+                infant.NeedsCaregiverAttention ? InquiryGate.WorkshopOpportunityNeed :
+                driver == null || !driver.HasGroundContact ? InquiryGate.WorkshopOpportunityUnsupported :
+                InquiryGate.WorkshopOpportunityFloor);
         }
 
         void SetWorkshopPaused(bool paused)
@@ -159,6 +203,30 @@ namespace DreamMachine.UnityBridge
             return true;
         }
 
+        Vector3 ConstrainWorkshopHandTarget(SquireAttempt attempt, SegmentedBody rig, Vector3 target)
+        {
+            Vector3 start = attempt.Palm.PalmCentre;
+            Vector3 offset = target - start;
+            float distance = offset.magnitude;
+            if (distance <= .001f) return target;
+            Vector3 direction = offset / distance;
+            var palm = attempt.Palm.GetComponent<CapsuleCollider>();
+            Vector3 scale = palm.transform.lossyScale;
+            float radius = Mathf.Max(.006f, palm.radius * Mathf.Min(Mathf.Abs(scale.x), Mathf.Abs(scale.z)) * .8f);
+            int count = Physics.SphereCastNonAlloc(start, radius, direction, _toySightHits, distance,
+                ~0, QueryTriggerInteraction.Ignore);
+            float clear = count == _toySightHits.Length ? 0f : distance;
+            for (int i = 0; i < count; i++)
+            {
+                var hit = _toySightHits[i];
+                if (hit.rigidbody == attempt.Body || hit.collider.GetComponentInParent<SegmentedBody>() == rig) continue;
+                clear = Mathf.Min(clear, Mathf.Max(0f, hit.distance - .002f));
+            }
+            if (clear >= distance) return target;
+            attempt.BlockedReachSteps++;
+            return start + direction * clear;
+        }
+
         void TraceWorkshopView(Actor actor, int seat)
         {
             const float aspect = (float)BinocularVision.Width / BinocularVision.Height;
@@ -225,11 +293,27 @@ namespace DreamMachine.UnityBridge
             if (attempt.WorkshopObserved) TraceInquiry(seat, InquiryGate.WorkshopOutcomeAdmitted, attempt.WorkshopTrack);
         }
 
+        void CaptureManipulationSomatics(int seat, SquireAttempt attempt)
+        {
+            var palm = attempt.Palm;
+            if (!palm.HasRecentContact || palm.ContactCount <= attempt.ContactAtStart) return;
+            var state = _livingActors[seat].State;
+            var field = state.Somatic ??= new SomaticField();
+            var hand = palm == attempt.Driver.Palm(true) ? BodySegment.RightHand : BodySegment.LeftHand;
+            int site = SomaticSite.Skin(hand, palm.ContactPatch);
+            long time = _sim.CoordinateMilliseconds;
+            float duration = Time.fixedDeltaTime;
+            field.Record(site, SomaticChannel.NormalForce, time, palm.ContactNormalForce, 0f, duration, .8f, SomaticSource.PalmCollision);
+            field.Record(site, SomaticChannel.ShearForce, time, palm.ContactShearForce, 0f, duration, .8f, SomaticSource.PalmCollision);
+        }
+
         void RecordWorkshopReach(int seat, AgentPersistentState learner, SquireAttempt attempt)
         {
             bool touched = attempt.Palm.ContactCount > attempt.ContactAtStart || attempt.Plan.Grasped;
+            if (attempt.BlockedReachSteps > 0)
+                TraceInquiry(seat, InquiryGate.WorkshopBlockedReach, attempt.WorkshopTrack, attempt.BlockedReachSteps.ToString());
             TraceInquiry(seat, InquiryGate.WorkshopReachFinished, attempt.WorkshopTrack,
-                $"{attempt.Plan.Outcome}; contact={touched}");
+                System.FormattableString.Invariant($"{attempt.Plan.Outcome}; contact={touched}; max penetration={attempt.Palm.PeakContactDepth:F4} m"));
             learner.Library.AppendExperience($"workshop:reach:{_sim.TickCount}", "Workshop reach",
                 $"Native reach outcome {attempt.Plan.Outcome}; contact {touched}; observed clearance {attempt.WorkshopObserved}",
                 touched ? .70f : .45f, _sim.TickCount, attempt.Plan.Initiation.ToString());

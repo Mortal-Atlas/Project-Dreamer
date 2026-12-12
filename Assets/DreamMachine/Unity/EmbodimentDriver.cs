@@ -2315,6 +2315,11 @@ namespace DreamMachine.UnityBridge
         public int ContactCount { get; private set; }
         internal int ContactSteps { get; private set; }
         internal float PeakContactForce { get; private set; }
+        internal float PeakContactDepth { get; private set; }
+        internal float ContactNormalForce { get; private set; }
+        internal float ContactShearForce { get; private set; }
+        internal int ContactPatch { get; private set; }
+        internal bool HasRecentContact => DreamMachineApp.HouseholdFixedTime - _lastSampleTime <= Time.fixedDeltaTime * 1.5f;
         internal Vector3 LocalContactPoint { get; private set; }
         float _lastSampleTime = float.NegativeInfinity;
         public Rigidbody GrabbedBody => _grasp != null ? _grasp.connectedBody : null;
@@ -2334,6 +2339,8 @@ namespace DreamMachine.UnityBridge
             {
                 ContactSteps = 0;
                 PeakContactForce = 0f;
+                PeakContactDepth = 0f;
+                ContactNormalForce = ContactShearForce = 0f;
                 LocalContactPoint = Vector3.zero;
                 _lastSampleTime = float.NegativeInfinity;
             }
@@ -2385,8 +2392,15 @@ namespace DreamMachine.UnityBridge
             if (body == null || body != _intent || body.isKinematic || collision.contactCount == 0) return;
             ContactCount++;
             var contact = collision.GetContact(0);
+            for (int i = 0; i < collision.contactCount; i++)
+                PeakContactDepth = Mathf.Max(PeakContactDepth, -collision.GetContact(i).separation);
             float force = Mathf.Abs(Vector3.Dot(collision.impulse, contact.normal)) /
                 Mathf.Max(.001f, Time.fixedDeltaTime);
+            ContactNormalForce = force;
+            ContactShearForce = Vector3.ProjectOnPlane(collision.impulse, contact.normal).magnitude /
+                Mathf.Max(.001f, Time.fixedDeltaTime);
+            Vector3 local = transform.InverseTransformPoint(contact.point) - _capsule.center;
+            ContactPatch = (local.x >= 0f ? 1 : 0) + (local.y >= 0f ? 2 : 0) + (local.z >= 0f ? 4 : 0);
             if (force > PeakContactForce)
             {
                 PeakContactForce = force;

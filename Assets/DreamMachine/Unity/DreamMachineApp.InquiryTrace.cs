@@ -17,11 +17,15 @@ namespace DreamMachine.UnityBridge
             WorkshopOutOfRange, WorkshopInRange, WorkshopOutsideView, WorkshopOccluded,
             WorkshopInView, WorkshopUntracked, WorkshopNotFixated, WorkshopFixated, WorkshopEncoded,
             WorkshopReachNotReady, WorkshopReachRejected, WorkshopReachStarted, WorkshopReachFinished,
-            WorkshopConsequence, WorkshopOutcomeAdmitted, WorkshopInterrupted, WorkshopApproachSelected
+            WorkshopConsequence, WorkshopOutcomeAdmitted, WorkshopInterrupted, WorkshopApproachSelected,
+            WorkshopFloorCare, WorkshopOpportunityHeld, WorkshopOpportunityNeed,
+            WorkshopOpportunityUnsupported, WorkshopOpportunityFloor, WorkshopOpportunityAsleep,
+            WorkshopBlockedReach
         }
 
         const int InquiryTraceCapacity = 2048;
         readonly int[] _lastInquirySample = { -1, -1 };
+        readonly int[] _lastWorkshopOpportunity = { -1, -1 };
         readonly int[,] _inquiryGateCounts = new int[2, Enum.GetValues(typeof(InquiryGate)).Length];
         readonly (int Tick, int Seat, InquiryGate Gate, int Track, string Details)[] _inquiryTrace =
             new (int, int, InquiryGate, int, string)[InquiryTraceCapacity];
@@ -34,6 +38,7 @@ namespace DreamMachine.UnityBridge
             if (!enabled) return;
             _inquiryTraceCount = 0;
             _lastInquirySample[0] = _lastInquirySample[1] = -1;
+            _lastWorkshopOpportunity[0] = _lastWorkshopOpportunity[1] = -1;
             Array.Clear(_inquiryGateCounts, 0, _inquiryGateCounts.Length);
         }
 

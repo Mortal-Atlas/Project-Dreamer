@@ -254,6 +254,8 @@ namespace DreamMachine.UnityBridge
                 infant.Step(child.Body, child.State.Emotions, stage, skill, child.Body.AgeDays,
                     _sim.SimSeconds, dt, night, nearestDist, nearestParent,
                     stimYawRad, caregiverSpeaking, caregiverKneelingNearby, _sim.TickCount, child.Spec.BirthSeed);
+                RecordWorkshopOpportunity(seat, infant, driver, night);
+                child.State.Somatic ??= new SomaticField();
 
                 // Gentle natural daytime need emergence during normal real-time play (never harsh, welfare-capped).
                 if (!night && !infant.BeingHeld && !infant.NeedsCaregiverAttention && infant.TimeSinceCareSeconds > 20f)
@@ -892,6 +894,26 @@ namespace DreamMachine.UnityBridge
                         infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, false, true, false, dt * 0.35f);
                     if (job.PhaseElapsed >= 0.85f)
                     {
+                        bool floorContact = driver != null && driver.HasGroundContact && !infant.BeingHeld;
+                        bool mildLoneliness = !job.DirectedTransport && job.ActiveNeed == InfantNeedKind.Lonely &&
+                            (infant.PrimaryNeed == InfantNeedKind.None || infant.PrimaryNeed == InfantNeedKind.Lonely) &&
+                            infant.Discomfort < .42f && floorContact &&
+                            infant.PostureMode is InfantPostureMode.Supine or InfantPostureMode.SideLeft or InfantPostureMode.SideRight;
+                        if (mildLoneliness)
+                        {
+                            infant.ApplyCareRelief(child.Body, child.State.Emotions, parentSeat, false, false, true, false, dt);
+                            if (infant.Discomfort <= .22f && !infant.NeedsCaregiverAttention)
+                            {
+                                RecordNativeCaregiving(learnerId, parentSeat, parentSeat == FamilySeats.Father ? "Merlin" : "Marie",
+                                    job.ActiveNeed, "floor-side reassurance", job.DiscomfortAtStart, infant.Discomfort, job.HeardVoice);
+                                TraceInquiry(job.InfantSeat, InquiryGate.WorkshopFloorCare);
+                                infant.CarePhase = CaregivingPhase.Idle;
+                                job = new CareAssignment { InfantSeat = -1, Phase = CaregivingPhase.Idle };
+                                _caregiverCooldown[parentSeat] = 2.5f;
+                                break;
+                            }
+                            if (job.PhaseElapsed < 2.5f) break;
+                        }
                         job.Phase = distToStand < .30f ? CaregivingPhase.PickingUp : CaregivingPhase.Approaching;
                         job.PhaseElapsed = 0f;
                     }

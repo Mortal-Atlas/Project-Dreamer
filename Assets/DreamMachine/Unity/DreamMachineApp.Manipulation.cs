@@ -33,6 +33,7 @@ namespace DreamMachine.UnityBridge
             public ObjectPercept WorkshopPercept;
             public InquiryDecision WorkshopPrediction;
             public bool WorkshopObserved, WorkshopConsequenceSeen, WorkshopTouchRecorded;
+            public int BlockedReachSteps;
         }
 
         readonly SquireAttempt[] _squireAttempts = new SquireAttempt[2];
@@ -454,6 +455,7 @@ namespace DreamMachine.UnityBridge
                     continue;
                 }
                 var plan = a.Plan;
+                CaptureManipulationSomatics(slot + FamilySeats.Son, a);
                 bool grip = a.Palm.GrabbedBody == a.Body;
                 if (grip && !plan.Grasped)
                 {
@@ -569,6 +571,8 @@ namespace DreamMachine.UnityBridge
                         break;
                 }
                 a.FilteredGoal = Vector3.MoveTowards(a.FilteredGoal, goal, handSpeed * Time.fixedDeltaTime);
+                if (a.WorkshopTrack >= 0)
+                    a.FilteredGoal = ConstrainWorkshopHandTarget(a, rig, a.FilteredGoal);
                 bool levelNow = plan.Intent == ManipulationIntent.Stack && plan.Phase == ManipulationPhase.Carry &&
                     Vector3.ProjectOnPlane(a.Body.position - a.PerceivedStack, Vector3.up).sqrMagnitude <= .0036f;
                 a.Driver.OfferHandTarget(a.Palm, a.FilteredGoal, a.Body, a.Pressure,

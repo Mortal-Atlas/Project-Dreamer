@@ -1,4 +1,5 @@
 using System;
+using DreamMachine.Body;
 using DreamMachine.Development;
 using DreamMachine.Interfaces;
 using DreamMachine.Sim;
@@ -15,6 +16,8 @@ namespace DreamMachine.UnityBridge
         PlayRateReport _playRateReport;
         int _nativeStepsThisFrame;
         int _hubPerson;
+        int _somaticStream;
+        readonly byte[] _somaticGraph = new byte[160 * 72 * 4];
         float _nextHubRefresh;
         int _presetIndex;
         bool _backendReachable;
@@ -73,6 +76,12 @@ namespace DreamMachine.UnityBridge
             };
             _hub.NextObservatoryChannel = () =>
             {
+                if (_hub.Page == "Somatic")
+                {
+                    _somaticStream++;
+                    RefreshResearchHub();
+                    return;
+                }
                 int next = ((int)_observatoryChannel + 1) % 9;
                 SelectObservatoryChannel((ObservatoryChannel)next);
                 RefreshResearchHub();
@@ -164,6 +173,11 @@ namespace DreamMachine.UnityBridge
                 : new ContentImage { Note = grounded.Diagnosis + " Low-fidelity rectangles are not shown." };
             string preset = DreamRenderPresets.Names[_presetIndex];
             string page = string.IsNullOrEmpty(_hub.Page) ? "Dream" : _hub.Page;
+            if (page == "Somatic")
+            {
+                RenderSomaticTrace(child);
+                return;
+            }
             var outing = _sim.Skeleton != null ? _sim.Skeleton.Outing : null;
             // Read-only observer inspection: do NOT invoke ServiceDreamRenders() inside RefreshResearchHub().
             string body = ResearchHubReadout.Page(
@@ -300,6 +314,67 @@ namespace DreamMachine.UnityBridge
             else if (grounded.Recalled != null) _hub.SetFeatureMap(grounded.Recalled.Rgba, grounded.Recalled.Width, grounded.Recalled.Height);
             else _hub.SetFeatureMap(null, 0, 0, status);
             _hub.LoadClip(LatestClip(child));
+        }
+
+        void RenderSomaticTrace(SimChild child)
+        {
+            const int width = 160, height = 72;
+            _hub.Pause();
+            _hub.SetDreamVisible(true);
+            var field = child.State.Somatic;
+            var streams = field == null ? new System.Collections.Generic.List<SomaticSample>() :
+                new System.Collections.Generic.List<SomaticSample>(field.Latest);
+            string title = "Somatic activity · " + LivingName(child.Spec);
+            if (streams.Count == 0)
+            {
+                _hub.SetBody(title, "No samples recorded for this individual.");
+                _hub.SetFeatureMap(null, 0, 0, "No signal");
+                return;
+            }
+            var key = streams[(int)((uint)_somaticStream % (uint)streams.Count)];
+            var samples = field.Trace(key.Site, key.Channel, key.Origin);
+            long start = samples[0].Milliseconds, end = samples[samples.Count - 1].Milliseconds;
+            long time = start + (long)((end - start) * _hub.TraceCursor);
+            int selected = 0;
+            float min = key.Baseline, max = key.Baseline;
+            for (int i = 0; i < samples.Count; i++)
+            {
+                min = Mathf.Min(min, samples[i].Value);
+                max = Mathf.Max(max, samples[i].Value);
+                if (samples[i].Milliseconds <= time) selected = i;
+            }
+            var sample = samples[selected];
+            _hub.SetBody(title, FormattableString.Invariant(
+                $"{SomaticSite.Describe(sample.Site)} · {sample.Channel} · {sample.Origin}\n{sample.Milliseconds / 1000d:F2} s   {sample.Value:F3} {sample.Unit}\nBaseline {sample.Baseline:F3}   Duration {sample.Duration:F3} s   Confidence {sample.Confidence:P0}\nSource {sample.Source}\n{start / 1000d:F2}–{end / 1000d:F2} simulation seconds\nUse Channel to switch streams."));
+            for (int pixel = 0; pixel < _somaticGraph.Length; pixel += 4)
+            {
+                _somaticGraph[pixel] = 20;
+                _somaticGraph[pixel + 1] = 28;
+                _somaticGraph[pixel + 2] = 35;
+                _somaticGraph[pixel + 3] = 255;
+            }
+            int X(long ms) => 2 + (int)((width - 5) * (ms - start) / Math.Max(1L, end - start));
+            int Y(float value) => 3 + Mathf.RoundToInt((height - 7) * (value - min) / Mathf.Max(.001f, max - min));
+            for (int x = 0; x < width; x++) Put(x, Y(key.Baseline), 54, 68, 80);
+            for (int y = 0; y < height; y++) Put(X(sample.Milliseconds), y, 92, 81, 51);
+            for (int i = 0; i < samples.Count; i++)
+            {
+                int x = X(samples[i].Milliseconds), y = Y(samples[i].Value);
+                int previousX = i == 0 ? x : X(samples[i - 1].Milliseconds);
+                int previousY = i == 0 ? y : Y(samples[i - 1].Value);
+                int steps = Mathf.Max(1, Mathf.Max(x - previousX, Mathf.Abs(y - previousY)));
+                for (int step = 0; step <= steps; step++)
+                    Put(previousX + (x - previousX) * step / steps, previousY + (y - previousY) * step / steps, 103, 214, 199);
+            }
+            _hub.SetFeatureMap(_somaticGraph, width, height);
+
+            void Put(int x, int y, byte r, byte g, byte b)
+            {
+                int index = (x + y * width) * 4;
+                _somaticGraph[index] = r;
+                _somaticGraph[index + 1] = g;
+                _somaticGraph[index + 2] = b;
+            }
         }
 
         int CountActiveExternalRenders()

@@ -118,6 +118,7 @@ namespace DreamMachine.UnityBridge
                     if (pivot == null) continue;
                     var point = pivot.position - ParkPool;
                     float depth = near ? ParkEnvironment.WetDepth(point.x, point.y - patch.Offset, point.z, seconds) : 0f;
+                    float previousWetness = moisture.WetnessOf(patch.Segment);
                     if (moisture.Sample(patch.Segment, depth, wind.Length(), dt))
                     {
                         actor.State.Library.AppendExperience($"park:water:{patch.Segment}", "Sensed water on a skin patch",
@@ -125,6 +126,10 @@ namespace DreamMachine.UnityBridge
                         actor.State.EnsureMindCloud().AddObservation(_sim.TickCount, "tactile", patch.Segment.ToString(),
                             "wet skin", 0f, .65f);
                     }
+                    float wetness = moisture.WetnessOf(patch.Segment);
+                    if (_sim.TickCount % 4 == 0 && (wetness > 0f || previousWetness > 0f))
+                        (actor.State.Somatic ??= new SomaticField()).Record(SomaticSite.Skin(patch.Segment),
+                            SomaticChannel.Wetness, _sim.CoordinateMilliseconds, wetness, 0f, .20f, .9f, SomaticSource.ParkSkin);
                     if (depth <= 0f || !pivot.TryGetComponent<Rigidbody>(out var limb) || limb.isKinematic) continue;
                     var flow = ParkEnvironment.Flow(point.z, seconds);
                     var motion = limb.linearVelocity;
