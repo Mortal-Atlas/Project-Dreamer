@@ -569,12 +569,20 @@ namespace DreamMachine.UnityBridge
                         handSpeed = plan.PhaseSeconds < .13f ? .65f : 2.8f;
                         break;
                 }
+                float pressure = a.Pressure;
+                if (a.WorkshopTrack >= 0 && a.Palm.HasRecentSkinContact && a.Palm.SkinContactBody == a.Body)
+                {
+                    var feedback = _sim.WorkshopGripCommand(slot + FamilySeats.Son,
+                        rightHand ? BodySegment.RightHand : BodySegment.LeftHand, a.Palm.SkinPatch, a.Pressure);
+                    pressure = feedback.Pressure;
+                    handSpeed *= feedback.SpeedScale;
+                }
                 a.FilteredGoal = Vector3.MoveTowards(a.FilteredGoal, goal, handSpeed * Time.fixedDeltaTime);
                 if (a.WorkshopTrack >= 0)
                     a.FilteredGoal = ConstrainWorkshopHandTarget(a, rig, a.FilteredGoal);
                 bool levelNow = plan.Intent == ManipulationIntent.Stack && plan.Phase == ManipulationPhase.Carry &&
                     Vector3.ProjectOnPlane(a.Body.position - a.PerceivedStack, Vector3.up).sqrMagnitude <= .0036f;
-                a.Driver.OfferHandTarget(a.Palm, a.FilteredGoal, a.Body, a.Pressure,
+                a.Driver.OfferHandTarget(a.Palm, a.FilteredGoal, a.Body, pressure,
                     swingBoost: plan.Phase == ManipulationPhase.Swing,
                     levelWrist: levelNow);
             }

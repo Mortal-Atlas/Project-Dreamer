@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using DreamMachine.Body;
 using DreamMachine.Development;
+using DreamMachine.Libraries;
 using DreamMachine.Mind;
 using DreamMachine.Util;
 using DreamMachine.Wetware;
@@ -516,6 +518,23 @@ namespace DreamMachine.Vision
                 SourceMemoryIds = exp != null && !string.IsNullOrEmpty(exp.OriginalRecordId) ? new List<string> { exp.OriginalRecordId } : new List<string>(),
                 IsFragmented = fragmented
             };
+            SensoryCanvasPayload bodilyReplay = null;
+            if (individual.SomaticFeedbackEnabled && individual.Somatic != null && ent?.Sensory != null &&
+                ent.SourceKind != CanvasSourceKind.Dream &&
+                (individual.LibraryMasks & LibraryAblationMask.MaskLibraryThree) == 0 &&
+                individual.Library.GetOrNull(ent.OriginalRecordId) is BeliefRecord contact &&
+                contact.Source == "native-palm-contact" && int.TryParse(contact.ContextTag, out int site))
+            {
+                float force = Math.Clamp(ent.Sensory.TactileForces[0] * .25f, 0f, 1.2f);
+                if (force > 0f && individual.Somatic.Record(site, SomaticChannel.NormalForce, frameMs,
+                    force, 0f, .20f, .35f, SomaticSource.Dream))
+                {
+                    bodilyReplay = ent.Sensory.Clone();
+                    bodilyReplay.TactileForces[0] = force;
+                    frame.TactileSensation = FormattableString.Invariant($"{SomaticSite.Describe(site)} · reconstructed contact {force:F2} N");
+                    if (!frame.SourceMemoryIds.Contains(contact.Id)) frame.SourceMemoryIds.Add(contact.Id);
+                }
+            }
 
             canvas.ProjectInternalExperience(
                 CanvasSourceKind.Dream,
@@ -533,8 +552,9 @@ namespace DreamMachine.Vision
                 provenanceNote: fragmented ? "multimodal-fragmented-dream" : "multimodal-coherent-dream",
                 audioCue: audio,
                 musicalCue: music,
-                tactileCue: tactile,
-                proprioceptiveCue: prop);
+                tactileCue: frame.TactileSensation,
+                proprioceptiveCue: prop,
+                sensory: bodilyReplay);
 
             return frame;
         }

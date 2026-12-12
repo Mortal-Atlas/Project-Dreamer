@@ -19,6 +19,50 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void MatchedSomaticFeedbackChangesGripAndDreamWithoutChangingPhysicalEvidence()
+        {
+            var world = CreateWorld();
+            var learner = world.Find("son").State;
+            var percept = new ObjectPercept(ObjectSenses.Visual, new SensoryFeatureCue(.27f, .61f, .64f, .22f, .63f),
+                0f, 0f, 0f);
+            for (int i = 0; i < 3; i++)
+            {
+                world.Tick();
+                world.ObserveObjectAttention(FamilySeats.Son, 21, percept, .9f);
+            }
+            int site = SomaticSite.Skin(BodySegment.LeftHand, 3);
+            long time = world.CoordinateMilliseconds;
+            learner.Somatic = new SomaticField();
+            Assert.IsTrue(learner.Somatic.Record(site, SomaticChannel.NormalForce, time, 5f, 0f, .04f, .8f, SomaticSource.PalmCollision));
+            Assert.IsTrue(learner.Somatic.Record(site, SomaticChannel.ShearForce, time, .5f, 0f, .04f, .8f, SomaticSource.PalmCollision));
+            Assert.IsTrue(world.ObserveObjectTouch(FamilySeats.Son, 21, BodySegment.LeftHand, 5f, .04f,
+                System.Numerics.Vector3.Zero, assisted: false, patch: 3));
+            var snapshot = world.CaptureCheckpoint();
+            var enabledWorld = WorldSimulation.RestoreCheckpoint(snapshot);
+            var ablatedWorld = WorldSimulation.RestoreCheckpoint(snapshot);
+            var enabled = enabledWorld.Find("son").State;
+            var ablated = ablatedWorld.Find("son").State;
+            ablated.SomaticFeedbackEnabled = false;
+
+            var active = enabledWorld.WorkshopGripCommand(FamilySeats.Son, BodySegment.LeftHand, 3, .60f);
+            var control = ablatedWorld.WorkshopGripCommand(FamilySeats.Son, BodySegment.LeftHand, 3, .60f);
+            Assert.AreEqual(.38f, active.Pressure, .0001f);
+            Assert.AreEqual(.5f, active.SpeedScale, .0001f);
+            Assert.AreEqual((.60f, 1f), control);
+            Assert.AreEqual((.60f, 1f), enabled.Somatic.RegulateGrip(site, time + 101, .60f));
+
+            var activeDream = MultimodalDreamBuilder.ConstructDreamSequence(enabled, 1, time + 250, recordIntoArchive: true);
+            var controlDream = MultimodalDreamBuilder.ConstructDreamSequence(ablated, 1, time + 250, recordIntoArchive: true);
+            Assert.IsTrue(activeDream.Frames.Exists(frame => frame.SourceMemoryIds.Contains(enabled.ObjectAttention.LastTouchEvidence)
+                && frame.TactileSensation.Contains("reconstructed contact")));
+            Assert.IsFalse(controlDream.Frames.Exists(frame => frame.TactileSensation.Contains("reconstructed contact")));
+            Assert.IsNotEmpty(enabled.Somatic.Trace(site, SomaticChannel.NormalForce, SomaticOrigin.Imagined));
+            Assert.IsEmpty(ablated.Somatic.Trace(site, SomaticChannel.NormalForce, SomaticOrigin.Imagined));
+            Assert.AreEqual(5f, enabled.Somatic.Trace(site, SomaticChannel.NormalForce)[0].Value);
+            Assert.AreEqual(5f, ablated.Somatic.Trace(site, SomaticChannel.NormalForce)[0].Value);
+        }
+
+        [Test]
         public void SomaticStreamsRetainAnatomyAndOriginThroughBatchedCheckpointContinuation()
         {
             var world = CreateWorld();

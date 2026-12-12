@@ -77,6 +77,24 @@ namespace DreamMachine.Body
             }
         }
 
+        public (float Pressure, float SpeedScale) RegulateGrip(int palmSite, long now, float pressure)
+        {
+            var normalTrace = Trace(palmSite, SomaticChannel.NormalForce);
+            if (normalTrace.Count == 0) return (pressure, 1f);
+            var normal = normalTrace[normalTrace.Count - 1];
+            if (normal.Source != SomaticSource.PalmCollision || now < normal.Milliseconds ||
+                now - normal.Milliseconds > 100L || normal.Confidence < .6f)
+                return (pressure, 1f);
+            var shearTrace = Trace(palmSite, SomaticChannel.ShearForce);
+            float shear = shearTrace.Count > 0 && shearTrace[shearTrace.Count - 1].Milliseconds == normal.Milliseconds
+                ? shearTrace[shearTrace.Count - 1].Value : 0f;
+            // Protective feedback acts on observed contact. It does not infer a required target force from the object.
+            float load = Math.Clamp((normal.Value - 1.8f) / 3.2f, 0f, 1f);
+            float slipRisk = Math.Clamp((shear - .35f * normal.Value) / 1.25f, 0f, 1f);
+            float corrected = Math.Clamp(pressure - .22f * load + .08f * slipRisk * (1f - load), .12f, .95f);
+            return (corrected, 1f - Math.Max(.50f * load, .30f * slipRisk));
+        }
+
         public bool Record(int site, SomaticChannel channel, long milliseconds, float value, float baseline,
             float duration, float confidence, SomaticSource source)
         {

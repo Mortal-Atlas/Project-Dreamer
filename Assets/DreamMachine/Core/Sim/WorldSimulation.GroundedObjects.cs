@@ -91,7 +91,7 @@ namespace DreamMachine.Sim
         public bool RecallObjectTouch(int seat, in ObjectPercept percept)
         {
             var learner = ExpressionChild(seat)?.State;
-            if (learner == null || IsNight || (percept.Senses & ObjectSenses.Visual) == 0 ||
+            if (learner == null || !learner.SomaticFeedbackEnabled || IsNight || (percept.Senses & ObjectSenses.Visual) == 0 ||
                 (learner.LibraryMasks & LibraryAblationMask.MaskLibraryThree) != 0) return false;
             string id = learner.ObjectAttention.LastTouchEvidence;
             var record = learner.Library.GetOrNull(id);
@@ -118,6 +118,14 @@ namespace DreamMachine.Sim
                 return true;
             }
             return false;
+        }
+
+        public (float Pressure, float SpeedScale) WorkshopGripCommand(int seat, Body.BodySegment hand, int patch, float pressure)
+        {
+            var learner = ExpressionChild(seat)?.State;
+            if (learner == null || !learner.SomaticFeedbackEnabled || learner.Somatic == null)
+                return (pressure, 1f);
+            return learner.Somatic.RegulateGrip(Body.SomaticSite.Skin(hand, patch), CoordinateMilliseconds, pressure);
         }
 
         public InquiryDecision ForecastObjectEffect(int seat, ObjectTrial trial, in ObjectPercept percept)

@@ -88,6 +88,7 @@ namespace DreamMachine.Development
         public SkinMoisture Moisture = new SkinMoisture();
         public GroundedObjectAttention ObjectAttention = new GroundedObjectAttention();
         public SomaticField Somatic;
+        public bool SomaticFeedbackEnabled = true;
         public LearnerCompetenceTracker Competence = new LearnerCompetenceTracker();
         public AdaptiveDevelopmentState Development = new AdaptiveDevelopmentState();
         public ComfortAttachmentMemory Attachment = new ComfortAttachmentMemory();
@@ -337,6 +338,7 @@ namespace DreamMachine.Development
             if (Moisture.ActivePatches > 0) snapshot["skinMoisture"] = Moisture.ToData();
             if (ObjectAttention.LastTick >= 0) snapshot["objectAttention"] = ObjectAttention.ToData();
             if (Somatic != null) snapshot["somatic"] = Somatic.ToData();
+            if (!SomaticFeedbackEnabled) snapshot["somaticFeedback"] = false;
             if (MentalCanvas != null) snapshot["mentalCanvas"] = MentalCanvas.ToData();
             if (ExperienceQueue != null) snapshot["experienceQueue"] = ExperienceQueue.ToData();
             if (ActiveDreamSession != null) snapshot["activeDreamSession"] = ActiveDreamSession.ToData();
@@ -399,6 +401,8 @@ namespace DreamMachine.Development
                 state.ObjectAttention = GroundedObjectAttention.FromData(MiniJson.AsObject(objectAttention));
             if (data.TryGetValue("somatic", out var somatic) && somatic != null)
                 state.Somatic = SomaticField.FromData(somatic);
+            if (data.TryGetValue("somaticFeedback", out var feedback))
+                state.SomaticFeedbackEnabled = MiniJson.AsBool(feedback);
             if (data.ContainsKey("competence") && data["competence"] != null) state.Competence.LoadData(MiniJson.AsObject(data["competence"]));
             state.Development.InitializeFromSeed(state.BirthSeed);
             if (data.ContainsKey("development") && data["development"] != null) state.Development.LoadData(MiniJson.AsObject(data["development"]));
