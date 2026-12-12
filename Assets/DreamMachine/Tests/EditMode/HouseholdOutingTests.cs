@@ -48,6 +48,27 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void NativeFloorPlayTemporarilyDefersAnOptionalDeparture()
+        {
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 11);
+            Assert.IsTrue(world.EnableHouseholdLife());
+            var outing = world.Skeleton.Outing;
+            var travel = world.Skeleton.Travel;
+            outing.NativeFloorPlayPending = true;
+            outing.BeforeTravel(world);
+            Assert.IsTrue(travel.HoldDepartureFromHome);
+            StringAssert.Contains("floor-play", outing.Reason);
+            travel.HeldSeconds = HouseholdOutingDirector.MaxFloorPlayDelaySeconds;
+            outing.BeforeTravel(world);
+            Assert.IsFalse(travel.HoldDepartureFromHome);
+            travel.HeldSeconds = 0f;
+            outing.RequestForce();
+            outing.BeforeTravel(world);
+            Assert.IsTrue(travel.ForceDepart);
+            Assert.IsFalse(travel.HoldDepartureFromHome);
+        }
+
+        [Test]
         public void GenuineCareHoldsDepartureUntilTheNeedClears()
         {
             WorldSimulation world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 12);

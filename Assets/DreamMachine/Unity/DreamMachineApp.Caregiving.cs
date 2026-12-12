@@ -48,6 +48,8 @@ namespace DreamMachine.UnityBridge
         readonly float[] _caregiverCooldown = new float[2];
         readonly float[] _infantDemoPlayCooldown = new float[2];
         readonly float[] _sensoryScanCooldown = new float[2];
+        readonly float[] _supportedFloorSeconds = new float[2];
+        const float FloorOpportunityBeforeOutingSeconds = 10f;
         readonly Vector3[] _sensoryGoalWorld =
         {
             new Vector3(-0.44f, 0f, 1.42f),
@@ -92,6 +94,7 @@ namespace DreamMachine.UnityBridge
                 _caregiverCooldown[p] = 0f;
                 _infantDemoPlayCooldown[p] = 1.8f + p * 1.5f;
                 _sensoryScanCooldown[p] = 0.25f + p * 0.2f;
+                _supportedFloorSeconds[p] = 0f;
                 _sensoryGoalWorld[p] = InfantMatHomePosition(FamilySeats.Son + p);
                 _hasSensoryGoal[p] = false;
                 _forcedMentorSeat[p] = -1;
@@ -111,6 +114,7 @@ namespace DreamMachine.UnityBridge
                 _caregiverCooldown[parent] = .6f;
                 _infantDemoPlayCooldown[parent] = 1.5f + parent * 1.2f;
                 _sensoryScanCooldown[parent] = 0f;
+                _supportedFloorSeconds[parent] = 0f;
             }
         }
 
@@ -256,6 +260,13 @@ namespace DreamMachine.UnityBridge
                     stimYawRad, caregiverSpeaking, caregiverKneelingNearby, _sim.TickCount, child.Spec.BirthSeed);
                 RecordWorkshopOpportunity(seat, infant, driver, night);
                 child.State.Somatic ??= new SomaticField();
+                if (!night && !infant.BeingHeld && !infant.NeedsCaregiverAttention &&
+                    driver != null && driver.HasGroundContact && nearestDist <= 2f)
+                {
+                    int slot = seat - FamilySeats.Son;
+                    _supportedFloorSeconds[slot] = Mathf.Min(FloorOpportunityBeforeOutingSeconds,
+                        _supportedFloorSeconds[slot] + dt);
+                }
 
                 // Gentle natural daytime need emergence during normal real-time play (never harsh, welfare-capped).
                 if (!night && !infant.BeingHeld && !infant.NeedsCaregiverAttention && infant.TimeSinceCareSeconds > 20f)
@@ -267,6 +278,10 @@ namespace DreamMachine.UnityBridge
                 }
             }
 
+            if (_sim.Skeleton?.Outing != null)
+                _sim.Skeleton.Outing.NativeFloorPlayPending = !night && !FamilyOutingActive &&
+                    (_supportedFloorSeconds[0] < FloorOpportunityBeforeOutingSeconds ||
+                     _supportedFloorSeconds[1] < FloorOpportunityBeforeOutingSeconds);
             if (FamilyOutingActive) return;
 
             // 2. Assign free parents (Merlin & Marie) to respond physically when Arthur or Alice needs care,

@@ -62,6 +62,8 @@ namespace DreamMachine.Social
         public bool ReciprocalVisitEnabled;
         public bool DreamConsolidationEnabled = true;
         public bool PlasticityEnabled = true;
+        public bool NativeFloorPlayPending;
+        public const float MaxFloorPlayDelaySeconds = 8f;
 
         bool _force;
         bool _staleHoldExpired;
@@ -161,6 +163,15 @@ namespace DreamMachine.Social
                 Phase = HouseholdOutingPhase.Delayed;
                 DelaySeconds = travel.HeldSeconds;
                 Reason = careWhy;
+                return;
+            }
+
+            if (travel.Place == "home" && NativeFloorPlayPending && travel.HeldSeconds < MaxFloorPlayDelaySeconds)
+            {
+                travel.HoldDepartureFromHome = true;
+                Phase = HouseholdOutingPhase.Delayed;
+                DelaySeconds = travel.HeldSeconds;
+                Reason = "Waiting for a supervised floor-play opportunity before an optional outing.";
                 return;
             }
 
