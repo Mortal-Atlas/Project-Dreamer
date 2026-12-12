@@ -194,7 +194,9 @@ namespace DreamMachine.UnityBridge
             var attention = actor.State.ObjectAttention;
             if (attention.Focus != track.Id || attention.Samples < 3 || _sim.TickCount - attention.LastTick > 12)
             {
-                TraceInquiry(seat, InquiryGate.WorkshopReachNotReady, track.Id);
+                if (_traceInquiry)
+                    TraceInquiry(seat, InquiryGate.WorkshopReachNotReady, track.Id,
+                        $"focus={attention.Focus}; samples={attention.Samples}; age={_sim.TickCount - attention.LastTick} ticks");
                 return false;
             }
             if (!BeginManipulation(seat, driver, infant, ManipulationIntent.Explore,
@@ -330,8 +332,21 @@ namespace DreamMachine.UnityBridge
                         !ResolveRetinalRegion(actor, track, out var trackedProp, out _) || trackedProp != marker) continue;
                     tracked = true;
                     var eyes = actor.State.Ocular;
+                    if (track.Confidence < .55f)
+                        TraceInquiry(seat, InquiryGate.WorkshopWeakTrack, track.Id,
+                            System.FormattableString.Invariant($"confidence={track.Confidence:F3}"));
                     if (eyes == null || eyes.FixationConfidence < .55f || eyes.FixatedTrack != track.Id)
                         TraceInquiry(seat, InquiryGate.WorkshopNotFixated, track.Id);
+                    if (eyes != null && eyes.FixatedTrack != track.Id)
+                        TraceInquiry(seat, InquiryGate.WorkshopCompetingGaze, track.Id,
+                            $"selected={eyes.FixatedTrack}");
+                    else if (eyes != null)
+                    {
+                        var ray = actor.ReachViewRotation * new Vector3((2f * track.X - 1f) * tangent * aspect,
+                            (2f * track.Y - 1f) * tangent, 1f);
+                        TraceInquiry(seat, InquiryGate.WorkshopFixationRun, track.Id,
+                            System.FormattableString.Invariant($"selectedFor={_sim.TickCount - eyes.FixationStartTick} ticks; gazeError={Vector3.Angle(actor.CapturedGaze, ray):F2} deg; confidence={track.Confidence:F3}"));
+                    }
                     break;
                 }
                 if (!tracked) TraceInquiry(seat, InquiryGate.WorkshopUntracked);
@@ -388,9 +403,15 @@ namespace DreamMachine.UnityBridge
                     if (!sampled) return;
                     field.Record(site, SomaticChannel.ShearForce, time, palm.SkinShearForce,
                         0f, duration, .8f, SomaticSource.PalmCollision);
-                    if (_traceInquiry && palm.SkinContactBody != null &&
-                        _workshopBodies.Contains(palm.SkinContactBody.GetComponent<HouseholdPropContact>()))
+                    if (palm.SkinContactBody == null ||
+                        !palm.SkinContactBody.TryGetComponent<HouseholdPropContact>(out var contact)) return;
+                    if (_workshopBodies.Contains(contact))
                         TraceInquiry(seat, InquiryGate.WorkshopPalmContact, details: $"{hand} patch {palm.SkinPatch}");
+                    if (palm.SkinNormalForce < .05f || (contact.App != this && !_workshopBodies.Contains(contact))) return;
+                    int tick = _sim.TickCount;
+                    if (tick - actor.LastObjectContactTick > 4)
+                        actor.TactileCue = (palm, palm.SkinContactLocalPoint, tick);
+                    actor.LastObjectContactTick = tick;
                 }
             }
         }

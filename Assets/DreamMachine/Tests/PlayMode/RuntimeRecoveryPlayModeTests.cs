@@ -1995,7 +1995,19 @@ namespace DreamMachine.PlayModeTests
         [UnityTest]
         public IEnumerator HouseholdWorkshopProvidesUnassignedNativeInvestigationMaterialsAlternateSeed() => RunWorkshopOpportunityStudy(19);
 
-        IEnumerator RunWorkshopOpportunityStudy(int seed)
+        [UnityTest]
+        public IEnumerator NativeAttentionSeed7WithSomaticFeedback() => RunWorkshopOpportunityStudy(7, true);
+
+        [UnityTest]
+        public IEnumerator NativeAttentionSeed7WithoutSomaticFeedback() => RunWorkshopOpportunityStudy(7, false);
+
+        [UnityTest]
+        public IEnumerator NativeAttentionSeed19WithSomaticFeedback() => RunWorkshopOpportunityStudy(19, true);
+
+        [UnityTest]
+        public IEnumerator NativeAttentionSeed19WithoutSomaticFeedback() => RunWorkshopOpportunityStudy(19, false);
+
+        IEnumerator RunWorkshopOpportunityStudy(int seed, bool? somaticFeedback = null)
         {
             string root = Application.persistentDataPath;
             string checkpoint = Path.Combine(root, "world.checkpoint");
@@ -2022,12 +2034,17 @@ namespace DreamMachine.PlayModeTests
                 Assert.IsTrue(material.GetComponentInChildren<Collider>().enabled);
             }
             var world = app.Simulation;
+            if (somaticFeedback.HasValue)
+                foreach (var learner in world.Children)
+                    learner.State.SomaticFeedbackEnabled = somaticFeedback.Value;
             app.SetHouseholdInquiryTracing(true);
             int start = world.TickCount;
             for (int step = 0; step < 1900 && world.TickCount - start < 660; step++)
                 yield return new WaitForFixedUpdate();
             Assert.GreaterOrEqual(world.TickCount - start, 600);
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-e", "seed-" + seed));
+            string milestone = somaticFeedback.HasValue ? "milestone-eight-f" : "milestone-eight-e";
+            string run = somaticFeedback.HasValue ? $"seed-{seed}-{(somaticFeedback.Value ? "feedback" : "control")}" : $"seed-{seed}";
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", milestone, run));
             Directory.CreateDirectory(output);
             File.WriteAllText(Path.Combine(output, "autonomous-gates.csv"), app.HouseholdInquiryTraceCsv(totals: true));
             File.WriteAllText(Path.Combine(output, "autonomous-trace.csv"), app.HouseholdInquiryTraceCsv());

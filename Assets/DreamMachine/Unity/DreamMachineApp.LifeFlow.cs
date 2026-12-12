@@ -158,6 +158,9 @@ namespace DreamMachine.UnityBridge
             {
                 actor.ReachViewTick = -1;
                 actor.CapturedEyeTick = -1;
+                actor.TactileCue = default;
+                actor.LastObjectContactTick = -100;
+                actor.OrientingToTouch = false;
                 PersonSpec spec = _pop.Find(actor.Spec.Id);
                 if (spec != null) actor.Spec = spec;
                 SimChild child = _sim.Find(actor.Spec.Id);

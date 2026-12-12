@@ -1,4 +1,5 @@
 using System;
+using DreamMachine.Development;
 using DreamMachine.Libraries;
 using DreamMachine.Mind;
 using DreamMachine.Sim;
@@ -308,9 +309,14 @@ namespace DreamMachine.UnityBridge
                 if (trial?.Active == true)
                     trial.CheckAvailability(actor.State.Library, _sim.DayIndex, _sim.TickCount,
                         !_sim.IsNight && state.Mode == OcularMode.Adaptive && _sim.Find(actor.Spec.Id).Body.Energy >= .33f);
+                var tactile = trial?.Command == null ? ReadTactileOrientation(actor, state, head) : null;
+                if (tactile.HasValue && !actor.OrientingToTouch)
+                    TraceInquiry(_sim.Home.FindPerson(actor.Spec.Id), InquiryGate.TactileOrientation,
+                        details: System.FormattableString.Invariant($"yaw={tactile.Value.Yaw:F1} deg; pitch={tactile.Value.Pitch:F1} deg"));
+                actor.OrientingToTouch = tactile.HasValue;
                 state.Step(_sim.TickCount, actor.Spec.BirthSeed, _sim.IsNight, yaw, pitch,
                     _eye.fieldOfView * .5f, (float)BinocularVision.Width / BinocularVision.Height,
-                    Vector3.Distance(left.position, right.position), trial?.Command);
+                    Vector3.Distance(left.position, right.position), trial?.Command, tactile);
                 ApplyEyes(state, left, right);
                 if (!_sim.IsNight)
                 {
@@ -321,6 +327,25 @@ namespace DreamMachine.UnityBridge
                         CaptureBinocular(actor, remember: true, recordWaking: false);
                 }
             }
+        }
+
+        (float Yaw, float Pitch)? ReadTactileOrientation(Actor actor, OcularState eyes, Transform head)
+        {
+            var cue = actor.TactileCue;
+            if (cue.Palm == null || _sim.TickCount - cue.StartTick > 6 || _sim.IsNight ||
+                eyes.Mode != OcularMode.Adaptive || !actor.State.SomaticFeedbackEnabled ||
+                _sim.GetInfantState(actor.Spec.Id) is not InfantState infant || infant.BeingHeld ||
+                infant.NeedsCaregiverAttention || infant.PersistentCuriosity < .52f)
+                return null;
+            var attention = actor.State.ObjectAttention;
+            if (attention.Samples >= 3 && _sim.TickCount - attention.LastTick <= 12 &&
+                attention.Focus == eyes.FixatedTrack) return null;
+            // Transform a measured point on the hand through the current body pose.
+            Vector3 local = head.InverseTransformPoint(cue.Palm.transform.TransformPoint(cue.LocalPoint));
+            if (local.z <= 0f) return null;
+            float yaw = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
+            float pitch = -Mathf.Atan2(local.y, Mathf.Sqrt(local.x * local.x + local.z * local.z)) * Mathf.Rad2Deg;
+            return (Mathf.Clamp(yaw, -32f, 32f), Mathf.Clamp(pitch, -23f, 23f));
         }
 
         static bool TryEyeRig(Actor actor, out Transform head, out Transform left, out Transform right)
@@ -394,6 +419,8 @@ namespace DreamMachine.UnityBridge
                     actor.CapturedRightOpen = rightOpen;
                     actor.CapturedEyeOrigin = (leftOpen ? _eye : _rightEye).transform.position;
                     actor.CapturedHeadForward = head.forward;
+                    actor.CapturedGaze = leftOpen && rightOpen ? (_eye.transform.forward + _rightEye.transform.forward).normalized
+                        : (leftOpen ? _eye : _rightEye).transform.forward;
                     actor.CapturedLeftEye ??= new byte[_leftDirect.Length];
                     actor.CapturedRightEye ??= new byte[_rightDirect.Length];
                     System.Array.Copy(_leftDirect, actor.CapturedLeftEye, _leftDirect.Length);

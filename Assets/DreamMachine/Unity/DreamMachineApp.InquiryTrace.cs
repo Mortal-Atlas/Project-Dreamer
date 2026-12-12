@@ -20,10 +20,11 @@ namespace DreamMachine.UnityBridge
             WorkshopConsequence, WorkshopOutcomeAdmitted, WorkshopInterrupted, WorkshopApproachSelected,
             WorkshopFloorCare, WorkshopOpportunityHeld, WorkshopOpportunityNeed,
             WorkshopOpportunityUnsupported, WorkshopOpportunityFloor, WorkshopOpportunityAsleep,
-            WorkshopBlockedReach, WorkshopPalmContact, CareAssigned, CareReleased
+            WorkshopBlockedReach, WorkshopPalmContact, CareAssigned, CareReleased,
+            WorkshopWeakTrack, WorkshopCompetingGaze, WorkshopFixationRun, TactileOrientation
         }
 
-        const int InquiryTraceCapacity = 2048;
+        const int InquiryTraceCapacity = 8192;
         readonly int[] _lastInquirySample = { -1, -1 };
         readonly int[] _lastWorkshopOpportunity = { -1, -1 };
         readonly int[,] _inquiryGateCounts = new int[2, Enum.GetValues(typeof(InquiryGate)).Length];

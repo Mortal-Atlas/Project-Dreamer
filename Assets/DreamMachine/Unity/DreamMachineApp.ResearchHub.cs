@@ -357,8 +357,24 @@ namespace DreamMachine.UnityBridge
             string channel = _firstPersonChannel == 1 ? "Left optical capture" : _firstPersonChannel == 2
                 ? "Right optical capture" : "Processed retinal input";
             float headElevation = Mathf.Asin(Mathf.Clamp(actor.CapturedHeadForward.y, -1f, 1f)) * Mathf.Rad2Deg;
+            float gazeElevation = Mathf.Asin(Mathf.Clamp(actor.CapturedGaze.y, -1f, 1f)) * Mathf.Rad2Deg;
+            float gazeYaw = Mathf.Atan2(actor.CapturedGaze.x, actor.CapturedGaze.z) * Mathf.Rad2Deg;
+            int seat = _sim.Home?.FindPerson(learnerId) ?? -1;
+            var attempt = seat >= FamilySeats.Son && seat < FamilySeats.Count
+                ? _squireAttempts[seat - FamilySeats.Son] : null;
+            var infant = _sim.GetInfantState(learnerId);
+            var attention = actor.State.ObjectAttention;
+            int selectionTicks = eyes == null || eyes.FixationStartTick < 0 ? 0 : eyes.LastSelectionTick - eyes.FixationStartTick;
+            string action = _sim.IsNight ? "asleep" : infant?.BeingHeld == true ? "being held"
+                : infant?.NeedsCaregiverAttention == true ? "care needed"
+                : attempt != null ? $"motor intention {attempt.Plan.Intent}"
+                : attention.Samples < 3 || _sim.TickCount - attention.LastTick > 12 ? "precise workshop reach awaiting sustained attention"
+                : "workshop attention ready; reach still subject to native checks";
+            string contact = actor.LastObjectContactTick >= 0
+                ? FormattableString.Invariant($"{(_sim.TickCount - actor.LastObjectContactTick) * WorldSimulation.Dt:F2} s ago")
+                : "none recorded";
             _hub.SetBody(title, FormattableString.Invariant(
-                $"{channel}\nCaptured at {actor.CapturedEyeTick * WorldSimulation.Dt:F2} s · sample age {(_sim.TickCount - actor.CapturedEyeTick) * WorldSimulation.Dt:F2} s\nEye height {actor.CapturedEyeOrigin.y:F3} m · head elevation {headElevation:F1}°\nLeft {(actor.CapturedLeftOpen ? "open" : "closed")} · right {(actor.CapturedRightOpen ? "open" : "closed")}\nRecognized image tracks {tracks?.Tracks.Count ?? 0} · fixation {eyes?.FixationConfidence ?? 0f:P0}\nUse Next person to switch Squires and Channel to switch inputs."));
+                $"{channel}\nCaptured at {actor.CapturedEyeTick * WorldSimulation.Dt:F2} s · sample age {(_sim.TickCount - actor.CapturedEyeTick) * WorldSimulation.Dt:F2} s\nEyes L {(actor.CapturedLeftOpen ? "open" : "closed")} / R {(actor.CapturedRightOpen ? "open" : "closed")} at {actor.CapturedEyeOrigin.y:F3} m · head {headElevation:F1}° · gaze yaw {gazeYaw:F1}°, elev {gazeElevation:F1}°\nResearch readout (current state)\nImage tracks {tracks?.Tracks.Count ?? 0} · eye selection #{eyes?.FixatedTrack ?? -1} for {selectionTicks * WorldSimulation.Dt:F2} s at {eyes?.FixationConfidence ?? 0f:P0}\nObject focus #{attention.Focus}, {attention.Samples} samples · {(actor.OrientingToTouch ? "touch-guided orientation" : "no active touch orientation")} · object contact {contact}\n{action}"));
             _hub.SetFeatureMap(open ? pixels : null, BinocularVision.Width, BinocularVision.Height,
                 open ? "No processed image admitted at this sample" : "Eye closed at this sample", replacePlayback: true);
         }

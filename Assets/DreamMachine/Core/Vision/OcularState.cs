@@ -17,6 +17,8 @@ namespace DreamMachine.Vision
         public float AttentionY { get; private set; } = .5f;
         public float FixationConfidence { get; private set; }
         public int FixatedTrack { get; private set; } = -1;
+        public int FixationStartTick { get; private set; } = -1;
+        public int LastSelectionTick { get; private set; } = -1;
         public float FocusDiopters { get; private set; } = 1f;
         public float Pupil { get; private set; } = .5f;
         public float FusionConfidence { get; private set; }
@@ -48,7 +50,8 @@ namespace DreamMachine.Vision
         }
 
         public void Step(int tick, int seed, bool sleeping, float yawMotion, float pitchMotion, float halfFov,
-            float aspect, float baseline, (float Yaw, float Pitch)? voluntaryView = null)
+            float aspect, float baseline, (float Yaw, float Pitch)? voluntaryView = null,
+            (float Yaw, float Pitch)? tactileView = null)
         {
             int blinkPhase = (tick + (seed & 63)) % 93;
             Blinking = sleeping || (blinkPhase < 2 && Mode != OcularMode.Fixed);
@@ -65,6 +68,11 @@ namespace DreamMachine.Vision
                     vergence = MathF.Atan(baseline * .5f * focus) * 180f / MathF.PI;
                     yaw -= Math.Clamp(yawMotion * .7f, -12f, 12f);
                     pitch -= Math.Clamp(pitchMotion * .7f, -8f, 8f);
+                    if (tactileView.HasValue)
+                    {
+                        yaw += .65f * (tactileView.Value.Yaw - yaw);
+                        pitch += .65f * (tactileView.Value.Pitch - pitch);
+                    }
                     if (voluntaryView.HasValue) { yaw = voluntaryView.Value.Yaw; pitch = voluntaryView.Value.Pitch; }
                     break;
                 case OcularMode.Manual:
@@ -116,7 +124,11 @@ namespace DreamMachine.Vision
                 best = score;
                 target = track;
             }
-            FixatedTrack = target?.Id ?? -1;
+            int trackId = target?.Id ?? -1;
+            if (trackId < 0 || trackId != FixatedTrack || LastSelectionTick < 0 || tick - LastSelectionTick > 12)
+                FixationStartTick = trackId < 0 ? -1 : tick;
+            FixatedTrack = trackId;
+            LastSelectionTick = tick;
             if (target == null) FixationConfidence *= .8f;
             else
             {

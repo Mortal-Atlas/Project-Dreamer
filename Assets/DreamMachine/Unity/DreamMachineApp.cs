@@ -57,7 +57,10 @@ namespace DreamMachine.UnityBridge
             public byte[] CapturedLeftEye, CapturedRightEye;
             public int CapturedEyeTick = -1;
             public bool CapturedLeftOpen, CapturedRightOpen;
-            public Vector3 CapturedEyeOrigin, CapturedHeadForward;
+            public Vector3 CapturedEyeOrigin, CapturedHeadForward, CapturedGaze;
+            public (GraspPoint Palm, Vector3 LocalPoint, int StartTick) TactileCue;
+            public int LastObjectContactTick = -100;
+            public bool OrientingToTouch;
             public Vector3 ReachViewOrigin;
             public Vector3 WorkshopSightPoint;
             public int WorkshopSightTick = -1;

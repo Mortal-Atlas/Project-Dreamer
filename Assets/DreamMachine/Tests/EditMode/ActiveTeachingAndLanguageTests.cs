@@ -166,6 +166,26 @@ namespace DreamMachine.Tests
             Assert.AreEqual(0f, learner.Moisture.WetnessOf(BodySegment.LeftHand));
         }
 
+        [Test]
+        public void TactileOrientationMovesAdaptiveEyesWithoutCreatingVisualEvidence()
+        {
+            var eyes = new OcularState();
+            var control = new OcularState();
+            for (int tick = 30; tick < 36; tick++)
+            {
+                eyes.Step(tick, 0, false, 0f, 0f, 35f, 1.33f, .04f, tactileView: (24f, -12f));
+                control.Step(tick, 0, false, 0f, 0f, 35f, 1.33f, .04f);
+            }
+            Assert.Greater(eyes.LeftYaw - control.LeftYaw, 8f);
+            Assert.Less(eyes.LeftPitch, -4f);
+            Assert.AreEqual(-1, eyes.FixatedTrack);
+            Assert.AreEqual(-1, eyes.FixationStartTick);
+            Assert.AreEqual(0f, eyes.FixationConfidence);
+            eyes.Step(36, 0, true, 0f, 0f, 35f, 1.33f, .04f, tactileView: (-24f, 12f));
+            Assert.That(eyes.LeftPitch, Is.LessThan(-4f));
+            Assert.IsFalse(eyes.LeftOpen);
+        }
+
         static CameraWorldModel.ImageTrack GazeTrialTrack(int id, float x, float confidence)
         {
             var track = new CameraWorldModel.ImageTrack();

@@ -2320,6 +2320,7 @@ namespace DreamMachine.UnityBridge
         internal float SkinShearForce { get; private set; }
         internal int SkinPatch { get; private set; }
         internal Rigidbody SkinContactBody { get; private set; }
+        internal Vector3 SkinContactLocalPoint { get; private set; }
         internal bool HasRecentSkinContact => DreamMachineApp.HouseholdFixedTime - _skinContactTime <= Time.fixedDeltaTime * 1.5f;
         internal Vector3 LocalContactPoint { get; private set; }
         float _lastSampleTime = float.NegativeInfinity;
@@ -2404,7 +2405,8 @@ namespace DreamMachine.UnityBridge
                 SkinContactBody = body;
                 SkinNormalForce = force;
                 SkinShearForce = Vector3.ProjectOnPlane(collision.impulse, contact.normal).magnitude / dt;
-                Vector3 local = transform.InverseTransformPoint(contact.point) - _capsule.center;
+                SkinContactLocalPoint = transform.InverseTransformPoint(contact.point);
+                Vector3 local = SkinContactLocalPoint - _capsule.center;
                 SkinPatch = (local.x >= 0f ? 1 : 0) + (local.y >= 0f ? 2 : 0) + (local.z >= 0f ? 4 : 0);
             }
             if (body == null || body != _intent || body.isKinematic) return;
