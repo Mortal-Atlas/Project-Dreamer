@@ -2144,6 +2144,119 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator LocalizedPalmCellsDistributePhysicalLoadAndRecover()
+        {
+            yield return null;
+            _appGo = new GameObject("Localized palm assay");
+            var results = new System.Text.StringBuilder(
+                "material,load,cell,compression_m,normal_n,contact_impulse_lateral_proxy_n,nominal_pressure_pa,engaged_area_m2,target_compression_m,recovered_m,platen_friction_reaction_n\n");
+            var material = new PhysicsMaterial("Palm assay friction")
+            {
+                staticFriction = .65f, dynamicFriction = .55f, frictionCombine = PhysicsMaterialCombine.Average
+            };
+            var previous = Physics.simulationMode;
+            float dt = .01f;
+            const float area = .013f * .018f;
+            try
+            {
+                Physics.simulationMode = SimulationMode.Script;
+                for (int condition = 0; condition < 3; condition++)
+                {
+                    var basePoint = new Vector3(68f + condition * .5f, 6f, 49f);
+                    var support = MakeBody("Tissue backing", basePoint);
+                    support.isKinematic = true;
+                    var cells = new CompliantSurface[3];
+                    for (int cell = 0; cell < cells.Length; cell++)
+                    {
+                        var face = MakeBody("Tissue contact cell", basePoint +
+                            new Vector3((cell - 1) * .014f, cell == 1 ? .019f : .016f, 0f));
+                        FitBox(face, new Vector3(.013f, .009f, .018f));
+                        cells[cell] = CompliantSurface.Fit(support, face, 165f, 4f, .015f);
+                        cells[cell].MeasureContact = true;
+                    }
+                    var load = MakeBody("Material load", basePoint + Vector3.up * .053f);
+                    load.rotation = Quaternion.Euler(0f, 0f, 180f);
+                    load.constraints = RigidbodyConstraints.FreezeRotation | RigidbodyConstraints.FreezePositionZ;
+                    load.mass = .026f;
+                    var plate = MakeBody("Material face", load.position - Vector3.up * .02f);
+                    FitBox(plate, new Vector3(.062f, .010f, .028f));
+                    var targetPad = CompliantSurface.Fit(load, plate, condition == 1 ? 370f : 115f,
+                        condition == 1 ? 6f : 16f, condition == 0 ? 0f : .024f);
+                    Physics.SyncTransforms();
+                    Physics.Simulate(dt);
+                    float heavyCompression = 0f;
+                    float heavyFriction = 0f;
+                    for (int loadCase = 0; loadCase < 2; loadCase++)
+                    {
+                        load.mass = loadCase == 0 ? .026f : .21f;
+                        for (int step = 0; step < 100; step++) Physics.Simulate(dt);
+                        foreach (var cell in cells) cell.ResetContactMeasurement();
+                        float push = loadCase == 0 ? 0f : .30f;
+                        float before = load.linearVelocity.x * load.mass + plate.linearVelocity.x * plate.mass;
+                        plate.AddForce(Vector3.right * push);
+                        Physics.Simulate(dt);
+                        float after = load.linearVelocity.x * load.mass + plate.linearVelocity.x * plate.mass;
+                        float lateralReaction = push - (after - before) / dt;
+                        int engaged = System.Linq.Enumerable.Count(cells, cell => cell.NormalImpulse / dt > .025f);
+                        for (int cell = 0; cell < cells.Length; cell++)
+                        {
+                            var skin = cells[cell];
+                            float force = skin.NormalImpulse / dt;
+                            float shear = skin.ShearImpulse / dt;
+                            results.AppendLine(System.FormattableString.Invariant(
+                                $"{condition},{loadCase},{cell},{skin.CompressionMetres:F6},{force:F5},{shear:F5},{force / area:F1},{engaged * area:F6},{targetPad.CompressionMetres:F6},,{lateralReaction:F5}"));
+                        }
+                        if (condition == 0) Assert.AreEqual(loadCase == 0 ? 1 : 3, engaged);
+                        if (loadCase == 1)
+                        {
+                            heavyCompression = targetPad.CompressionMetres;
+                            heavyFriction = lateralReaction;
+                        }
+                    }
+                    Assert.Greater(heavyFriction, .08f);
+                    if (condition == 0) Assert.Less(heavyCompression, .001f);
+                    else Assert.Greater(heavyCompression, condition == 1 ? .002f : .007f);
+                    Object.DestroyImmediate(plate.gameObject);
+                    Object.DestroyImmediate(load.gameObject);
+                    for (int step = 0; step < 120; step++) Physics.Simulate(dt);
+                    for (int cell = 0; cell < cells.Length; cell++)
+                    {
+                        float recovered = cells[cell].CompressionMetres;
+                        results.AppendLine(System.FormattableString.Invariant($"{condition},unloaded,{cell},,,,,,{recovered:F6},"));
+                        Assert.Less(recovered, .001f);
+                    }
+                }
+            }
+            finally
+            {
+                Physics.simulationMode = previous;
+                Object.DestroyImmediate(material);
+                string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-f"));
+                Directory.CreateDirectory(output);
+                File.WriteAllText(Path.Combine(output, "localized-palm.csv"), results.ToString());
+            }
+
+            Rigidbody MakeBody(string name, Vector3 position)
+            {
+                var go = new GameObject(name);
+                go.transform.SetParent(_appGo.transform);
+                go.transform.position = position;
+                var body = go.AddComponent<Rigidbody>();
+                // The assay samples steady contact impulses after settling.
+                body.sleepThreshold = 0f;
+                return body;
+            }
+
+            void FitBox(Rigidbody body, Vector3 size)
+            {
+                var box = body.gameObject.AddComponent<BoxCollider>();
+                box.size = size;
+                box.contactOffset = .0006f;
+                box.sharedMaterial = material;
+            }
+        }
+
+        [UnityTest]
         public IEnumerator IdenticalWorkshopShellsProvideDiscriminatingNativePalmEvidence()
         {
             yield return null;

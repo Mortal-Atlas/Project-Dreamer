@@ -405,9 +405,10 @@ namespace DreamMachine.UnityBridge
                         0f, duration, .8f, SomaticSource.PalmCollision);
                     if (palm.SkinContactBody == null ||
                         !palm.SkinContactBody.TryGetComponent<HouseholdPropContact>(out var contact)) return;
-                    if (_workshopBodies.Contains(contact))
+                    bool isWorkshop = _workshopBodies.Contains(contact);
+                    if (_traceInquiry && isWorkshop)
                         TraceInquiry(seat, InquiryGate.WorkshopPalmContact, details: $"{hand} patch {palm.SkinPatch}");
-                    if (palm.SkinNormalForce < .05f || (contact.App != this && !_workshopBodies.Contains(contact))) return;
+                    if (palm.SkinNormalForce < .05f || (contact.App != this && !isWorkshop)) return;
                     int tick = _sim.TickCount;
                     if (tick - actor.LastObjectContactTick > 4)
                         actor.TactileCue = (palm, palm.SkinContactLocalPoint, tick);

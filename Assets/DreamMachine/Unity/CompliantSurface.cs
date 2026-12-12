@@ -8,6 +8,23 @@ namespace DreamMachine.UnityBridge
         Rigidbody _backing, _face;
         Vector3 _rest;
 
+        public bool MeasureContact { get; set; }
+        public float NormalImpulse { get; private set; }
+        public float ShearImpulse { get; private set; }
+
+        public void ResetContactMeasurement() => NormalImpulse = ShearImpulse = 0f;
+
+        void OnCollisionEnter(Collision collision) => Measure(collision);
+        void OnCollisionStay(Collision collision) => Measure(collision);
+
+        void Measure(Collision collision)
+        {
+            if (!MeasureContact) return;
+            Vector3 axis = _backing.transform.up;
+            NormalImpulse += Mathf.Abs(Vector3.Dot(collision.impulse, axis));
+            ShearImpulse += Vector3.ProjectOnPlane(collision.impulse, axis).magnitude;
+        }
+
         public float CompressionMetres => Mathf.Max(0f, Vector3.Dot(
             _backing.transform.TransformPoint(_rest) - _face.position, _backing.transform.up));
 
