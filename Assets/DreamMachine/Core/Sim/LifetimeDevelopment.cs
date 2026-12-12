@@ -22,13 +22,15 @@ namespace DreamMachine.Sim
         {
             var home = world.Home;
             if (!home.UsesKinematicReference || world.TickCount % TeachingInterval != 0) return;
-            if (world.IsNight && !world.DayNightPacing.Enabled)
+            // The fixed-step physiology and cognition enter sleep at the legacy night boundary.
+            // Furniture arrival remains a separate household observation in this reference.
+            if (world.IsNight && !world.DayNightPacing.Enabled &&
+                world.SimSeconds % WorldSimulation.DayLength - WorldSimulation.AwakeLength >= 1.5f)
             {
                 for (int seat = FamilySeats.Son; seat < FamilySeats.Count; seat++)
                 {
                     int slot = seat - FamilySeats.Son;
-                    if (_lastConsolidatedDay[slot] == world.DayIndex || home.ReadPerson(seat).SleepStage != SleepStage.Sleeping)
-                        continue;
+                    if (_lastConsolidatedDay[slot] == world.DayIndex) continue;
                     if (world.ConsolidateIndividualNight(home.PersonId(seat))) _lastConsolidatedDay[slot] = world.DayIndex;
                 }
             }

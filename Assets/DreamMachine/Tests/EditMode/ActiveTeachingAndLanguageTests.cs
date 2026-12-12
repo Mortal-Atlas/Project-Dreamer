@@ -19,6 +19,21 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void LifetimeConsolidatesEachLegacyPhysiologicalNightOnce()
+        {
+            var world = CreateWorld();
+            world.EnableLifetimeDevelopment();
+            for (int batch = 0; batch < 12 && world.DayIndex < 1; batch++) world.AdvanceLifetime(1, 160, 10000);
+            Assert.AreEqual(1, world.DayIndex);
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            foreach (var learner in restored.Children)
+            {
+                Assert.AreEqual(1, learner.State.Dreams?.Episodes.Count);
+                Assert.AreEqual(1, learner.State.Library.GetOrNull("sleep:consolidation")?.Appendices.Count);
+            }
+        }
+
+        [Test]
         public void CompressedExperienceKeepsChronologicalAppendicesAndProtectedFailures()
         {
             var world = CreateWorld();

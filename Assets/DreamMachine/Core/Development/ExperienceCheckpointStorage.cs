@@ -37,10 +37,10 @@ namespace DreamMachine.Development
             foreach (object item in MiniJson.AsArray(library["beliefs"]))
             {
                 var row = MiniJson.AsObject(item);
-                if (MiniJson.AsString(row["source"]) != "lifetime-witnessed-lesson") continue;
+                string id = MiniJson.AsString(row["id"]);
+                if (MiniJson.AsString(row["source"]) != "lifetime-witnessed-lesson" && id != "sleep:consolidation") continue;
                 var entries = MiniJson.AsArray(row["appendices"]);
                 if (entries.Count <= 2) continue;
-                string id = MiniJson.AsString(row["id"]);
                 var hot = entries.GetRange(entries.Count - 2, 2);
                 cold.Add(id, entries.GetRange(0, entries.Count - 2));
                 originalCost += Encoding.UTF8.GetByteCount(MiniJson.Stringify(entries));

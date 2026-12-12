@@ -37,7 +37,7 @@ namespace DreamMachine.Cli
                 "tick", "age_days", "energy", "hunger", "thirst", "sleep_pressure", "firsthand", "changed", "imitation", "witnessed",
                 "failed", "eating", "drinking", "household_replay", "dream_episodes_total", "mentor_utterances_today", "grounded_lessons_today",
                 "assessments_today", "vocabulary", "retention_checks", "retention_correct", "transfer_checks", "transfer_correct",
-                "native_competence_attempts", "checkpoint_bytes", "elapsed_seconds" }, results);
+                "native_competence_attempts", "care_episodes", "mean_caregiver_trust", "checkpoint_bytes", "elapsed_seconds" }, results);
             CsvTable.Write(Path.Combine(output, "execution-equivalence.csv"), new[] { "seed", "day", "reference_sha256", "batched_sha256", "exact" }, equivalence);
             File.WriteAllText(Path.Combine(output, "run-resources.txt"), FormattableString.Invariant(
                 $"Run seconds {timer.Elapsed.TotalSeconds:F2}\nPeak process working set bytes {Process.GetCurrentProcess().PeakWorkingSet64}\n"));
@@ -88,6 +88,7 @@ namespace DreamMachine.Cli
                     var learner = world.Find(world.Home.PersonId(seat));
                     var progress = learner.State.Education;
                     var physiology = world.Home.ReadPerson(seat);
+                    var infant = world.GetInfantStateBySeat(seat);
                     results.Add(new[] { N(seed), mode, N(day), learner.Spec.Id, N(learner.Spec.BirthSeed), N(world.TickCount),
                         F(learner.Body.AgeDays), F(learner.Body.Energy), F(learner.Body.Hunger), F(physiology.Thirst), F(physiology.SleepPressure),
                         N(actual.Count(e => e.Evidence == HomeEvidence.Firsthand)), N(actual.Count(e => e.Changed)),
@@ -100,6 +101,7 @@ namespace DreamMachine.Cli
                         N(world.Lifetime.GroundedLessons - previousLessons), N(world.Lifetime.DelayedChecks - previousAssessment),
                         N(learner.State.Lexicon.VocabularyCount), N(progress.RetentionChecks), N(progress.CorrectRetention),
                         N(progress.TransferChecks), N(progress.CorrectTransfer), N(learner.State.Competence.IndependentAttempts),
+                        N(infant.CareEpisodesReceived), F(infant.CaregiverTrust.Average()),
                         N(data.Length), F((float)elapsed.Elapsed.TotalSeconds) });
                 }
             }
