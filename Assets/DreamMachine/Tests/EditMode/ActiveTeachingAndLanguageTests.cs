@@ -47,15 +47,15 @@ namespace DreamMachine.Tests
             var retinal = new BinocularVision();
             var tracks = new[]
             {
-                new CameraWorldModel.ImageTrack { Id = 17, X = .65f, Y = .5f, Confidence = .64f },
-                new CameraWorldModel.ImageTrack { Id = 18, X = .5f, Y = .5f, Confidence = .70f }
+                GazeTrialTrack(17, .65f, .64f),
+                GazeTrialTrack(18, .5f, .70f)
             };
             var eyes = new OcularState();
             eyes.Observe(retinal, tracks, reinspectionTarget: -1);
             Assert.AreEqual(18, eyes.FixatedTrack);
             eyes.Observe(retinal, tracks, reinspectionTarget: 17);
             Assert.AreEqual(17, eyes.FixatedTrack);
-            tracks[0].MissedViews = 1;
+            typeof(CameraWorldModel.ImageTrack).GetProperty(nameof(CameraWorldModel.ImageTrack.MissedViews)).SetValue(tracks[0], 1);
             eyes.Observe(retinal, tracks, reinspectionTarget: 17);
             Assert.AreEqual(18, eyes.FixatedTrack);
             Assert.IsFalse(world.ObserveObjectTouch(seat, 17, BodySegment.LeftHand, 2f, .02f,
@@ -74,6 +74,17 @@ namespace DreamMachine.Tests
             Assert.AreEqual(-1, learner.ObjectAttention.ReinspectionTarget(restored.TickCount));
             Assert.IsFalse(restored.ObserveObjectEffect(seat, 17, ObjectTrial.KeepDroppedItem, percept, true, .9f, prediction));
             CollectionAssert.AreEqual(snapshot, restored.CaptureCheckpoint());
+        }
+
+        static CameraWorldModel.ImageTrack GazeTrialTrack(int id, float x, float confidence)
+        {
+            var track = new CameraWorldModel.ImageTrack();
+            var type = typeof(CameraWorldModel.ImageTrack);
+            type.GetProperty(nameof(track.Id)).SetValue(track, id);
+            type.GetProperty(nameof(track.X)).SetValue(track, x);
+            type.GetProperty(nameof(track.Y)).SetValue(track, .5f);
+            type.GetProperty(nameof(track.Confidence)).SetValue(track, confidence);
+            return track;
         }
 
         [Test]
