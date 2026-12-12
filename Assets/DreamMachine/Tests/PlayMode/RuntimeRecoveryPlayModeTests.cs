@@ -1990,6 +1990,45 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator PlaygroundPoolMeshFollowsTheAuthoritativeSimulationClock()
+        {
+            string root = Application.persistentDataPath;
+            string checkpoint = Path.Combine(root, "world.checkpoint");
+            string outing = Path.Combine(root, "outing_world_state.json");
+            using var files = new SaveFileBackup(checkpoint, checkpoint + ".previous",
+                Path.Combine(root, "growth_days.csv"), outing, outing + ".bak");
+            yield return null;
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            _appGo = app != null ? app.gameObject : new GameObject("Playground wave clock fixture");
+            if (app == null)
+            {
+                app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+            }
+            app.StartNewLife();
+            for (int step = 0; step < 12; step++) yield return new WaitForFixedUpdate();
+            var pool = GameObject.Find("Playground shallow pool");
+            Assert.IsNotNull(pool);
+            var mesh = pool.GetComponent<MeshFilter>().sharedMesh;
+            var world = app.Simulation;
+            int start = world.TickCount;
+            for (int step = 0; step < 120 && world.TickCount - start < 15; step++)
+                yield return new WaitForFixedUpdate();
+            Assert.GreaterOrEqual(world.TickCount - start, 12);
+            int lastWaveTick = world.TickCount - world.TickCount % 3;
+            float lag = (world.TickCount - lastWaveTick) * WorldSimulation.Dt;
+            // Rendering can follow the previous completed physics step.
+            float waveHeight = mesh.vertices[0].y;
+            float error = Mathf.Min(Mathf.Abs(waveHeight - ParkEnvironment.Surface(0f, 0f, world.SimSeconds - lag)),
+                Mathf.Abs(waveHeight - ParkEnvironment.Surface(0f, 0f, world.SimSeconds - lag - 3f * WorldSimulation.Dt)));
+            Assert.Less(error, .0002f);
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-eight"));
+            Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(output, "native-pool-clock.csv"), "tick,mesh_height,maximum_wave_error\n" +
+                System.FormattableString.Invariant($"{world.TickCount},{waveHeight},{error}\n"));
+        }
+
+        [UnityTest]
         public IEnumerator TownLeafBendsRecoversAndKeepsItsBodyWhenDetached()
         {
             _appGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
