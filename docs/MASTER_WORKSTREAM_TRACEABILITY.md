@@ -2,6 +2,19 @@
 
 This register reconciles the November 27, 2026 *Project Dreamer — Master Development Specification* M01–M46 with implementation through H13. The audit compares the governing volume, conversation crosswalk and archived specifications to current source, executable paths and published evidence. The older v348 and original Phase II requirements remain in the specification archive. Their engineering numbers and the conversation crosswalk have separate meanings. The [existing requirement register](REQUIREMENTS_TRACEABILITY.md) retains detailed tests and older numbering. Status describes present evidence at the stated scope. Verified means the named capability met a documented test. Broader acceptance gates still apply. The [Minimum Viable Squire register](MINIMUM_VIABLE_SQUIRE.md) contains shared dependencies, deferred work and implementation order.
 
+## Cognitive Development Milestone VIII-D status
+
+| Workstream | Implementation and evidence | Outstanding |
+| --- | --- | --- |
+| Developmental opportunity | Floor-side care option and bounded ordering of optional outings. In equal 33-second runs, supported floor time increased to 22.45 and 27.85 seconds. Neither Squire acquired a usable workshop view. The ordinary outing regression stopped at an approaching caregiver with no primary need. | Establish newborn-compatible sight lines, trace care assignment cancellation, and repeat the independent opportunity study before the native seven-day run. |
+| Physical integrity and collision constraints | Predictive workshop palm sweep and measurement of intended palm contact penetration. PhysX remains the movement authority. The native loaded pad pilot measured maximum puck penetration. | Native obstruction and motion thresholds across fingertips, self-collision, furniture, locomotion and carried bodies. |
+| Adaptive multimaterial contact | Reviewed Unity, PBD/XPBD, MuJoCo, Chrono and slicing candidates. One-axis native compliant pilot measured load response and recovery for three profiles. | Object-shape activation, persistent plastic deformation and damage, tactile transfer on held-out compliant materials and material-specific grip. No external solver pilot ran. |
+| Layered body mechanics and localized tissue deformation | Existing articulated skeleton remains in use. Palm patches sample native signals. | Physically resolved compliant tissue, variable contact area, texture, vibration and thermomechanical and friction response. |
+| Spatiotemporal Somatic Fields and anatomically anchored recording | Bounded physical, remembered and imagined streams with explicit source and channel. Tested restore and matched checkpoint forks. | Full topology, more channels, frame-rate comparison and growth tests in native play. |
+| Embodied affective memory and reciprocal physiological expression | Bounded recall linked to Library III and the Shared Mental Canvas. Physiological signals are recorded individually. | Matched effects on appraisal, self-understanding, grip strategy and expressive regulation. |
+| Somatic dreaming | Imagined samples are isolated from physical wetness and contact streams. | Connect to internally executed dream sequences, then measure retention and waking benefit. |
+| Body-grafted cognitive observability | The Somatic page uses real anatomical streams and a time cursor. | Compare regions in a shared view, display timestamped body pose, and synchronize neural, contact, motor and expressive events. |
+
 ## Cognitive Development Milestone VIII-C status
 
 | Workstream | Current evidence | Outstanding |
