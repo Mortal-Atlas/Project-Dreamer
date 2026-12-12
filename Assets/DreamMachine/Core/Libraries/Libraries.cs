@@ -1,4 +1,5 @@
 using System;
+using DreamMachine.Development;
 using System.Collections.Generic;
 using DreamMachine.Body;
 using DreamMachine.Util;
@@ -159,6 +160,10 @@ namespace DreamMachine.Libraries
     /// </summary>
     public sealed class LibraryTwo
     {
+        internal static SensoryFeatureCue RecombineVisualFeatures(in SensoryFeatureCue color, in SensoryFeatureCue outline) =>
+            new SensoryFeatureCue(color.ColorR, color.ColorG, color.ColorB, outline.SizeBucket,
+                outline.Roundness, outline.MotionDeltaY, salience: (color.VisualSalience + outline.VisualSalience) * .5f);
+
         internal static InquiryOption[] ImpactInquiryOptions(int evidence, (float Broad, float Narrow, string Source) prior,
             bool alternatives)
         {

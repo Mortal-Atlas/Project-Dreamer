@@ -235,7 +235,7 @@ namespace DreamMachine.UnityBridge
                 if (eye == null || driver == null) continue;
 
                 var chest = peer.RigPivot("chest");
-                if (chest != null && SeesPeerResponsePoint(eye, observer, chest.position, null))
+                if (chest != null && SeesPeerResponsePoint(eye, observer, chest.position, null, peer, .16f))
                     _sim.ObserveExpressionAudience(speaker, recipient);
 
                 for (int handIndex = 0; handIndex < 2; handIndex++)
@@ -244,7 +244,7 @@ namespace DreamMachine.UnityBridge
                     var held = palm?.GrabbedBody;
                     if (held == null || held.GetComponent<HouseholdPropContact>() == null) continue;
                     Vector3 point = ClosestSurface(held, eye.position);
-                    if (!SeesPeerResponsePoint(eye, observer, palm.ContactPoint, held) ||
+                    if (!SeesPeerResponsePoint(eye, observer, palm.ContactPoint, held, peer, .08f) ||
                         !SeesPeerResponsePoint(eye, observer, point, held)) continue;
                     // The attribution comes from a visible hand/object relation, independent of the recipient's decision trace.
                     if (_sim.ObserveExpressionResponse(speaker, recipient, expression.PendingUtterance,
@@ -253,7 +253,8 @@ namespace DreamMachine.UnityBridge
             }
         }
 
-        bool SeesPeerResponsePoint(Transform eye, SegmentedBody observer, Vector3 point, Rigidbody held)
+        bool SeesPeerResponsePoint(Transform eye, SegmentedBody observer, Vector3 point, Rigidbody held,
+            SegmentedBody visiblePeer = null, float expectedSurfaceExtent = .035f)
         {
             Vector3 sight = point - eye.position;
             float distance = sight.magnitude;
@@ -264,8 +265,11 @@ namespace DreamMachine.UnityBridge
             for (int i = 0; i < hits; i++)
             {
                 var collider = _toySightHits[i].collider;
-                if ((held == null || collider.attachedRigidbody != held) &&
-                    collider.GetComponentInParent<SegmentedBody>() != observer) return false;
+                var owner = collider.GetComponentInParent<SegmentedBody>();
+                if (owner == observer || (held != null && collider.attachedRigidbody == held)) continue;
+                if (visiblePeer != null && owner == visiblePeer &&
+                    distance - _toySightHits[i].distance <= expectedSurfaceExtent) continue;
+                return false;
             }
             return true;
         }
@@ -337,7 +341,21 @@ namespace DreamMachine.UnityBridge
 
                 if (!session.IsActive)
                 {
-                    if (!_governor.Paused) StepSpontaneousPeerExpression(seat, driver, infant);
+                    if (!_governor.Paused)
+                    {
+                        StepSpontaneousPeerExpression(seat, driver, infant);
+                        var sketch = child.State.Sketch;
+                        if (sketch.HasEvidence && sketch.Stage is not (SketchStage.Completed or SketchStage.Abandoned))
+                        {
+                            var paper = _drawingSheets[slot];
+                            var eye = babyActor.Body.RigPivot("head");
+                            bool visiblePaper = paper != null && eye != null &&
+                                SeesPeerResponsePoint(eye, babyActor.Body, paper.position, null);
+                            _sim.ObserveDrawingAffordance(seat, visiblePaper,
+                                visiblePaper && driver.HasGroundContact && _squireAttempts[slot] == null &&
+                                Vector3.Distance(driver.WorldPosition, paper.position) < .48f);
+                        }
+                    }
                     if (!_sim.IsNight && !_governor.Paused && !_sim.Home.BallTransferRunning &&
                         !(_sim.PhysicalPractice?.Active == true) && session.AutonomyCooldownSec <= 0f &&
                         _sim.SimSeconds > 8.0f && !infant.BeingHeld && !infant.NeedsCaregiverAttention &&

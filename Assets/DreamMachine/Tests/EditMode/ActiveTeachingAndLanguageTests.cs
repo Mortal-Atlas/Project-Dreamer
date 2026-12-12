@@ -1,8 +1,10 @@
 using System;
 using DreamMachine.Body;
 using DreamMachine.Development;
+using DreamMachine.Libraries;
 using DreamMachine.Sim;
 using DreamMachine.Social;
+using DreamMachine.Vision;
 using NUnit.Framework;
 
 namespace DreamMachine.Tests
@@ -14,6 +16,59 @@ namespace DreamMachine.Tests
             var sim = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Laptop, seed);
             Assert.IsTrue(sim.EnableHouseholdLife());
             return sim;
+        }
+
+        [Test]
+        public void DrawingPossibilityRemainsDistinctFromWakingMarksAndSurvivesRestore()
+        {
+            var world = CreateWorld(841);
+            var green = new SensoryFeatureCue(.18f, .78f, .20f, .30f, .13f, salience: .98f);
+            var scarlet = new SensoryFeatureCue(.81f, .23f, .15f, .55f, .87f, salience: .98f);
+            world.ObserveExpressiveReferent(FamilySeats.Son, green, investigated: true);
+            world.ObserveExpressiveReferent(FamilySeats.Son, scarlet, investigated: true);
+            var state = world.Find("son").State;
+            state.LibraryMasks |= LibraryAblationMask.MaskLibraryThree;
+            world.ObserveDrawingAffordance(FamilySeats.Son, true, true);
+            Assert.AreEqual(SketchStage.Observing, state.Sketch.Stage);
+            state.LibraryMasks &= ~LibraryAblationMask.MaskLibraryThree;
+            world.ObserveDrawingAffordance(FamilySeats.Son, true, false);
+            var sketch = state.Sketch;
+            Assert.AreEqual(SketchStage.Imagining, sketch.Stage);
+            Assert.AreEqual(0, sketch.Marks.Count);
+            Assert.IsNull(state.Library.GetOrNull(sketch.IdeaId));
+            Assert.IsNotNull(state.Library.GetOrNull(sketch.FirstSource));
+            Assert.IsNotNull(state.Library.GetOrNull(sketch.SecondSource));
+            var session = MultimodalDreamBuilder.BeginProgressiveDreamSession(state, 1, 1000L, false, null, 250L);
+            Assert.IsTrue(MultimodalDreamBuilder.AdvanceProgressiveDreamSession(state, session, 1250L));
+            Assert.IsTrue(MultimodalDreamBuilder.AdvanceProgressiveDreamSession(state, session, 1500L));
+            Assert.AreEqual(0, sketch.Marks.Count);
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            state = world.Find("son").State;
+            sketch = state.Sketch;
+            var dreamed = state.ActiveDreamSession.ConstructedFrames[1];
+            Assert.AreEqual(sketch.Possibility, dreamed.ImaginedSketch);
+            CollectionAssert.Contains(dreamed.SourceMemoryIds, sketch.FirstSource);
+            CollectionAssert.Contains(dreamed.SourceMemoryIds, sketch.SecondSource);
+            Assert.IsNull(state.Library.GetOrNull($"sketch:artifact:{sketch.ProposalTick}"));
+
+            for (int t = 0; t < 24; t++)
+            {
+                world.ObserveDrawingAffordance(FamilySeats.Son, true, true);
+                world.Tick();
+            }
+            Assert.Greater(sketch.Marks.Count, 0);
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var restoredSketch = restored.Find("son").State.Sketch;
+            for (int t = 0; t < 100; t++)
+            {
+                world.ObserveDrawingAffordance(FamilySeats.Son, true, true);
+                restored.ObserveDrawingAffordance(FamilySeats.Son, true, true);
+                world.Tick();
+                restored.Tick();
+            }
+            CollectionAssert.AreEqual(sketch.Marks, restoredSketch.Marks);
+            Assert.AreEqual(SketchStage.Completed, restoredSketch.Stage);
+            Assert.IsNotNull(restored.Find("son").State.Library.GetOrNull($"sketch:artifact:{sketch.ProposalTick}"));
         }
 
         [Test]

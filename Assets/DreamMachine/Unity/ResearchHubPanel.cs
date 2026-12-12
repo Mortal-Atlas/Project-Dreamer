@@ -228,11 +228,11 @@ namespace DreamMachine.UnityBridge
         bool _wantsPlay;
         float _stepTimer;
 
-        public void SetDreamVisible(bool visible)
+        public void SetDreamVisible(bool visible, bool allowPlayback = true)
         {
             if (_map != null && _map.transform.parent != null)
                 _map.transform.parent.gameObject.SetActive(visible);
-            if (_scrub != null) _scrub.gameObject.SetActive(visible);
+            if (_scrub != null) _scrub.gameObject.SetActive(visible && allowPlayback);
         }
 
         public void SetExternalTexture(Texture tex)

@@ -249,11 +249,11 @@ namespace DreamMachine.Development
             return state;
         }
 
-        static List<object> CueData(in SensoryFeatureCue cue) => new List<object> {
+        internal static List<object> CueData(in SensoryFeatureCue cue) => new List<object> {
             cue.ColorR, cue.ColorG, cue.ColorB, cue.SizeBucket, cue.Roundness, cue.MotionDeltaY, cue.VisualSalience
         };
 
-        static SensoryFeatureCue ReadCue(object value)
+        internal static SensoryFeatureCue ReadCue(object value)
         {
             var cue = MiniJson.AsArray(value);
             return new SensoryFeatureCue(MiniJson.AsFloat(cue[0]), MiniJson.AsFloat(cue[1]), MiniJson.AsFloat(cue[2]),

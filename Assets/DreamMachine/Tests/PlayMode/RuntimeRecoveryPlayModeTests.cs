@@ -1955,11 +1955,11 @@ namespace DreamMachine.PlayModeTests
                 yield return new WaitForFixedUpdate();
             int contacts = unfamiliar.GetComponent<HouseholdPropContact>().CharacterContactCount - initial;
             var expression = world.Find("son").State.Expression;
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-four"));
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-five"));
             Directory.CreateDirectory(output);
             File.WriteAllText(Path.Combine(output, spontaneous ? "native-spontaneous.csv" : "native-prompted-regression.csv"),
-                "origin,heard,recognized,selected,motor_started,outcome,contacts,observed_feedback,display_text_length,spontaneous,visible\n" +
-                $"{expression.LastDisposition},{choice.Heard},{choice.Recognized},{choice.Selected},{choice.Started},{app.LastManipulation("daughter")},{contacts},{expression.ReceivedFeedbackCount},{speech.Text.Length},{expression.PendingSpontaneous},{choice.Visible}\n");
+                "origin,heard,recognized,selected,motor_started,outcome,contacts,observed_feedback,display_text_length,spontaneous,visible,response_evidence,sender_visible_samples\n" +
+                $"{expression.LastDisposition},{choice.Heard},{choice.Recognized},{choice.Selected},{choice.Started},{app.LastManipulation("daughter")},{contacts},{expression.ReceivedFeedbackCount},{speech.Text.Length},{expression.PendingSpontaneous},{choice.Visible},{expression.ResponseEvidence},{expression.VisibleResponseSamples}\n");
             Assert.AreEqual(spontaneous, expression.PendingSpontaneous);
             Assert.AreEqual(FamilySeats.Son, speech.SpeakerSeat, "The utterance must originate from Arthur.");
             Assert.AreEqual("", speech.Text, "No Mentor-authored transcript should route the communication.");

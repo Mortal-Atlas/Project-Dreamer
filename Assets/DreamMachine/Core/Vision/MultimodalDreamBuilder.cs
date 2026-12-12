@@ -111,6 +111,7 @@ namespace DreamMachine.Vision
         public DreamApproach Approach;
         public uint ImaginedVocalForm;
         public byte[] ImaginedAcousticTokens = Array.Empty<byte>();
+        public SensoryFeatureCue? ImaginedSketch;
 
         public DreamSequenceFrame Clone()
         {
@@ -140,7 +141,8 @@ namespace DreamMachine.Vision
             { "frag", IsFragmented },
             { "approach", Approach?.ToData() },
             { "imaginedVocalForm", ImaginedVocalForm.ToString(CultureInfo.InvariantCulture) },
-            { "imaginedAcousticTokens", Convert.ToBase64String(ImaginedAcousticTokens) }
+            { "imaginedAcousticTokens", Convert.ToBase64String(ImaginedAcousticTokens) },
+            { "imaginedSketch", ImaginedSketch.HasValue ? ExpressiveDevelopment.CueData(ImaginedSketch.Value) : null }
         };
 
         public static DreamSequenceFrame FromData(Dictionary<string, object> d)
@@ -170,6 +172,8 @@ namespace DreamMachine.Vision
                 uint.TryParse(MiniJson.AsString(vocal), out f.ImaginedVocalForm);
             if (d.TryGetValue("imaginedAcousticTokens", out var sounds))
                 f.ImaginedAcousticTokens = Convert.FromBase64String(MiniJson.AsString(sounds));
+            if (d.TryGetValue("imaginedSketch", out var sketch) && sketch != null)
+                f.ImaginedSketch = ExpressiveDevelopment.ReadCue(sketch);
             return f;
         }
     }
@@ -359,6 +363,15 @@ namespace DreamMachine.Vision
             int f = session.ConstructedFrames.Count;
             DreamSequenceFrame frame = BuildSingleDreamFrame(individual, canvas, candidates, wetDecoded, session.SequenceId, f, currentSimMs, session.IsFragmented);
             frame.AvailableAtMs = session.NextFrameAvailableAtMs;
+            if (f == 1 && individual.Sketch.ProposalTick >= 0)
+            {
+                frame.ImaginedSketch = individual.Sketch.Possibility;
+                if (!frame.SourceMemoryIds.Contains(individual.Sketch.FirstSource))
+                    frame.SourceMemoryIds.Add(individual.Sketch.FirstSource);
+                if (!frame.SourceMemoryIds.Contains(individual.Sketch.SecondSource))
+                    frame.SourceMemoryIds.Add(individual.Sketch.SecondSource);
+                frame.ProprioceptiveRehearsal = "Rehearsed a remembered drawing possibility";
+            }
             if (f == 0)
                 frame.Approach = DreamApproach.Begin(canvas);
             else if (session.ConstructedFrames[f - 1].Approach is DreamApproach previous)

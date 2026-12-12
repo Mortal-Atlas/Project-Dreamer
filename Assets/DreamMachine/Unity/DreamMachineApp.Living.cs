@@ -33,6 +33,7 @@ namespace DreamMachine.UnityBridge
         readonly bool[] _learnerWasSleeping = new bool[4];
         readonly int[] _forcedMentorSeat = { -1, -1 };
         readonly List<FurnitureObstacle> _furnitureObstacles = new List<FurnitureObstacle>();
+        readonly Transform[] _drawingSheets = new Transform[2];
 
         public IReadOnlyList<FurnitureObstacle> FurnitureObstacles => _furnitureObstacles;
 
@@ -76,6 +77,14 @@ namespace DreamMachine.UnityBridge
             root.SetParent(transform, false);
             // These surfaces tile the same top of the Ground collider without overlapping.
             Piece(root, PrimitiveType.Cube, "Floor", new Vector3(0f, -.10f, 1.2f), new Vector3(8.4f, .20f, 7.4f), "#C4A574");
+            for (int slot = 0; slot < _drawingSheets.Length; slot++)
+            {
+                Vector3 position = new Vector3(slot == 0 ? -.45f : .45f, .009f, 1.87f);
+                _drawingSheets[slot] = Piece(root, PrimitiveType.Cube, "Drawing paper", position,
+                    new Vector3(.32f, .004f, .25f), "#F9F5E2");
+                Piece(root, PrimitiveType.Cylinder, "Wax drawing stick", position + new Vector3(.19f, .012f, 0f),
+                    new Vector3(.014f, .045f, .014f), "#5E453C").localRotation = Quaternion.Euler(90f, 0f, 0f);
+            }
             Piece(root, PrimitiveType.Cube, "West yard", new Vector3(-10.1f, -.10f, 0f), new Vector3(11.8f, .20f, 32f), "#5C7A54");
             Piece(root, PrimitiveType.Cube, "East yard", new Vector3(10.1f, -.10f, 0f), new Vector3(11.8f, .20f, 32f), "#5C7A54");
             Piece(root, PrimitiveType.Cube, "South yard", new Vector3(0f, -.10f, -9.25f), new Vector3(8.4f, .20f, 13.5f), "#5C7A54");

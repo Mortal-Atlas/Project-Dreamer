@@ -41,6 +41,7 @@ namespace DreamMachine.Sim
             {
                 state.Intention.Notice(source, cue, TickCount);
                 state.Intention.PracticedReach();
+                state.Sketch.Observe(source, cue);
             }
             return true;
         }
