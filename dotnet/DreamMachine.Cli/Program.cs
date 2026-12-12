@@ -72,6 +72,8 @@ namespace DreamMachine.Cli
                         return Brian2ClosedLoopCommand.Run(args[i + 1], args[i + 2], args[i + 3]);
                     if (args[i] == "--lifetime-study" && i + 2 < args.Length)
                         return LifetimeStudyCommand.Run(args[i + 1], int.Parse(args[i + 2]));
+                    if (args[i] == "--grounded-object-audit" && i + 2 < args.Length)
+                        return GroundedObjectAuditCommand.Run(args[i + 1], args[i + 2]);
                     if (args[i] == "--experience-storage" && i + 3 < args.Length)
                         return ExperienceStorageCommand.Run(args[i + 1], args[i + 2], int.Parse(args[i + 3]));
                     if (args[i] == "--inspect-legacy-outing" && i + 1 < args.Length)

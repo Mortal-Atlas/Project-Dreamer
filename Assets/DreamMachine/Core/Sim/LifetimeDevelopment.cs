@@ -11,6 +11,7 @@ namespace DreamMachine.Sim
     {
         const int TeachingInterval = 8;
         readonly int[] _pendingWitness = { -1, -1 };
+        readonly int[] _revisitWitness = { -1, -1 };
         readonly int[] _lastConsolidatedDay = { -1, -1 };
         int _observedThrough;
         public int EducationWindows { get; private set; }
@@ -58,27 +59,35 @@ namespace DreamMachine.Sim
                     return;
 
                 int witness = _pendingWitness[slot];
+                if (witness >= 0 && world.TickCount - home.Experience(witness).Tick > 100)
+                    witness = _pendingWitness[slot] = -1;
+                bool revisit = followUp.PracticeDue && _revisitWitness[slot] >= 0;
+                if (revisit) witness = _revisitWitness[slot];
                 if (witness < 0) continue;
                 var evidence = home.Experience(witness);
-                if (world.TickCount - evidence.Tick > 100)
-                {
-                    _pendingWitness[slot] = -1;
-                    continue;
-                }
-                int mentor = home.Experience(evidence.Source).Actor;
-                if (!home.TryAttendTeaching(seat, mentor, evidence.Target)) continue;
-                _pendingWitness[slot] = -1;
                 if (!TryConcept(evidence.Target, out var word, out var cue)) continue;
-                var source = home.ReadPerson(mentor);
                 uint form = PhonemeWordCodec.ComputeWordSignature(word);
-                int before = learner.State.Lexicon.FindBySignature(form)?.CoOccurrences ?? 0;
+                var previous = learner.State.Lexicon.FindBySignature(form);
+                if (revisit && (word != followUp.Concept || (previous != null && world.TickCount - previous.LastSeenTick < 100)))
+                    continue;
+                int mentor = home.Experience(evidence.Source).Actor;
+                if (!home.TryAttendTeaching(seat, mentor, evidence.Target))
+                {
+                    int otherMentor = 1 - mentor;
+                    if (!revisit || !home.TryAttendTeaching(seat, otherMentor, evidence.Target)) continue;
+                    mentor = otherMentor;
+                }
+                if (!revisit) _pendingWitness[slot] = -1;
+                var source = home.ReadPerson(mentor);
+                int before = previous?.CoOccurrences ?? 0;
                 world.SpeakHouseholdUtterance(mentor, seat, UtteranceKind.MentorToLearner, SpeechProsody.Descriptive,
                     word, cue, speakerX: source.X, speakerZ: source.Z, listenerX: current.X, listenerZ: current.Z);
                 if ((learner.State.Lexicon.FindBySignature(form)?.CoOccurrences ?? 0) > before)
                 {
                     followUp.ObserveTeaching(word, evidence.Target, world.DayIndex);
+                    if (followUp.Concept == word) _revisitWitness[slot] = witness;
                     learner.State.Library.AppendExperience($"lifetime:lesson:{word}", "Attended to a named demonstrated object",
-                        $"household witness {witness}, demonstration {evidence.Source}, mentor {mentor}",
+                        $"household witness {witness}, demonstration {evidence.Source}, mentor {mentor}, revisit {revisit}",
                         .65f, world.TickCount, "lifetime-witnessed-lesson");
                     GroundedLessons++;
                 }
@@ -152,9 +161,10 @@ namespace DreamMachine.Sim
             writer.Write(GroundedLessons);
             writer.Write(DelayedChecks);
             foreach (int day in _lastConsolidatedDay) writer.Write(day);
+            foreach (int witness in _revisitWitness) writer.Write(witness);
         }
 
-        internal static LifetimeDevelopment Read(BinaryReader reader, HouseholdLife home, bool storedSleep)
+        internal static LifetimeDevelopment Read(BinaryReader reader, HouseholdLife home, bool storedSleep, bool storedRevisit)
         {
             var state = new LifetimeDevelopment { _observedThrough = reader.ReadInt32() };
             for (int i = 0; i < state._pendingWitness.Length; i++) state._pendingWitness[i] = reader.ReadInt32();
@@ -164,8 +174,11 @@ namespace DreamMachine.Sim
             state.DelayedChecks = reader.ReadInt32();
             if (storedSleep)
                 for (int i = 0; i < state._lastConsolidatedDay.Length; i++) state._lastConsolidatedDay[i] = reader.ReadInt32();
+            if (storedRevisit)
+                for (int i = 0; i < state._revisitWitness.Length; i++) state._revisitWitness[i] = reader.ReadInt32();
             if (home == null || state._observedThrough < 0 || state._observedThrough > home.ExperienceCount ||
-                Array.Exists(state._pendingWitness, index => index < -1 || index >= state._observedThrough))
+                Array.Exists(state._pendingWitness, index => index < -1 || index >= state._observedThrough) ||
+                Array.Exists(state._revisitWitness, index => index < -1 || index >= state._observedThrough))
                 throw new InvalidDataException("Invalid lifetime evidence cursor.");
             return state;
         }
