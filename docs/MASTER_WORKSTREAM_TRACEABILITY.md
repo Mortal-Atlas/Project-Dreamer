@@ -2,6 +2,17 @@
 
 This register reconciles the November 27, 2026 *Project Dreamer — Master Development Specification* M01–M46 with implementation through H13. The audit compares the governing volume, conversation crosswalk and archived specifications to current source, executable paths and published evidence. The older v348 and original Phase II requirements remain in the specification archive. Their engineering numbers and the conversation crosswalk have separate meanings. The [existing requirement register](REQUIREMENTS_TRACEABILITY.md) retains detailed tests and older numbering. Status describes present evidence at the stated scope. Verified means the named capability met a documented test. Broader acceptance gates still apply. The [Minimum Viable Squire register](MINIMUM_VIABLE_SQUIRE.md) contains shared dependencies, deferred work and implementation order.
 
+## Cognitive Development Milestone VIII-F status
+
+| Workstream | Implementation and evidence | Outstanding |
+| --- | --- | --- |
+| Active attention and uncertain object continuity | Workshop diagnostics distinguish geometric visibility, RGB track availability and confidence, selected track, duration, angular gaze error, working attention and native reach admission. The first-person view shows captured optical direction and labels the current research readout. | Improve reidentification and calibrated attention reacquisition across posture changes. Measure stationarity, slow motion, occlusion, sound, Mentor demonstration and familiarity in matched opportunities. |
+| Somatic attention and action | Actual palm contact can bias adaptive eye orientation through an anatomical contact point and present pose. The cue expires, respects care and ongoing sustained attention, and leaves object identity and reach admission to current sensory evidence. | Track tactile source through recognized object, intentional inspection, exploration and independent action. Expand modality-specific arbitration to auditory, proprioceptive and interoceptive evidence, with expressive and autobiographical provenance. |
+| Localized tissue and physical control | Three small physical contact cells extend the existing compression mechanism in an isolated assay, with force distribution, nominal engaged area, platen friction reaction and recovery measured per material. | Mount validated cells on the articulated hand, measure local shear and cost, and extend collision constraints beyond the palm. Compare native grip stability and unintended release under fixed, reactive, adaptive, memory-disabled and somatic-disabled conditions. |
+| Acquired motor competence, memory and dreaming | Earlier measured contact, short-term grip regulation and tactile reconstruction remain sourced separately. | Same-code early and late physical learning checkpoints with held-out transfer and expression. Test contact-memory provenance and waking consequences against shuffled and disabled reconstructions. The thirty-day gate remains closed. |
+
+[Continuation and verification](CONTINUATION_CHECKPOINT.md#cognitive-development-milestone-viii-f)
+
 ## Cognitive Development Milestone VIII-E status
 
 | Workstream | Implementation and evidence | Outstanding |
