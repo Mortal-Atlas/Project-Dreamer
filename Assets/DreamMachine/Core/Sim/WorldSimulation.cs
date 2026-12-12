@@ -1052,6 +1052,7 @@ namespace DreamMachine.Sim
             }
             SimSeconds += Dt;
             TickCount++;
+            if (TickCount % 10 == 0) SampleSomaticPhysiology();
             DayNightPacing.Step(Dt, this);
             int day = DayIndex;
             if (day != _lastLoggedDay)

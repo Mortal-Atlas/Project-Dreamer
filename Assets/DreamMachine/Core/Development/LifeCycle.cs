@@ -87,6 +87,7 @@ namespace DreamMachine.Development
         public TeachingFollowUp Education = new TeachingFollowUp();
         public SkinMoisture Moisture = new SkinMoisture();
         public GroundedObjectAttention ObjectAttention = new GroundedObjectAttention();
+        public SomaticField Somatic;
         public LearnerCompetenceTracker Competence = new LearnerCompetenceTracker();
         public AdaptiveDevelopmentState Development = new AdaptiveDevelopmentState();
         public ComfortAttachmentMemory Attachment = new ComfortAttachmentMemory();
@@ -335,6 +336,7 @@ namespace DreamMachine.Development
             if (Education.Exposures > 0) snapshot["education"] = Education.ToData();
             if (Moisture.ActivePatches > 0) snapshot["skinMoisture"] = Moisture.ToData();
             if (ObjectAttention.LastTick >= 0) snapshot["objectAttention"] = ObjectAttention.ToData();
+            if (Somatic != null) snapshot["somatic"] = Somatic.ToData();
             if (MentalCanvas != null) snapshot["mentalCanvas"] = MentalCanvas.ToData();
             if (ExperienceQueue != null) snapshot["experienceQueue"] = ExperienceQueue.ToData();
             if (ActiveDreamSession != null) snapshot["activeDreamSession"] = ActiveDreamSession.ToData();
@@ -395,6 +397,8 @@ namespace DreamMachine.Development
                 state.Moisture.Restore(moisture);
             if (data.TryGetValue("objectAttention", out object objectAttention) && objectAttention != null)
                 state.ObjectAttention = GroundedObjectAttention.FromData(MiniJson.AsObject(objectAttention));
+            if (data.TryGetValue("somatic", out var somatic) && somatic != null)
+                state.Somatic = SomaticField.FromData(somatic);
             if (data.ContainsKey("competence") && data["competence"] != null) state.Competence.LoadData(MiniJson.AsObject(data["competence"]));
             state.Development.InitializeFromSeed(state.BirthSeed);
             if (data.ContainsKey("development") && data["development"] != null) state.Development.LoadData(MiniJson.AsObject(data["development"]));

@@ -19,6 +19,43 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void SomaticStreamsRetainAnatomyAndOriginThroughBatchedCheckpointContinuation()
+        {
+            var world = CreateWorld();
+            var child = world.Find("son");
+            var field = child.State.Somatic = new SomaticField();
+            int left = SomaticSite.Skin(BodySegment.LeftHand, 3);
+            int right = SomaticSite.Skin(BodySegment.RightHand, 3);
+            Assert.AreNotEqual(left, right);
+            Assert.AreEqual("LeftHand patch 3", SomaticSite.Describe(left));
+            for (int tick = 1; tick <= 40; tick++)
+            {
+                world.Tick();
+                Assert.IsTrue(field.Record(left, SomaticChannel.NormalForce, world.CoordinateMilliseconds, tick * .1f,
+                    0f, .02f, .9f, SomaticSource.PalmCollision));
+            }
+            Assert.IsFalse(field.Record(left, SomaticChannel.NormalForce, 50, 7f, 0f, .02f, 1f, SomaticSource.PalmCollision));
+            Assert.AreEqual(24, field.Trace(left, SomaticChannel.NormalForce).Count);
+            Assert.AreEqual(850L, field.Trace(left, SomaticChannel.NormalForce)[0].Milliseconds);
+            Assert.AreEqual(0, field.Trace(right, SomaticChannel.NormalForce).Count);
+            Assert.IsTrue(field.Record(right, SomaticChannel.Wetness, world.CoordinateMilliseconds, .8f, 0f, .3f, .5f,
+                SomaticSource.Dream));
+            Assert.IsTrue(field.Record(left, SomaticChannel.NormalForce, world.CoordinateMilliseconds, .4f, 0f, .3f, .5f,
+                SomaticSource.Recall));
+            Assert.AreEqual(0f, child.State.Moisture.WetnessOf(BodySegment.RightHand));
+            Assert.AreEqual(0, field.Trace(right, SomaticChannel.Wetness).Count);
+            Assert.AreEqual(1, field.Trace(right, SomaticChannel.Wetness, SomaticOrigin.Imagined).Count);
+            byte[] checkpoint = world.CaptureCheckpoint();
+            var restored = WorldSimulation.RestoreCheckpoint(checkpoint);
+            CollectionAssert.AreEqual(checkpoint, restored.CaptureCheckpoint());
+            var fixedStep = WorldSimulation.RestoreCheckpoint(checkpoint);
+            for (int i = 0; i < 20; i++) fixedStep.Tick();
+            restored.RunTicks(20);
+            CollectionAssert.AreEqual(fixedStep.CaptureCheckpoint(), restored.CaptureCheckpoint());
+            Assert.AreEqual(6, restored.Find("son").State.Somatic.Trace(SomaticSite.Heart, SomaticChannel.HeartRate).Count);
+        }
+
+        [Test]
         public void ObjectLearningRequiresSustainedAttentionAndPersistsItsGrounding()
         {
             var world = CreateWorld();

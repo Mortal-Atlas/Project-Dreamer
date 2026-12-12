@@ -8,6 +8,29 @@ namespace DreamMachine.Sim
 {
     public sealed partial class WorldSimulation
     {
+        void SampleSomaticPhysiology()
+        {
+            foreach (var child in Children)
+            {
+                var field = child.State.Somatic;
+                if (field == null) continue;
+                var body = child.Body;
+                long time = CoordinateMilliseconds;
+                const Body.SomaticSource source = Body.SomaticSource.Physiology;
+                field.Record(Body.SomaticSite.Heart, Body.SomaticChannel.HeartRate, time, body.HeartRate,
+                    body.RestingHeartRate, .5f, 1f, source);
+                field.Record(Body.SomaticSite.Lungs, Body.SomaticChannel.BreathRate, time, body.BreathingRate,
+                    body.RestingBreathRate, .5f, 1f, source);
+                field.Record(Body.SomaticSite.MuscleSystem, Body.SomaticChannel.MotorActivation, time,
+                    body.MeanActivation, 0f, .5f, 1f, source);
+                field.Record(Body.SomaticSite.MuscleSystem, Body.SomaticChannel.Fatigue, time,
+                    body.MeanFatigue, 0f, .5f, 1f, source);
+                if (Home != null && GetInfantState(child.Spec.Id) is InfantState infant)
+                    field.Record(Body.SomaticSite.Interoception, Body.SomaticChannel.Discomfort, time,
+                        infant.Discomfort, 0f, .5f, 1f, source);
+            }
+        }
+
         public bool ObserveObjectAttention(int seat, int track, in ObjectPercept percept, float alignment)
         {
             var state = ExpressionChild(seat)?.State;
