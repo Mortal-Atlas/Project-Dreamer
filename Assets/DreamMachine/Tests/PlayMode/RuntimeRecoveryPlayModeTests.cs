@@ -4582,9 +4582,18 @@ namespace DreamMachine.PlayModeTests
                 }
             }
 
-            Assert.IsTrue(left, "The family never left home.");
-            Assert.IsTrue(town, "The family never reached the store or playground.");
-            Assert.IsTrue(returned, "The family did not return home with a completed outing.");
+            var director = sim.Skeleton.Outing;
+            var travel = sim.Skeleton.Travel;
+            string trace = System.FormattableString.Invariant(
+                $"tick={sim.TickCount} seconds={sim.SimSeconds:F2} phase={director.Phase} place={travel.Place} floor-pending={director.NativeFloorPlayPending} hold={travel.HeldSeconds:F2} reason={director.Reason}");
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-d"));
+            Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(output, "ordinary-outing-result.txt"),
+                $"{trace}\nleft={left}, town={town}, returned={returned}, minimum learner z={minLearnerZ}\n" +
+                string.Join("\n", director.Log));
+            Assert.IsTrue(left, "The family never left home. " + trace);
+            Assert.IsTrue(town, "The family never reached the store or playground. " + trace);
+            Assert.IsTrue(returned, "The family did not return home with a completed outing. " + trace);
             Assert.IsNotNull(sim.Find("son").State.Library.GetOrNull("outing:return:day0"),
                 "The return was not written into Library III.");
             Assert.Less(minLearnerZ, -3f, "Learners were not carried out the south door. minZ=" + minLearnerZ);
