@@ -181,6 +181,16 @@ namespace DreamMachine.UnityBridge
                         $"Articulated {expression.ArticulatedCount}. Observed responses {expression.ReceivedFeedbackCount}." +
                         $"\nLatest intention source {expression.SourceMemoryId}. Disposition {expression.LastDisposition}.";
                     body += $"\nResponse evidence {expression.ResponseEvidence}. Visible audience samples {expression.VisibleResponseSamples}.";
+                    var reflection = expression.Reflection;
+                    if (reflection.Outcome != ResponseEvidence.None)
+                    {
+                        body += FormattableString.Invariant(
+                            $"\nExchange strategy {reflection.Strategy}. Expected matching response {reflection.PredictedMatch:P0}.");
+                        if (reflection.Evidence.Length > 0) body += $" Observed evidence {reflection.Evidence}.";
+                        if (reflection.ScoredPredictions > 0)
+                            body += FormattableString.Invariant(
+                                $"\nMean squared response error {reflection.MeanSquaredError:0.000} across {reflection.ScoredPredictions} observed choices.");
+                    }
                 }
                 var intention = child.State.Intention;
                 if (intention.HasEvidence)
