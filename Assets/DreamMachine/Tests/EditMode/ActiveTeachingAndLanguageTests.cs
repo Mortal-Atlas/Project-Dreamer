@@ -19,6 +19,27 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void CompressedExperienceKeepsChronologicalAppendicesAndProtectedFailures()
+        {
+            var world = CreateWorld();
+            world.EnableLifetimeDevelopment();
+            var history = world.Find("son").State.Library;
+            for (int i = 0; i < 30; i++)
+                history.AppendExperience("lifetime:lesson:card", "Attended to a named demonstrated object",
+                    $"household witness {i}, demonstration {i + 2}, mentor 0", .5f, i, "lifetime-witnessed-lesson");
+            history.AppendExperience("failure", "Did not complete the attempt", "The unexpected surface defeated the grip",
+                .8f, 31, "significant-failure");
+            byte[] original = world.CaptureCheckpoint();
+            foreach (var mode in new[] { ExperienceStorage.Selective, ExperienceStorage.Uniform })
+            {
+                byte[] stored = world.CaptureCheckpoint(mode);
+                Assert.Less(stored.Length, original.Length);
+                var restored = WorldSimulation.RestoreCheckpoint(stored);
+                CollectionAssert.AreEqual(original, restored.CaptureCheckpoint());
+            }
+        }
+
+        [Test]
         public void LifetimeBatchesPreserveTheFixedTickStateAndEducationCursor()
         {
             var world = CreateWorld();

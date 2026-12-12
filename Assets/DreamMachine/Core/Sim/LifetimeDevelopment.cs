@@ -11,6 +11,7 @@ namespace DreamMachine.Sim
     {
         const int TeachingInterval = 8;
         readonly int[] _pendingWitness = { -1, -1 };
+        readonly int[] _lastConsolidatedDay = { -1, -1 };
         int _observedThrough;
         public int EducationWindows { get; private set; }
         public int WitnessedOpportunities { get; private set; }
@@ -21,6 +22,16 @@ namespace DreamMachine.Sim
         {
             var home = world.Home;
             if (!home.UsesKinematicReference || world.TickCount % TeachingInterval != 0) return;
+            if (world.IsNight && !world.DayNightPacing.Enabled)
+            {
+                for (int seat = FamilySeats.Son; seat < FamilySeats.Count; seat++)
+                {
+                    int slot = seat - FamilySeats.Son;
+                    if (_lastConsolidatedDay[slot] == world.DayIndex || home.ReadPerson(seat).SleepStage != SleepStage.Sleeping)
+                        continue;
+                    if (world.ConsolidateIndividualNight(home.PersonId(seat))) _lastConsolidatedDay[slot] = world.DayIndex;
+                }
+            }
             while (_observedThrough < home.ExperienceCount)
             {
                 int index = _observedThrough++;
@@ -116,7 +127,7 @@ namespace DreamMachine.Sim
             return true;
         }
 
-        static bool TryConcept(int item, out string word, out SensoryFeatureCue cue)
+        internal static bool TryConcept(int item, out string word, out SensoryFeatureCue cue)
         {
             // Perceptual approximations of the existing household materials in the headless reference.
             (word, cue) = item switch
@@ -138,9 +149,10 @@ namespace DreamMachine.Sim
             writer.Write(WitnessedOpportunities);
             writer.Write(GroundedLessons);
             writer.Write(DelayedChecks);
+            foreach (int day in _lastConsolidatedDay) writer.Write(day);
         }
 
-        internal static LifetimeDevelopment Read(BinaryReader reader, HouseholdLife home)
+        internal static LifetimeDevelopment Read(BinaryReader reader, HouseholdLife home, bool storedSleep)
         {
             var state = new LifetimeDevelopment { _observedThrough = reader.ReadInt32() };
             for (int i = 0; i < state._pendingWitness.Length; i++) state._pendingWitness[i] = reader.ReadInt32();
@@ -148,6 +160,8 @@ namespace DreamMachine.Sim
             state.WitnessedOpportunities = reader.ReadInt32();
             state.GroundedLessons = reader.ReadInt32();
             state.DelayedChecks = reader.ReadInt32();
+            if (storedSleep)
+                for (int i = 0; i < state._lastConsolidatedDay.Length; i++) state._lastConsolidatedDay[i] = reader.ReadInt32();
             if (home == null || state._observedThrough < 0 || state._observedThrough > home.ExperienceCount ||
                 Array.Exists(state._pendingWitness, index => index < -1 || index >= state._observedThrough))
                 throw new InvalidDataException("Invalid lifetime evidence cursor.");

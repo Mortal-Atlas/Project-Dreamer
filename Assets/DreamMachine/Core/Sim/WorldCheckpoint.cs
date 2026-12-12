@@ -44,6 +44,7 @@ namespace DreamMachine.Sim
         const uint S612TrailerMagic = 0x32313653u; // "S612"
         const uint VocalConditionTrailerMagic = 0x564F434Cu; // "VOCL"
         const uint LifetimeTrailerMagic = 0x4546494Cu; // "LIFE"
+        const uint LifetimeSleepTrailerMagic = 0x3246494Cu; // "LIF2"
         readonly System.Collections.Generic.List<ResearchIntervention> _interventions =
             new System.Collections.Generic.List<ResearchIntervention>();
 
@@ -62,7 +63,9 @@ namespace DreamMachine.Sim
             return child;
         }
 
-        public byte[] CaptureCheckpoint()
+        public byte[] CaptureCheckpoint() => CaptureCheckpoint(ExperienceStorage.Full);
+
+        public byte[] CaptureCheckpoint(ExperienceStorage experienceStorage)
         {
             if (PhysicalPractice?.AttemptRunning == true || Home?.BallTransferRunning == true || Home?.ActiveLookRunning == true)
                 throw new InvalidDataException("Wait for the supported physical interaction to finish before saving.");
@@ -94,7 +97,9 @@ namespace DreamMachine.Sim
             Elements.WriteCheckpoint(writer);
             foreach (SimChild child in Children)
             {
-                writer.Write(MiniJson.Stringify(child.State.ToData(includeAllObservations: true)));
+                var snapshot = child.State.ToData(includeAllObservations: true);
+                ExperienceCheckpointStorage.Pack(snapshot, experienceStorage);
+                writer.Write(MiniJson.Stringify(snapshot));
                 writer.Write((int)child.Mind.Condition);
                 writer.Write(child.X);
                 writer.Write(child.Z);
@@ -168,7 +173,7 @@ namespace DreamMachine.Sim
             }
             if (Lifetime != null)
             {
-                writer.Write(LifetimeTrailerMagic);
+                writer.Write(LifetimeSleepTrailerMagic);
                 Lifetime.Write(writer);
             }
             byte[] bytes = payload.ToArray();
@@ -233,8 +238,8 @@ namespace DreamMachine.Sim
                         world.Conversation.ReadCheckpoint(payload);
                     else if (maybeMagic == S612TrailerMagic)
                         world.ReadS612Trailer(payload);
-                    else if (maybeMagic == LifetimeTrailerMagic)
-                        world.Lifetime = LifetimeDevelopment.Read(payload, world.Home);
+                    else if (maybeMagic == LifetimeTrailerMagic || maybeMagic == LifetimeSleepTrailerMagic)
+                        world.Lifetime = LifetimeDevelopment.Read(payload, world.Home, maybeMagic == LifetimeSleepTrailerMagic);
                     else if (maybeMagic == VocalConditionTrailerMagic)
                     {
                         if (world.Skeleton == null) throw new InvalidDataException("Missing vocal anatomy.");

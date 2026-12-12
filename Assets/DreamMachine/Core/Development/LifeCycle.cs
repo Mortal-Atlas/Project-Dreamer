@@ -344,6 +344,7 @@ namespace DreamMachine.Development
         public static AgentPersistentState FromJson(string json, bool beginNewSession)
         {
             var data = MiniJson.AsObject(MiniJson.Parse(json));
+            ExperienceCheckpointStorage.Unpack(data);
             if (data.TryGetValue("anatomyVersion", out object anatomyVersion) &&
                 MiniJson.AsInt(anatomyVersion) != HumanoidAnatomy.GeneratorVersion)
                 throw new System.FormatException("Unsupported humanoid anatomy generator version.");
