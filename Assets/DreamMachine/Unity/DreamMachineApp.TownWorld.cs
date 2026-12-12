@@ -73,6 +73,7 @@ namespace DreamMachine.UnityBridge
             BuildTownCenterSector(_townRoot);
             BuildGroceryStoreSector(_townRoot);
             BuildPlaygroundSector(_townRoot);
+            BuildParkWater(_townRoot);
             BuildLibrarySector(_townRoot);
             BuildSchoolSector(_townRoot);
             PopulateBattleSummonerTreesAndRocks(_townRoot);
@@ -627,7 +628,8 @@ namespace DreamMachine.UnityBridge
                     SpeechSequence = _sim?.Conversation != null ? _sim.Conversation.LastUtterance.SequenceId : 0,
                     SpeechGeneration = _mentorSpeech != null ? _mentorSpeech.Queue.SessionGeneration : 1,
                     InventoryData = TownActivities.Inventory.ToData(),
-                    AdaptiveLeaf = _adaptiveTownLeaf?.Capture()
+                    AdaptiveLeaf = _adaptiveTownLeaf?.Capture(),
+                    ParkLeaf = _parkLeaf?.Capture()
                 };
 
                 for (int i = 0; i < WorldLocations.All.Count; i++)
@@ -709,6 +711,7 @@ namespace DreamMachine.UnityBridge
             _outingDwell = validated.OutingDwell;
             TownActivities.Inventory.LoadData(validated.InventoryData);
             _adaptiveTownLeaf?.Restore(validated.AdaptiveLeaf);
+            _parkLeaf?.Restore(validated.ParkLeaf);
 
             for (int i = 0; i < validated.VisitedIds.Count; i++)
                 WorldLocations.MarkVisited(validated.VisitedIds[i]);

@@ -46,6 +46,7 @@ namespace DreamMachine.UnityBridge
             if (_remote != null && _remote.Active) return;
             ClearPracticeNative();
             _adaptiveTownLeaf?.Restore(null);
+            _parkLeaf?.Restore(null);
             if (_mentorSpeech != null) _mentorSpeech.StopAndClear();
             _sim = CreateFreshNewLifeSimulation();
             _pop = _sim.Population;

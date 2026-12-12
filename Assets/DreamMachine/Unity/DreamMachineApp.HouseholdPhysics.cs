@@ -247,6 +247,7 @@ namespace DreamMachine.UnityBridge
                 StepPeerResponseSensing();
                 StepSquireManipulation();
                 StepDrawingGrip();
+                StepPark(Time.fixedDeltaTime);
             }
         }
 

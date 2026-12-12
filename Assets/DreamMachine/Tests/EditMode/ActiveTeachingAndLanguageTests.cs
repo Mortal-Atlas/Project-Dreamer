@@ -19,6 +19,25 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void SharedParkWaveReversesTheCurrentAndWetSkinSurvivesRestore()
+        {
+            var world = CreateWorld();
+            float depth = ParkEnvironment.WetDepth(0, .01f, 0, 0);
+            Assert.Greater(depth, 0f);
+            Assert.AreEqual(0f, ParkEnvironment.WetDepth(2f, .01f, 0, 0));
+            var still = System.Numerics.Vector3.Zero;
+            Assert.Greater(ParkEnvironment.WaterAcceleration(depth, ParkEnvironment.Flow(0, 0), still).Z, 0f);
+            Assert.Less(ParkEnvironment.WaterAcceleration(depth, ParkEnvironment.Flow(0, MathF.PI / 2.7f), still).Z, 0f);
+            var skin = world.Find("son").State.Moisture;
+            for (int tick = 0; tick < 15; tick++) skin.Sample(BodySegment.LeftFoot, depth, 0f, .02f);
+            var saved = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint()).Find("son").State.Moisture;
+            Assert.AreEqual(skin.WetnessOf(BodySegment.LeftFoot), saved.WetnessOf(BodySegment.LeftFoot));
+            Assert.AreEqual(0f, saved.WetnessOf(BodySegment.RightFoot));
+            saved.Sample(BodySegment.LeftFoot, 0f, 1f, 1f);
+            Assert.Less(saved.WetnessOf(BodySegment.LeftFoot), skin.WetnessOf(BodySegment.LeftFoot));
+        }
+
+        [Test]
         public void LifetimeConsolidatesEachLegacyPhysiologicalNightOnce()
         {
             var world = CreateWorld();

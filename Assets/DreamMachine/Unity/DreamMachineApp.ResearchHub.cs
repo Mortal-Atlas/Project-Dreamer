@@ -173,6 +173,12 @@ namespace DreamMachine.UnityBridge
             if (page == "Practice")
             {
                 int slot = _sim.Home != null ? _sim.Home.FindPerson(child.Spec.Id) - FamilySeats.Son : -1;
+                body += FormattableString.Invariant(
+                    $"\nBiological age {child.Body.AgeDays:0.00} days. World day {_sim.DayIndex + 1}. Energy {child.Body.Energy:P0}.");
+                body += $"\nLived records {child.State.Library.Count}. Appendices {child.State.Library.AppendixCount}. " +
+                    $"Dream episodes {child.State.Dreams?.Episodes.Count ?? 0}. Native independent practice attempts {child.State.Competence.IndependentAttempts}.";
+                if (child.State.Moisture.ActivePatches > 0)
+                    body += $" Wet skin patches {child.State.Moisture.ActivePatches}.";
                 body += $"\nAcoustic associations {child.State.Lexicon.VocabularyCount}";
                 var expression = child.State.Expression;
                 if (expression.HasEvidence)

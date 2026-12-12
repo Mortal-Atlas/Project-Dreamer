@@ -156,6 +156,7 @@ namespace DreamMachine.UnityBridge
             UpdateMentorContacts(snap: false);
             StepSquireManipulation();
             StepDrawingGrip();
+            StepPark(dt);
             foreach (var sensor in _nativeSensors)
                 if (sensor != null && sensor.isActiveAndEnabled) sensor.StepContactAge();
             foreach (var driver in _nativeDrivers)
