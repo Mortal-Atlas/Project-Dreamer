@@ -11,7 +11,7 @@ namespace DreamMachine.UnityBridge
         HouseholdPropContact _grip;
         Func<float, float, float, bool> _deposit;
         Rigidbody _body;
-        float _lastContactTime = float.NegativeInfinity;
+        bool _continuousContact;
         Vector3 _lastPoint;
 
         public Vector3 TipPosition => _tip.bounds.center;
@@ -24,11 +24,15 @@ namespace DreamMachine.UnityBridge
             _deposit = deposit;
             _grip = grippableTool;
             _body = GetComponent<Rigidbody>();
-            _lastContactTime = float.NegativeInfinity;
+            _continuousContact = false;
         }
 
         void OnCollisionEnter(Collision collision) => SampleContact(collision);
         void OnCollisionStay(Collision collision) => SampleContact(collision);
+        void OnCollisionExit(Collision collision)
+        {
+            if (collision.collider == _paper) _continuousContact = false;
+        }
 
         void SampleContact(Collision collision)
         {
@@ -44,13 +48,9 @@ namespace DreamMachine.UnityBridge
                 Vector3 local = surface.InverseTransformPoint(contact.point) - _paper.center;
                 float x = local.x / _paper.size.x + .5f;
                 float y = local.z / _paper.size.z + .5f;
-                if (x < 0f || x > 1f || y < 0f || y > 1f ||
-                    local.y < _paper.size.y * .2f) continue;
-
-                float now = DreamMachineApp.HouseholdFixedTime;
-                bool continuous = now - _lastContactTime <= Time.fixedDeltaTime * 2.1f;
-                _lastContactTime = now;
-                if (!continuous) _lastPoint = contact.point;
+                if (x < 0f || x > 1f || y < 0f || y > 1f) continue;
+                if (!_continuousContact) _lastPoint = contact.point;
+                _continuousContact = true;
                 var travel = Vector3.ProjectOnPlane(contact.point - _lastPoint, surface.up);
                 var velocity = Vector3.ProjectOnPlane(_body.GetPointVelocity(contact.point), surface.up);
                 if (travel.sqrMagnitude < .0000014f || velocity.sqrMagnitude < .0001f) return;
