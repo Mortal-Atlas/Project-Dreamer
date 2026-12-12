@@ -71,6 +71,7 @@ namespace DreamMachine.UnityBridge
             var pages = Row(panel.transform, 0.86f, 0.93f);
             AddButton(pages, font, "Dream", () => Choose("Dream"));
             AddButton(pages, font, "Vision", () => Choose("Vision"));
+            AddButton(pages, font, "First person", () => Choose("First person"));
             AddButton(pages, font, "Chain", () => Choose("Chain"));
             AddButton(pages, font, "Libraries", () => Choose("Libraries"));
             AddButton(pages, font, "Canvas", () => Choose("Canvas"));
@@ -455,9 +456,16 @@ namespace DreamMachine.UnityBridge
             view.color = Color.white;
         }
 
-        public void SetFeatureMap(byte[] rgba, int width, int height, string empty = "No retained memory available")
+        public void SetFeatureMap(byte[] rgba, int width, int height, string empty = "No retained memory available",
+            bool replacePlayback = false)
         {
             if (_map == null) return;
+            if (replacePlayback && _player != null && !string.IsNullOrEmpty(_player.url))
+            {
+                _wantsPlay = _playWhenPrepared = false;
+                _player.Stop();
+                _player.url = "";
+            }
             if (_player != null && (_player.isPlaying || !string.IsNullOrEmpty(_player.url))) return;
             if (rgba == null || width <= 0 || height <= 0 || rgba.Length < width * height * 4)
             {

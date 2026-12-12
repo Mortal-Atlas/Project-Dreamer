@@ -155,6 +155,7 @@ namespace DreamMachine.UnityBridge
             foreach (Actor actor in _actors.Values)
             {
                 actor.ReachViewTick = -1;
+                actor.CapturedEyeTick = -1;
                 PersonSpec spec = _pop.Find(actor.Spec.Id);
                 if (spec != null) actor.Spec = spec;
                 SimChild child = _sim.Find(actor.Spec.Id);

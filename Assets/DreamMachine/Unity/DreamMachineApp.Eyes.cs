@@ -47,7 +47,6 @@ namespace DreamMachine.UnityBridge
         Texture2D _recalledKeyframeTex;
         Texture2D _imaginedPreviewTex;
         double _lastEyeCameraRenderMs;
-        int _lastCognitiveFeedTick = -1;
         ObservatoryChannel _observatoryChannel = ObservatoryChannel.LeftEye;
 
         public Camera RightEyeCamera => _rightEye;
@@ -388,10 +387,19 @@ namespace DreamMachine.UnityBridge
             {
                 ReadRetinaFromNaturalRt(_eye, _leftNaturalRt, _leftRetina, _leftDirect, head.rotation, tangent, _stereoBlitRt, leftOpen);
                 ReadRetinaFromNaturalRt(_rightEye, _rightNaturalRt, _rightRetina, _rightDirect, head.rotation, tangent, _stereoBlitRt, rightOpen);
-                if ((leftOpen || rightOpen) && (_lastCognitiveFeedTick != _sim.TickCount || remember))
+                if (remember && actor.CapturedEyeTick != _sim.TickCount)
                 {
-                    _lastCognitiveFeedTick = _sim.TickCount;
-                    FeedNaturalPerceptionToCognition(actor, leftOpen ? _leftNaturalRt : _rightNaturalRt, state);
+                    actor.CapturedEyeTick = _sim.TickCount;
+                    actor.CapturedLeftOpen = leftOpen;
+                    actor.CapturedRightOpen = rightOpen;
+                    actor.CapturedEyeOrigin = (leftOpen ? _eye : _rightEye).transform.position;
+                    actor.CapturedHeadForward = head.forward;
+                    actor.CapturedLeftEye ??= new byte[_leftDirect.Length];
+                    actor.CapturedRightEye ??= new byte[_rightDirect.Length];
+                    System.Array.Copy(_leftDirect, actor.CapturedLeftEye, _leftDirect.Length);
+                    System.Array.Copy(_rightDirect, actor.CapturedRightEye, _rightDirect.Length);
+                    if (leftOpen || rightOpen)
+                        FeedNaturalPerceptionToCognition(actor, leftOpen ? _leftNaturalRt : _rightNaturalRt, state);
                 }
             }
             finally
@@ -423,7 +431,7 @@ namespace DreamMachine.UnityBridge
                 if (seat >= 2)
                 {
                     TraceInquiry(seat, InquiryGate.Observation, details: System.FormattableString.Invariant(
-                        $"reference={(_stereo.RightReference ? "right" : "left")}; eyesOpen={state.LeftOpen}/{state.RightOpen}; fusion={_stereo.FusionConfidence:F3}"));
+                        $"reference={(_stereo.RightReference ? "right" : "left")}; eyesOpen={state.LeftOpen}/{state.RightOpen}; fusion={_stereo.FusionConfidence:F3}; eyeY={actor.CapturedEyeOrigin.y:F3}; gazeUp={actor.CapturedHeadForward.y:F3}; posture={_sim.GetInfantStateBySeat(seat)?.PostureMode}"));
                     if (memory.CameraModel.Tracks.Count == 0) TraceInquiry(seat, InquiryGate.NoTracks);
                     foreach (var track in memory.CameraModel.Tracks)
                     {

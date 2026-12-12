@@ -17,6 +17,7 @@ namespace DreamMachine.UnityBridge
         int _nativeStepsThisFrame;
         int _hubPerson;
         int _somaticStream;
+        int _firstPersonChannel;
         readonly byte[] _somaticGraph = new byte[160 * 72 * 4];
         static readonly string[] SomaticPivots =
         {
@@ -51,7 +52,7 @@ namespace DreamMachine.UnityBridge
             _hub.NextPerson = () =>
             {
                 if (_sim == null || _sim.Children.Count == 0) return;
-                _hubPerson = (_hubPerson + 1) % _sim.Children.Count;
+                SelectShellSeat(_shellSeat == FamilySeats.Son ? FamilySeats.Daughter : FamilySeats.Son);
                 RefreshResearchHub();
             };
             _hub.Probe = ProbeRenderBackend;
@@ -86,6 +87,12 @@ namespace DreamMachine.UnityBridge
             };
             _hub.NextObservatoryChannel = () =>
             {
+                if (_hub.Page == "First person")
+                {
+                    _firstPersonChannel = (_firstPersonChannel + 1) % 3;
+                    RefreshResearchHub();
+                    return;
+                }
                 if (_hub.Page == "Somatic")
                 {
                     _somaticStream++;
@@ -167,6 +174,11 @@ namespace DreamMachine.UnityBridge
             var selectedSpec = _pop != null ? _pop.Find(selectedId) : null;
             string selectedName = selectedSpec != null ? LivingName(selectedSpec) : selectedId;
             SimChild child = _sim.Find(selectedId);
+            if (_hub.Page == "First person")
+            {
+                RenderFirstPerson(selectedId, selectedName);
+                return;
+            }
             if (child == null)
             {
                 _hub.SetBody("Research workstation\n" + HouseholdShellText.Heading(selectedName, "Workstation", 0, 0, _sim.TickCount, "view", "No data yet"),
@@ -324,6 +336,31 @@ namespace DreamMachine.UnityBridge
             else if (grounded.Recalled != null) _hub.SetFeatureMap(grounded.Recalled.Rgba, grounded.Recalled.Width, grounded.Recalled.Height);
             else _hub.SetFeatureMap(null, 0, 0, status);
             _hub.LoadClip(LatestClip(child));
+        }
+
+        void RenderFirstPerson(string learnerId, string name)
+        {
+            _hub.SetDreamVisible(true, allowPlayback: false);
+            string title = "First person · " + name;
+            if (!_actors.TryGetValue(learnerId, out var actor) || actor.CapturedEyeTick < 0)
+            {
+                _hub.SetBody(title, "Select Arthur or Alice and let the simulation capture an eye sample.");
+                _hub.SetFeatureMap(null, 0, 0, "No captured eye sample", replacePlayback: true);
+                return;
+            }
+            bool open = _firstPersonChannel == 1 ? actor.CapturedLeftOpen : _firstPersonChannel == 2
+                ? actor.CapturedRightOpen : actor.CapturedLeftOpen || actor.CapturedRightOpen;
+            var pixels = _firstPersonChannel == 1 ? actor.CapturedLeftEye : _firstPersonChannel == 2
+                ? actor.CapturedRightEye : actor.ReachViewTick == actor.CapturedEyeTick ? actor.ReachRetina : null;
+            var eyes = actor.State.Ocular;
+            var tracks = actor.State.CameraModel;
+            string channel = _firstPersonChannel == 1 ? "Left optical capture" : _firstPersonChannel == 2
+                ? "Right optical capture" : "Processed retinal input";
+            float headElevation = Mathf.Asin(Mathf.Clamp(actor.CapturedHeadForward.y, -1f, 1f)) * Mathf.Rad2Deg;
+            _hub.SetBody(title, FormattableString.Invariant(
+                $"{channel}\nCaptured at {actor.CapturedEyeTick * WorldSimulation.Dt:F2} s · sample age {(_sim.TickCount - actor.CapturedEyeTick) * WorldSimulation.Dt:F2} s\nEye height {actor.CapturedEyeOrigin.y:F3} m · head elevation {headElevation:F1}°\nLeft {(actor.CapturedLeftOpen ? "open" : "closed")} · right {(actor.CapturedRightOpen ? "open" : "closed")}\nRecognized image tracks {tracks?.Tracks.Count ?? 0} · fixation {eyes?.FixationConfidence ?? 0f:P0}\nUse Next person to switch Squires and Channel to switch inputs."));
+            _hub.SetFeatureMap(open ? pixels : null, BinocularVision.Width, BinocularVision.Height,
+                open ? "No processed image admitted at this sample" : "Eye closed at this sample", replacePlayback: true);
         }
 
         void RenderSomaticTrace(SimChild child)

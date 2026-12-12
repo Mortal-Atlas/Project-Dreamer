@@ -54,6 +54,10 @@ namespace DreamMachine.UnityBridge
             public Quaternion ReachViewRotation;
             public int ReachViewTick = -1;
             public byte[] ReachRetina;
+            public byte[] CapturedLeftEye, CapturedRightEye;
+            public int CapturedEyeTick = -1;
+            public bool CapturedLeftOpen, CapturedRightOpen;
+            public Vector3 CapturedEyeOrigin, CapturedHeadForward;
             public Vector3 ReachViewOrigin;
             public Vector3 WorkshopSightPoint;
             public int WorkshopSightTick = -1;
