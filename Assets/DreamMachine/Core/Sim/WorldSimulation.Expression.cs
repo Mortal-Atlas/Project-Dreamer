@@ -24,6 +24,9 @@ namespace DreamMachine.Sim
 
     public sealed partial class WorldSimulation
     {
+        // Research control for the running fixture. Existing saves use the production default.
+        public ExchangeReflectionMode ExpressionReflectionMode { get; set; }
+
         SimChild ExpressionChild(int seat) =>
             seat >= FamilySeats.Son && seat < FamilySeats.Count ? Find(FamilySeats.Keys[seat]) : null;
 
@@ -58,8 +61,8 @@ namespace DreamMachine.Sim
             bool hasMemory = (state.LibraryMasks & LibraryAblationMask.MaskLibraryThree) == 0 &&
                 state.Library.GetOrNull(intent.Source) != null;
             var neural = state.HybridWetware?.ComputeReadout(TickCount);
-            var proposal = state.Expression.Plan(state.Lexicon, intent.Cue, neural?.ConfidenceDelta ?? 0f,
-                out _, out _, out float confidence);
+            var proposal = PlanExpression(state, listener, intent.Source, intent.Cue, intent.Repairing,
+                neural?.ConfidenceDelta ?? 0f, out _, out _, out float confidence, out _);
             bool available = peerAvailable && !Conversation.TryGetActive(SimSeconds, out _) &&
                 state.Expression.PendingUtterance == 0 &&
                 (state.Expression.LastOpportunityTick < 0 || TickCount - state.Expression.LastOpportunityTick >= 80);
@@ -105,6 +108,24 @@ namespace DreamMachine.Sim
             float sx, float sz, float lx, float lz, bool respectTurn = true) =>
             ExecuteExpression(speaker, listener, voiceAvailable, sx, sz, lx, lz, respectTurn, spontaneous: false);
 
+        ExpressionDisposition PlanExpression(AgentPersistentState state, int peer, string source, in SensoryFeatureCue cue,
+            bool repairing, float modulation, out uint form, out byte[] sounds, out float confidence, out ExchangeStrategy strategy)
+        {
+            var expression = state.Expression;
+            var reflection = expression.Reflection;
+            if (repairing && ExpressionReflectionMode == ExchangeReflectionMode.Adaptive &&
+                (state.LibraryMasks & (LibraryAblationMask.MaskLibraryTwo | LibraryAblationMask.MaskLibraryThree)) == 0 &&
+                reflection.CanDisambiguate(source, peer) && state.Library.GetOrNull(reflection.Evidence) != null &&
+                expression.TryDescribeDifference(state.Lexicon, cue, reflection.Form, expression.PendingCompanionSignature,
+                    reflection.ObservedAlternative, out form, out sounds, out confidence))
+            {
+                strategy = ExchangeStrategy.DescribeProperty;
+                return ExpressionDisposition.Articulated;
+            }
+            strategy = repairing ? ExchangeStrategy.RepeatDelivery : ExchangeStrategy.Initial;
+            return expression.Plan(state.Lexicon, cue, modulation, out form, out sounds, out confidence);
+        }
+
         HeardExpression ExecuteExpression(int speaker, int listener, bool voiceAvailable,
             float sx, float sz, float lx, float lz, bool respectTurn, bool spontaneous)
         {
@@ -129,6 +150,7 @@ namespace DreamMachine.Sim
             float availableAt = SimSeconds;
             uint[] heard = Array.Empty<uint>();
             bool repairing = spontaneous && state.Intention.Repairing;
+            ExchangeStrategy strategy = ExchangeStrategy.None;
             ExpressionDisposition disposition = ExpressionDisposition.Inhibited;
             if (canPlan)
             {
@@ -153,7 +175,8 @@ namespace DreamMachine.Sim
                             $"expression:{state.AgentId}:{TickCount}");
                     }
                     float modulation = state.HybridWetware?.ComputeReadout(TickCount).ConfidenceDelta ?? 0f;
-                    disposition = expression.Plan(state.Lexicon, cue, modulation, out acousticForm, out sounds, out confidence);
+                    disposition = PlanExpression(state, listener, sourceId, cue, repairing, modulation,
+                        out acousticForm, out sounds, out confidence, out strategy);
                     if (acousticForm != 0 && (state.LibraryMasks & LibraryAblationMask.MaskLibraryTwo) == 0)
                         state.Library.NoteIdea($"expression:possible:{acousticForm}", "Possible practiced form for a recalled percept",
                             confidence, TickCount, "expression-planning");
@@ -200,8 +223,10 @@ namespace DreamMachine.Sim
             expression.Record(TickCount, disposition, disposition == ExpressionDisposition.Articulated ? utterance : 0,
                 listener, acousticForm, otherForm, confidence, cue, spontaneous, sourceId,
                 TickCount + (int)Math.Ceiling(Math.Max(0f, availableAt - SimSeconds) / Dt));
+            if (disposition == ExpressionDisposition.Articulated && ExpressionReflectionMode != ExchangeReflectionMode.Frozen)
+                expression.Reflection.Predict(sourceId, listener, acousticForm, confidence, strategy);
             state.Library.AppendExperience($"expression:attempt:{expression.AttemptCount}",
-                $"Learner expression {disposition}", $"source={source?.Id}; spontaneous={spontaneous}; repair={repairing}; modality=articulatory; form={acousticForm}; companion={otherForm}; utterance={utterance}; assistance=none",
+                $"Learner expression {disposition}", $"source={source?.Id}; spontaneous={spontaneous}; repair={repairing}; strategy={strategy}; modality=articulatory; form={acousticForm}; companion={otherForm}; utterance={utterance}; assistance=none",
                 confidence, TickCount, "learner-originated-expression");
             return new HeardExpression(utterance, listener, availableAt, heard);
         }
@@ -229,12 +254,15 @@ namespace DreamMachine.Sim
                 !child.State.Expression.Acknowledge(TickCount, utterance, listener, response, learn)) return false;
             var state = child.State;
             var expression = state.Expression;
-            if (learn && expression.PendingSpontaneous && expression.PendingSource == state.Intention.Source)
+            if (learn && ExpressionReflectionMode != ExchangeReflectionMode.NoRepair &&
+                expression.PendingSpontaneous && expression.PendingSource == state.Intention.Source)
                 state.Intention.Reflect(expression.LastAcknowledgement, TickCount);
             string record = $"expression:feedback:{utterance}";
             state.Library.AppendExperience(record, "Saw the recipient's subsequent interaction",
                 $"matchesRecalledCue={expression.LastAcknowledgement}; recipient={listener}",
                 .65f, TickCount, "expression-sensory-feedback");
+            if (learn && ExpressionReflectionMode != ExchangeReflectionMode.Frozen)
+                expression.Reflection.Evaluate(expression.ResponseEvidence, record, response);
             state.EnsureMindCloud().AddObservation(TickCount, "social", record,
                 expression.LastAcknowledgement ? "similar response cue" : "different response cue", 0f, .65f);
             if (learn)
@@ -264,10 +292,13 @@ namespace DreamMachine.Sim
                 string record = $"expression:timeout:{expired}";
                 state.Library.AppendExperience(record, expression.ResponseEvidence.ToString(),
                     $"observedAudienceSamples={expression.VisibleResponseSamples}", .45f, TickCount, "response-window");
+                if (ExpressionReflectionMode != ExchangeReflectionMode.Frozen)
+                    expression.Reflection.Evaluate(expression.ResponseEvidence, record, default);
                 if (expression.ResponseEvidence != ResponseEvidence.NoObservedResponse) continue;
                 state.EnsureMindCloud().GenerateQuestion(TickCount, "expression:meaning:" + expression.PendingSource,
                     .76f, "watched-without-visible-response");
-                if (expression.PendingSpontaneous && expression.PendingSource == state.Intention.Source)
+                if (ExpressionReflectionMode != ExchangeReflectionMode.NoRepair &&
+                    expression.PendingSpontaneous && expression.PendingSource == state.Intention.Source)
                     state.Intention.Reflect(false, TickCount);
             }
         }

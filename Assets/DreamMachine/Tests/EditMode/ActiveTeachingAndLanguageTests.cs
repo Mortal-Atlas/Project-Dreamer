@@ -192,6 +192,59 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void ObservedMismatchSelectsIndependentlyLearnedPropertyAfterRestore()
+        {
+            var world = CreateWorld();
+            var target = new SensoryFeatureCue(.9f, .12f, .1f, .44f, .91f, salience: .98f);
+            var foil = new SensoryFeatureCue(.12f, .26f, .88f, .44f, .91f, salience: .98f);
+            var redBlock = new SensoryFeatureCue(.9f, .12f, .1f, .37f, .10f);
+            var redOval = new SensoryFeatureCue(.9f, .12f, .1f, .37f, .55f);
+            for (int pass = 0; pass < 6; pass++)
+            {
+                world.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Son, UtteranceKind.MentorToLearner,
+                    SpeechProsody.Descriptive, "dax", target, loudness: .85f);
+                world.SpeakHouseholdUtterance(FamilySeats.Mother, FamilySeats.Daughter, UtteranceKind.MentorToLearner,
+                    SpeechProsody.Descriptive, "dax", foil, loudness: .85f);
+                if (pass < 4)
+                {
+                    foreach (int seat in new[] { FamilySeats.Son, FamilySeats.Daughter })
+                        world.SpeakHouseholdUtterance(FamilySeats.Father, seat, UtteranceKind.MentorToLearner,
+                            SpeechProsody.Descriptive, "red", pass % 2 == 0 ? redBlock : redOval, loudness: .85f);
+                }
+                world.RunTicks(14);
+            }
+            world.ObserveExpressiveReferent(FamilySeats.Son, target, investigated: true);
+            var first = world.StepSpontaneousExpression(FamilySeats.Son, FamilySeats.Daughter, true, -.4f, 1.4f, .4f, 1.4f);
+            Assert.Greater(first.Utterance, 0);
+            var expression = world.Find("son").State.Expression;
+            while (world.TickCount < expression.ResponseStartTick || world.SimSeconds < first.AvailableAtSimSeconds) world.Tick();
+            var visible = new[] { foil, target };
+            Assert.IsTrue(world.InterpretExpression(first, visible, out int selected, out _, out _));
+            Assert.AreEqual(0, selected);
+            Assert.IsTrue(world.ObserveExpressionResponse(FamilySeats.Son, FamilySeats.Daughter, first.Utterance, visible[selected]));
+
+            world = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            expression = world.Find("son").State.Expression;
+            Assert.AreEqual(ResponseEvidence.Different, expression.Reflection.Outcome);
+            Assert.AreEqual(1, expression.Reflection.ScoredPredictions);
+            Assert.IsNotNull(world.Find("son").State.Library.GetOrNull(expression.Reflection.Evidence));
+            HeardExpression retry = default;
+            for (int tick = 0; tick < 140 && retry.Utterance == 0; tick++)
+            {
+                retry = world.StepSpontaneousExpression(FamilySeats.Son, FamilySeats.Daughter, true, -.4f, 1.4f, .4f, 1.4f);
+                world.Tick();
+            }
+            Assert.Greater(retry.Utterance, 0);
+            Assert.AreEqual(ExchangeStrategy.DescribeProperty, expression.Reflection.Strategy);
+            while (world.TickCount < expression.ResponseStartTick || world.SimSeconds < retry.AvailableAtSimSeconds) world.Tick();
+            Assert.IsTrue(world.InterpretExpression(retry, visible, out selected, out _, out _));
+            Assert.AreEqual(1, selected);
+            Assert.IsTrue(world.ObserveExpressionResponse(FamilySeats.Son, FamilySeats.Daughter, retry.Utterance, visible[selected]));
+            Assert.AreEqual(ResponseEvidence.Matching, expression.Reflection.Outcome);
+            Assert.AreEqual(2, expression.Reflection.ScoredPredictions);
+        }
+
+        [Test]
         public void IndependentlyGroundedColorAndShapeSelectHeldOutCombination()
         {
             var world = CreateWorld();

@@ -46,6 +46,7 @@ namespace DreamMachine.Development
         public ResponseEvidence ResponseEvidence { get; private set; }
         public ExpressionDisposition LastDisposition { get; private set; }
         public bool LastAcknowledgement { get; private set; }
+        public ReflectiveExchange Reflection { get; private set; } = new ReflectiveExchange();
         SensoryFeatureCue _pendingCue;
 
         internal void Remember(string record, in SensoryFeatureCue cue, int tick)
@@ -120,6 +121,32 @@ namespace DreamMachine.Development
             else second = Math.Max(second, score);
         }
 
+        internal bool TryDescribeDifference(GroundedLexicon lexicon, in SensoryFeatureCue intended,
+            uint failedForm, uint failedCompanion, in SensoryFeatureCue observed,
+            out uint signature, out byte[] sounds, out float confidence)
+        {
+            signature = 0;
+            sounds = null;
+            confidence = 0f;
+            float bestContrast = .15f;
+            foreach (var entry in lexicon.Entries)
+            {
+                uint candidate = entry.PhonemeSignature;
+                if (!entry.Acquired || candidate == failedForm || candidate == failedCompanion ||
+                    !_forms.TryGetValue(candidate, out var form) || form.Practices < GroundedLexicon.MinCoOccurrences) continue;
+                if (!entry.GroundsColor && !entry.GroundsShape) continue;
+                float match = entry.GroundsColor ? entry.ColorMatch(intended) : entry.ShapeMatch(intended);
+                float perceived = entry.GroundsColor ? entry.ColorMatch(observed) : entry.ShapeMatch(observed);
+                float contrast = match - perceived;
+                if (match < .84f || contrast <= bestContrast) continue;
+                bestContrast = contrast;
+                signature = candidate;
+                sounds = form.Sounds;
+                confidence = match * (.65f + .25f * form.Expectation);
+            }
+            return signature != 0;
+        }
+
         internal void Record(int tick, ExpressionDisposition disposition, int utterance, int recipient,
             uint signature, uint companion, float confidence, in SensoryFeatureCue cue, bool spontaneous,
             string source, int responseStart)
@@ -188,7 +215,7 @@ namespace DreamMachine.Development
                     ["sig"] = pair.Key.ToString(CultureInfo.InvariantCulture), ["sounds"] = Convert.ToBase64String(pair.Value.Sounds),
                     ["practice"] = pair.Value.Practices, ["expect"] = pair.Value.Expectation
                 });
-            return new Dictionary<string, object> {
+            var data = new Dictionary<string, object> {
                 ["memory"] = SourceMemoryId, ["cue"] = CueData(RecalledCue), ["pendingCue"] = CueData(_pendingCue),
                 ["observed"] = ObservedTick, ["opportunity"] = LastOpportunityTick,
                 ["attempts"] = AttemptCount, ["articulated"] = ArticulatedCount, ["feedback"] = ReceivedFeedbackCount,
@@ -201,6 +228,8 @@ namespace DreamMachine.Development
                 ["responseSamples"] = VisibleResponseSamples, ["lastWatch"] = LastResponseWatchTick, ["responseEvidence"] = (int)ResponseEvidence,
                 ["ack"] = LastAcknowledgement, ["forms"] = forms
             };
+            if (Reflection.Outcome != ResponseEvidence.None) data["reflection"] = Reflection.ToData();
+            return data;
         }
 
         internal static ExpressiveDevelopment FromData(Dictionary<string, object> data)
@@ -218,6 +247,8 @@ namespace DreamMachine.Development
             };
             uint.TryParse(MiniJson.AsString(data["signature"]), out uint signature);
             state.PendingSignature = signature;
+            if (data.TryGetValue("reflection", out var reflection))
+                state.Reflection = ReflectiveExchange.FromData(MiniJson.AsObject(reflection));
             state.PendingSpontaneous = data.TryGetValue("spontaneous", out var origin) && MiniJson.AsBool(origin);
             if (data.TryGetValue("responseEvidence", out var evidence))
             {
