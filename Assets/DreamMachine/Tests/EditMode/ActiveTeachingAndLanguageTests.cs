@@ -124,6 +124,17 @@ namespace DreamMachine.Tests
             Assert.AreEqual(watches ? 1 : 0, sender.Intention.Revisions);
             Assert.AreEqual(watches, sender.MindCloud.Questions.Exists(q => q.Trigger == "watched-without-visible-response"));
             Assert.IsFalse(world.ObserveExpressionResponse(FamilySeats.Son, FamilySeats.Daughter, emitted.Utterance, cue));
+            int repairs = 0;
+            for (int tick = 0; tick < 270; tick++)
+            {
+                var retry = world.StepSpontaneousExpression(FamilySeats.Son, FamilySeats.Daughter,
+                    true, 0f, 1.4f, .4f, 1.4f);
+                if (retry.Utterance > 0) repairs++;
+                if (watches) world.ObserveExpressionAudience(FamilySeats.Son, FamilySeats.Daughter);
+                world.Tick();
+            }
+            Assert.AreEqual(watches ? 1 : 0, repairs);
+            Assert.AreEqual(watches ? 1 : 0, sender.Intention.Revisions);
         }
 
         [Test]

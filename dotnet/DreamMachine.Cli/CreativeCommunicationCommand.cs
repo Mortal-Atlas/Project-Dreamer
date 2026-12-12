@@ -141,8 +141,13 @@ namespace DreamMachine.Cli
             }
             var evidence = source.Expression.ResponseEvidence;
             int visible = source.Expression.VisibleResponseSamples;
-            bool repair = heard.Utterance > 0 &&
-                world.StepSpontaneousExpression(FamilySeats.Son, FamilySeats.Daughter, peer, -.4f, 1.4f, .4f, 1.4f).Utterance > 0;
+            bool repair = false;
+            for (int elapsed = 0; heard.Utterance > 0 && elapsed < 64 && !repair; elapsed++)
+            {
+                repair = world.StepSpontaneousExpression(FamilySeats.Son, FamilySeats.Daughter,
+                    peer, -.4f, 1.4f, .4f, 1.4f).Utterance > 0;
+                world.Tick();
+            }
             return new[] { N(seed), condition.ToString(), N(heard.Utterance), N(choice), N(correct),
                 evidence.ToString(), N(source.Expression.ReceivedFeedbackCount),
                 N(visible), N(source.Intention.Revisions), B(repair) };

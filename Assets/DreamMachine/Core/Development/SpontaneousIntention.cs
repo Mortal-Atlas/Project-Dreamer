@@ -46,7 +46,7 @@ namespace DreamMachine.Development
             float significance = Math.Clamp(.5f + valence, 0f, 1f);
             SharePriority = Math.Clamp(.29f * curiosity + .19f * Cue.VisualSalience + .15f * novelty +
                 .12f * confidence + .09f * significance + .09f * _expectation + (reflecting ? .06f : 0f) +
-                .10f * neuralBias, 0f, 1f);
+                .10f * neuralBias + (Repairing ? .08f : 0f), 0f, 1f);
             ObservePriority = .31f + .16f * curiosity + .07f * (1f - confidence);
             RestPriority = .22f + .64f * (1f - energy);
             Selection = IntentSelection.Observe;
