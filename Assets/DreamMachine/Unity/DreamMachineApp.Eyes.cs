@@ -316,6 +316,9 @@ namespace DreamMachine.UnityBridge
                 {
                     left.localScale = new Vector3(1f, state.LeftOpen ? 1f : .08f, 1f);
                     right.localScale = new Vector3(1f, state.RightOpen ? 1f : .08f, 1f);
+                    if ((_sim.TickCount + actor.Spec.BirthSeed) % 6 == 0 &&
+                        _sim.TickCount - actor.ReachViewTick >= 5 && IsNearWorkshop(head.position))
+                        CaptureBinocular(actor, remember: true, recordWaking: false);
                 }
             }
         }
@@ -437,6 +440,7 @@ namespace DreamMachine.UnityBridge
                 System.Array.Copy(_processed, actor.ReachRetina, _processed.Length);
                 state.Observe(_stereo, memory.CameraModel.Tracks, _processed, _sim.TickCount, actor.Spec.BirthSeed,
                     allowProbe: memory.WakingViewTrial?.Active != true);
+                ObserveWorkshopFixation(actor);
             }
             else if (remember) TraceInquiry(seat, InquiryGate.ClosedEyes);
             return true;

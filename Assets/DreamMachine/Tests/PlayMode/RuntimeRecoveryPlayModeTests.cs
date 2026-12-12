@@ -2018,9 +2018,9 @@ namespace DreamMachine.PlayModeTests
             }
             var world = app.Simulation;
             int start = world.TickCount;
-            for (int step = 0; step < 360 && world.TickCount - start < 100; step++)
+            for (int step = 0; step < 720 && world.TickCount - start < 240; step++)
                 yield return new WaitForFixedUpdate();
-            Assert.GreaterOrEqual(world.TickCount - start, 65);
+            Assert.GreaterOrEqual(world.TickCount - start, 200);
             string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-b"));
             Directory.CreateDirectory(output);
             using var report = new StreamWriter(Path.Combine(output, "native-workshop.csv"));

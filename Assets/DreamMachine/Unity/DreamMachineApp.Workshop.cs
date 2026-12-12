@@ -75,27 +75,53 @@ namespace DreamMachine.UnityBridge
             CameraWorldModel.ImageTrack track, HouseholdPropContact prop)
         {
             var actor = _livingActors[seat];
-            var eyes = actor.State.Ocular;
-            if (eyes == null || track.Confidence < .55f || eyes.FixationConfidence < .55f ||
-                Mathf.Abs(track.X - eyes.AttentionX) > .17f || Mathf.Abs(track.Y - eyes.AttentionY) > .17f)
-                return false;
-            var cue = new SensoryFeatureCue(((track.Rgb >> 16) & 255) / 255f,
-                ((track.Rgb >> 8) & 255) / 255f, (track.Rgb & 255) / 255f,
-                Mathf.Clamp01(Mathf.Max(track.Width, track.Height)), 0f, salience: track.Confidence);
-            var percept = new ObjectPercept(ObjectSenses.Visual, cue, 0f, 0f, 0f);
             var attention = actor.State.ObjectAttention;
-            if (attention.LastTick < track.Tick)
-                _sim.ObserveObjectAttention(seat, track.Id, percept, Mathf.Min(track.Confidence, eyes.FixationConfidence));
-            if (attention.Focus != track.Id || attention.Samples < 3) return true;
+            if (attention.Focus != track.Id || attention.Samples < 3 || _sim.TickCount - attention.LastTick > 12)
+                return false;
             if (!BeginManipulation(seat, driver, infant, ManipulationIntent.Explore,
                 workshop: prop.GetComponent<Rigidbody>())) return false;
             var attempt = _squireAttempts[seat - FamilySeats.Son];
             attempt.WorkshopTrack = track.Id;
-            attempt.WorkshopPercept = percept;
-            attempt.WorkshopPrediction = _sim.ForecastObjectEffect(seat, ObjectTrial.LiftClearance, percept);
+            attempt.WorkshopPercept = attention.Percept;
+            attempt.WorkshopPrediction = _sim.ForecastObjectEffect(seat, ObjectTrial.LiftClearance, attention.Percept);
             ReflectiveInquiry.RecordDecision(actor.State.Library, "object:LiftClearance:Visual",
                 attempt.WorkshopPrediction, _sim.TickCount, "self-initiated native workshop reach");
             return true;
+        }
+
+        bool IsNearWorkshop(Vector3 head)
+        {
+            foreach (var prop in _workshopBodies)
+                if (prop != null && (prop.transform.position - head).sqrMagnitude <= .81f) return true;
+            return false;
+        }
+
+        void ObserveWorkshopFixation(Actor actor)
+        {
+            if (_sim.Home == null || _sim.IsNight || _workshopBodies.Count == 0) return;
+            int seat = _sim.Home.FindPerson(actor.Spec.Id);
+            if (seat < FamilySeats.Son || !IsNearWorkshop(actor.ReachViewOrigin)) return;
+            var eyes = actor.State.Ocular;
+            if (eyes == null || eyes.FixationConfidence < .55f) return;
+            CameraWorldModel.ImageTrack track = null;
+            float bestDistance = .17f * .17f;
+            foreach (var candidate in actor.State.CameraModel.Tracks)
+            {
+                if (candidate.MissedViews != 0 || candidate.Tick != actor.ReachViewTick || candidate.Confidence < .55f)
+                    continue;
+                float dx = candidate.X - eyes.AttentionX, dy = candidate.Y - eyes.AttentionY;
+                float distance = dx * dx + dy * dy;
+                if (distance >= bestDistance) continue;
+                track = candidate;
+                bestDistance = distance;
+            }
+            if (track == null || !ResolveRetinalRegion(actor, track, out var marker, out _) || !_workshopBodies.Contains(marker))
+                return;
+            var cue = new SensoryFeatureCue(((track.Rgb >> 16) & 255) / 255f,
+                ((track.Rgb >> 8) & 255) / 255f, (track.Rgb & 255) / 255f,
+                Mathf.Clamp01(Mathf.Max(track.Width, track.Height)), 0f, salience: track.Confidence);
+            var percept = new ObjectPercept(ObjectSenses.Visual, cue, 0f, 0f, 0f);
+            _sim.ObserveObjectAttention(seat, track.Id, percept, Mathf.Min(track.Confidence, eyes.FixationConfidence));
         }
 
         void SampleWorkshopReach(int seat, SquireAttempt attempt, bool grip, bool supported, float rise)
