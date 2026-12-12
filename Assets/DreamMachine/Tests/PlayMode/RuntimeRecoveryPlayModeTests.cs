@@ -1953,9 +1953,12 @@ namespace DreamMachine.PlayModeTests
             var choice = app.ReadPeerInterpretation("daughter");
             for (int n = 0; choice.Started && n < 180 && app.LastManipulation("daughter") == ManipulationOutcome.None; n++)
                 yield return new WaitForFixedUpdate();
-            int contacts = unfamiliar.GetComponent<HouseholdPropContact>().CharacterContactCount - initial;
             var expression = world.Find("son").State.Expression;
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-five"));
+            for (int frame = 0; expression.PendingUtterance == utterance && frame < 650; frame++)
+                yield return new WaitForFixedUpdate();
+            Assert.AreNotEqual(utterance, expression.PendingUtterance, "Observe the full response window or an earlier acknowledgement.");
+            int contacts = unfamiliar.GetComponent<HouseholdPropContact>().CharacterContactCount - initial;
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-six"));
             Directory.CreateDirectory(output);
             File.WriteAllText(Path.Combine(output, spontaneous ? "native-spontaneous.csv" : "native-prompted-regression.csv"),
                 "origin,heard,recognized,selected,motor_started,outcome,contacts,observed_feedback,display_text_length,spontaneous,visible,response_evidence,sender_visible_samples\n" +
@@ -1982,6 +1985,64 @@ namespace DreamMachine.PlayModeTests
                 body.rotation = Quaternion.identity;
                 if (!body.isKinematic) body.linearVelocity = body.angularVelocity = Vector3.zero;
             }
+        }
+
+        [UnityTest]
+        public IEnumerator NativeDrawingRecordsMovingTipContactAndRestoresPaper()
+        {
+            const int seat = FamilySeats.Son;
+            var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 712);
+            Assert.IsTrue(world.EnableHouseholdLife());
+            _appGo = new GameObject("Native drawing contact fixture");
+            var plane = new GameObject("Paper");
+            plane.transform.SetParent(_appGo.transform);
+            plane.transform.position = new Vector3(28f, 3f, 25f);
+            var paper = plane.AddComponent<BoxCollider>();
+            paper.size = new Vector3(.32f, .004f, .25f);
+            var pencil = new GameObject("Instrumented tip");
+            pencil.transform.SetParent(_appGo.transform);
+            pencil.transform.position = plane.transform.position + new Vector3(-.1f, .05f, 0f);
+            var tip = pencil.AddComponent<SphereCollider>();
+            tip.radius = .005f;
+            var body = pencil.AddComponent<Rigidbody>();
+            body.mass = .018f;
+            body.constraints = RigidbodyConstraints.FreezeRotation;
+            body.useGravity = false;
+            var recorder = pencil.AddComponent<NativeDrawingTool>();
+            recorder.Configure(paper, tip, (x, y, force) => world.RecordDrawingContact(seat, x, y, force));
+            var sketch = world.Find("son").State.Sketch;
+            for (int tick = 0; tick < 8; tick++)
+            {
+                body.linearVelocity = new Vector3(.08f, 0f, 0f);
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.AreEqual(0, sketch.NativeMarks.Count, "Horizontal tool movement above the sheet leaves no marks.");
+            body.useGravity = true;
+            body.linearVelocity = Vector3.zero;
+            for (int tick = 0; tick < 15; tick++) yield return new WaitForFixedUpdate();
+            Assert.AreEqual(0, sketch.NativeMarks.Count, "A resting tip leaves no stroke.");
+            for (int tick = 0; tick < 36; tick++)
+            {
+                body.linearVelocity = new Vector3(.11f, body.linearVelocity.y, 0f);
+                yield return new WaitForFixedUpdate();
+            }
+            int contactMarks = sketch.NativeMarks.Count;
+            Assert.Greater(contactMarks, 5);
+            Assert.Greater(sketch.NativeMarks[contactMarks - 1].X - sketch.NativeMarks[0].X, .12f);
+            body.useGravity = false;
+            body.linearVelocity = new Vector3(0f, .35f, 0f);
+            for (int tick = 0; tick < 8; tick++) yield return new WaitForFixedUpdate();
+            Assert.AreEqual(contactMarks, sketch.NativeMarks.Count);
+            Assert.AreEqual(0, sketch.Marks.Count);
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var recovered = restored.Find("son").State.Sketch;
+            CollectionAssert.AreEqual(sketch.NativeMarks, recovered.NativeMarks);
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "cognitive-milestone-six"));
+            Directory.CreateDirectory(output);
+            File.WriteAllBytes(Path.Combine(output, "native-tool-trace.png"),
+                DreamMachine.Vision.DreamMediaVerifier.EncodeValidRgbaPng(288, 224, recovered.RenderPaper(288, 224, native: true)));
+            File.WriteAllText(Path.Combine(output, "native-tool-trace.csv"), "marks,span,pressure_at_first_contact,fixture_actuation\n" +
+                FormattableString.Invariant($"{contactMarks},{sketch.NativeMarks[contactMarks - 1].X - sketch.NativeMarks[0].X},{sketch.NativeMarks[0].Pressure},rigidbody-velocity\n"));
         }
 
         [UnityTest]

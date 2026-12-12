@@ -34,6 +34,8 @@ namespace DreamMachine.UnityBridge
         readonly int[] _forcedMentorSeat = { -1, -1 };
         readonly List<FurnitureObstacle> _furnitureObstacles = new List<FurnitureObstacle>();
         readonly Transform[] _drawingSheets = new Transform[2];
+        readonly Rigidbody[] _drawingTools = new Rigidbody[2];
+        readonly NativeDrawingTool[] _drawingTips = new NativeDrawingTool[2];
 
         public IReadOnlyList<FurnitureObstacle> FurnitureObstacles => _furnitureObstacles;
 
@@ -80,10 +82,9 @@ namespace DreamMachine.UnityBridge
             for (int slot = 0; slot < _drawingSheets.Length; slot++)
             {
                 Vector3 position = new Vector3(slot == 0 ? -.45f : .45f, .009f, 1.87f);
-                _drawingSheets[slot] = Piece(root, PrimitiveType.Cube, "Drawing paper", position,
+                _drawingSheets[slot] = SolidPiece(root, PrimitiveType.Cube, "Drawing paper", position,
                     new Vector3(.32f, .004f, .25f), "#F9F5E2");
-                Piece(root, PrimitiveType.Cylinder, "Wax drawing stick", position + new Vector3(.19f, .012f, 0f),
-                    new Vector3(.014f, .045f, .014f), "#5E453C").localRotation = Quaternion.Euler(90f, 0f, 0f);
+                BuildDrawingTool(root, slot, position + new Vector3(.11f, .024f, -.074f));
             }
             Piece(root, PrimitiveType.Cube, "West yard", new Vector3(-10.1f, -.10f, 0f), new Vector3(11.8f, .20f, 32f), "#5C7A54");
             Piece(root, PrimitiveType.Cube, "East yard", new Vector3(10.1f, -.10f, 0f), new Vector3(11.8f, .20f, 32f), "#5C7A54");
@@ -452,6 +453,38 @@ namespace DreamMachine.UnityBridge
             Transform mesh = CharacterFactory.Primitive(parent, shape, _unlit, CharacterFactory.Hex(color), local, scale, 0);
             mesh.name = part;
             return mesh;
+        }
+
+        void BuildDrawingTool(Transform root, int slot, Vector3 position)
+        {
+            var tool = new GameObject("Wax drawing stick");
+            tool.layer = HouseholdPropLayer;
+            tool.transform.SetParent(root, false);
+            tool.transform.localPosition = position;
+            Piece(tool.transform, PrimitiveType.Cylinder, "Wax", Vector3.zero,
+                new Vector3(.014f, .044f, .014f), "#5E453C").localRotation = Quaternion.Euler(0f, 0f, 90f);
+            var shaft = tool.AddComponent<CapsuleCollider>();
+            shaft.direction = 0;
+            shaft.radius = .007f;
+            shaft.height = .08f;
+            var point = new GameObject("Writing tip");
+            point.layer = HouseholdPropLayer;
+            point.transform.SetParent(tool.transform, false);
+            point.transform.localPosition = new Vector3(-.041f, -.002f, 0f);
+            var tip = point.AddComponent<SphereCollider>();
+            tip.radius = .005f;
+            var body = tool.AddComponent<Rigidbody>();
+            body.mass = .018f;
+            body.linearDamping = .35f;
+            body.angularDamping = 2f;
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            var grip = tool.AddComponent<HouseholdPropContact>();
+            var contact = tool.AddComponent<NativeDrawingTool>();
+            int seat = FamilySeats.Son + slot;
+            contact.Configure(_drawingSheets[slot].GetComponent<BoxCollider>(), tip,
+                (x, y, pressure) => !_governor.Paused && _sim.RecordDrawingContact(seat, x, y, pressure), grip);
+            _drawingTools[slot] = body;
+            _drawingTips[slot] = contact;
         }
 
         Transform SolidPiece(Transform parent, PrimitiveType shape, string part, Vector3 local, Vector3 scale, string color)

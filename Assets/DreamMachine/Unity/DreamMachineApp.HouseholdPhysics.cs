@@ -246,6 +246,7 @@ namespace DreamMachine.UnityBridge
             {
                 StepPeerResponseSensing();
                 StepSquireManipulation();
+                StepDrawingGrip();
             }
         }
 

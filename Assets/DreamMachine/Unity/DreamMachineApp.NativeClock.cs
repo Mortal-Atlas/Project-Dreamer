@@ -155,6 +155,7 @@ namespace DreamMachine.UnityBridge
             StepActors(dt, dt);
             UpdateMentorContacts(snap: false);
             StepSquireManipulation();
+            StepDrawingGrip();
             foreach (var sensor in _nativeSensors)
                 if (sensor != null && sensor.isActiveAndEnabled) sensor.StepContactAge();
             foreach (var driver in _nativeDrivers)
@@ -168,6 +169,7 @@ namespace DreamMachine.UnityBridge
                 (1000f / System.Diagnostics.Stopwatch.Frequency);
             CompletedNativePhysicsSteps++;
             ObserveHouseholdBodies();
+            StepPeerResponseSensing();
             ObserveNativeMotion();
         }
     }

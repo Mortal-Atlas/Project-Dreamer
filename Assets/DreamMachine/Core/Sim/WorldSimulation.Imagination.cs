@@ -6,6 +6,12 @@ namespace DreamMachine.Sim
 {
     public sealed partial class WorldSimulation
     {
+        public bool RecordDrawingContact(int seat, float x, float y, float pressure)
+        {
+            var child = ExpressionChild(seat);
+            return child != null && !IsNight && child.State.Sketch.DepositNativeMark(x, y, pressure);
+        }
+
         /// <summary>A visible sheet exposes a drawing affordance. It includes no requested drawing or success criterion.</summary>
         public void ObserveDrawingAffordance(int seat, bool paperVisible, bool toolAccessible, bool allowRecombination = true)
         {

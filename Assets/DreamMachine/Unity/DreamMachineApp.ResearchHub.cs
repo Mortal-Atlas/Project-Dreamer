@@ -198,7 +198,7 @@ namespace DreamMachine.UnityBridge
                         $"\nIndependent intention {intention.Selection}. Source {intention.Source}. Share {intention.SharePriority:0.00}, observe {intention.ObservePriority:0.00}, rest {intention.RestPriority:0.00}. Spontaneous emissions {intention.Emissions}, demonstrative reaches {intention.Gestures}, revisions {intention.Revisions}.");
                 var sketch = child.State.Sketch;
                 if (sketch.HasEvidence)
-                    body += $"\nDrawing model {sketch.Stage}. Deposited marks {sketch.Marks.Count}. Revisions {sketch.Revisions}." +
+                    body += $"\nDrawing model {sketch.Stage}. Native marks {sketch.NativeMarks.Count}. Simulated marks {sketch.Marks.Count}. Revisions {sketch.Revisions}." +
                         $"\nObserved sources {sketch.FirstSource} · {sketch.SecondSource}.";
                 if ((uint)slot < (uint)_referentReadouts.Length && ReferenceEquals(_referentWorlds[slot], _sim))
                     body += "\n" + _referentReadouts[slot];
@@ -229,7 +229,8 @@ namespace DreamMachine.UnityBridge
             _hub.SetBody("Research workstation\n" + heading, body);
             bool dreamPage = page == "Dream";
             bool visionPage = page == "Vision";
-            bool drawingPage = page == "Practice" && child.State.Sketch.Marks.Count > 0;
+            bool nativeDrawing = child.State.Sketch.NativeMarks.Count > 0;
+            bool drawingPage = page == "Practice" && (nativeDrawing || child.State.Sketch.Marks.Count > 0);
             _hub.SetDreamVisible(dreamPage || visionPage || drawingPage, allowPlayback: !drawingPage);
             if (visionPage)
             {
@@ -251,7 +252,7 @@ namespace DreamMachine.UnityBridge
             if (!dreamPage)
             {
                 if (drawingPage)
-                    _hub.SetFeatureMap(child.State.Sketch.RenderPaper(144, 112), 144, 112);
+                    _hub.SetFeatureMap(child.State.Sketch.RenderPaper(144, 112, nativeDrawing), 144, 112);
                 else _hub.SetFeatureMap(null, 0, 0);
                 return;
             }

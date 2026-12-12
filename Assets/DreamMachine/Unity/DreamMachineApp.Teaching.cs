@@ -20,6 +20,8 @@ namespace DreamMachine.UnityBridge
             new (WorldSimulation, HeardExpression)[2];
         readonly (WorldSimulation World, int Utterance, Rigidbody Left, Rigidbody Right)[] _preResponseHolds =
             new (WorldSimulation, int, Rigidbody, Rigidbody)[2];
+        readonly (WorldSimulation World, bool Active, float Started, float Next)[] _drawingGrip =
+            new (WorldSimulation, bool, float, float)[2];
         readonly (int Heard, bool Recognized, HouseholdBody? Selected, bool Started, int Visible)[] _peerInterpretations =
             new (int, bool, HouseholdBody?, bool, int)[2];
 
@@ -255,7 +257,7 @@ namespace DreamMachine.UnityBridge
                         prior = null;
                         continue;
                     }
-                    if (held.GetComponent<HouseholdPropContact>() == null) continue;
+                    if (!held.TryGetComponent<HouseholdPropContact>(out var prop) || prop.App != this) continue;
                     Vector3 point = ClosestSurface(held, eye.position);
                     if (!SeesPeerResponsePoint(eye, observer, point, held)) continue;
                     if (!responseWindow)
@@ -268,6 +270,52 @@ namespace DreamMachine.UnityBridge
                     if (_sim.ObserveExpressionResponse(speaker, recipient, expression.PendingUtterance,
                         PerceivePropFeatures(held))) break;
                 }
+            }
+        }
+
+        void StepDrawingGrip()
+        {
+            for (int slot = 0; slot < _drawingTools.Length; slot++)
+            {
+                int seat = FamilySeats.Son + slot;
+                ref var attempt = ref _drawingGrip[slot];
+                if (!ReferenceEquals(attempt.World, _sim)) attempt = (_sim, false, 0f, 0f);
+                if (_squireAttempts[slot] != null) { attempt.Active = false; continue; }
+                var actor = _livingActors[seat]?.Body;
+                var driver = actor?.GetComponent<EmbodimentDriver>();
+                var palm = driver?.Palm(true);
+                var tool = _drawingTools[slot];
+                var sheet = _drawingSheets[slot];
+                if (palm == null || tool == null || sheet == null) continue;
+                var child = _sim.Find(_sim.Home.PersonId(seat));
+                var infant = _sim.GetInfantStateBySeat(seat);
+                float now = HouseholdFixedTime;
+                bool ready = child != null && infant != null && !_sim.IsNight && child.Body.Energy >= .24f &&
+                    child.State.Sketch.Stage == SketchStage.Imagining && child.State.Sketch.NativeMarks.Count < 2048 &&
+                    !_sim.ActiveLessons[slot].IsActive && !infant.BeingHeld && !infant.NeedsCaregiverAttention &&
+                    driver.HasGroundContact && Vector3.Distance(driver.WorldPosition, sheet.position) < .48f;
+                if (attempt.Active && (!ready || now - attempt.Started > 2.8f))
+                {
+                    driver.StopHandTarget(palm);
+                    attempt = (_sim, false, 0f, now + 6f);
+                }
+                if (!ready || now < attempt.Next) continue;
+                if (!attempt.Active)
+                {
+                    var eye = actor.RigPivot("head");
+                    if (palm.GrabbedBody != null || eye == null || !SeesPeerResponsePoint(eye, actor, tool.position, tool) ||
+                        !driver.EvaluateArmReach(true, tool.position).Reachable) continue;
+                    attempt = (_sim, true, now, 0f);
+                }
+                Vector3 goal = tool.position;
+                if (palm.GrabbedBody == tool)
+                {
+                    float elapsed = Mathf.Clamp01((now - attempt.Started) / 2.8f);
+                    Vector3 point = sheet.position + sheet.up * .007f + sheet.right * Mathf.Lerp(-.045f, .045f, elapsed);
+                    goal = point + (palm.ContactPoint - _drawingTips[slot].TipPosition);
+                }
+                if (driver.EvaluateArmReach(true, goal).Reachable)
+                    driver.OfferHandTarget(palm, goal, tool, .46f, levelWrist: true);
             }
         }
 
@@ -369,9 +417,7 @@ namespace DreamMachine.UnityBridge
                             var eye = babyActor.Body.RigPivot("head");
                             bool visiblePaper = paper != null && eye != null &&
                                 SeesPeerResponsePoint(eye, babyActor.Body, paper.position, null);
-                            _sim.ObserveDrawingAffordance(seat, visiblePaper,
-                                visiblePaper && driver.HasGroundContact && _squireAttempts[slot] == null &&
-                                Vector3.Distance(driver.WorldPosition, paper.position) < .48f);
+                            _sim.ObserveDrawingAffordance(seat, visiblePaper, toolAccessible: false);
                         }
                     }
                     if (!_sim.IsNight && !_governor.Paused && !_sim.Home.BallTransferRunning &&

@@ -325,7 +325,7 @@ namespace DreamMachine.Development
             if (Callosum != null) snapshot["callosum"] = Callosum.ToData();
             if (Expression.HasEvidence) snapshot["expression"] = Expression.ToData();
             if (Intention.HasEvidence) snapshot["intention"] = Intention.ToData();
-            if (Sketch.HasEvidence) snapshot["sketch"] = Sketch.ToData();
+            if (Sketch.HasEvidence || Sketch.NativeMarks.Count > 0) snapshot["sketch"] = Sketch.ToData();
             if (MentalCanvas != null) snapshot["mentalCanvas"] = MentalCanvas.ToData();
             if (ExperienceQueue != null) snapshot["experienceQueue"] = ExperienceQueue.ToData();
             if (ActiveDreamSession != null) snapshot["activeDreamSession"] = ActiveDreamSession.ToData();

@@ -18,6 +18,7 @@ namespace DreamMachine.Development
     public sealed class CreativeSketch
     {
         readonly List<SketchMark> _marks = new List<SketchMark>();
+        readonly List<SketchMark> _nativeMarks = new List<SketchMark>();
         SensoryFeatureCue _first, _second;
         Vector2 _tip = new Vector2(.5f, .5f), _velocity;
         int _steps, _lastTick = -1;
@@ -29,8 +30,17 @@ namespace DreamMachine.Development
         public int ProposalTick { get; private set; } = -1;
         public float LastMotorError { get; private set; }
         public IReadOnlyList<SketchMark> Marks => _marks;
+        public IReadOnlyList<SketchMark> NativeMarks => _nativeMarks;
         public bool HasEvidence => FirstSource.Length > 0;
         public string IdeaId => FormattableString.Invariant($"sketch:possibility:{ProposalTick}");
+
+        internal bool DepositNativeMark(float x, float y, float pressure)
+        {
+            if (!(x >= 0f && x <= 1f && y >= 0f && y <= 1f && pressure > 0f) || _nativeMarks.Count >= 2048)
+                return false;
+            _nativeMarks.Add(new SketchMark(x, y, Math.Min(pressure, 1f)));
+            return true;
+        }
 
         internal void Observe(string record, in SensoryFeatureCue cue)
         {
@@ -115,7 +125,8 @@ namespace DreamMachine.Development
             ["stage"] = (int)Stage, ["proposalTick"] = ProposalTick, ["lastTick"] = _lastTick,
             ["revisions"] = Revisions, ["steps"] = _steps, ["revisionStart"] = _revisionMarkStart,
             ["x"] = _tip.X, ["y"] = _tip.Y, ["vx"] = _velocity.X, ["vy"] = _velocity.Y,
-            ["error"] = LastMotorError, ["marks"] = _marks.ConvertAll<object>(m => new List<object> { m.X, m.Y, m.Pressure })
+            ["error"] = LastMotorError, ["marks"] = _marks.ConvertAll<object>(m => new List<object> { m.X, m.Y, m.Pressure }),
+            ["nativeMarks"] = _nativeMarks.ConvertAll<object>(m => new List<object> { m.X, m.Y, m.Pressure })
         };
 
         internal static CreativeSketch FromData(Dictionary<string, object> data)
@@ -132,22 +143,31 @@ namespace DreamMachine.Development
                 _velocity = new Vector2(MiniJson.AsFloat(data["vx"]), MiniJson.AsFloat(data["vy"])),
                 LastMotorError = MiniJson.AsFloat(data["error"])
             };
-            foreach (object value in MiniJson.AsArray(data["marks"]))
-            {
-                var mark = MiniJson.AsArray(value);
-                sketch._marks.Add(new SketchMark(MiniJson.AsFloat(mark[0]), MiniJson.AsFloat(mark[1]), MiniJson.AsFloat(mark[2])));
-            }
+            CopyMarks(data["marks"], sketch._marks);
+            if (data.TryGetValue("nativeMarks", out var native)) CopyMarks(native, sketch._nativeMarks);
             return sketch;
         }
 
-        public byte[] RenderPaper(int width, int height)
+        static void CopyMarks(object data, List<SketchMark> marks)
+        {
+            foreach (object value in MiniJson.AsArray(data))
+            {
+                var mark = MiniJson.AsArray(value);
+                marks.Add(new SketchMark(MiniJson.AsFloat(mark[0]), MiniJson.AsFloat(mark[1]), MiniJson.AsFloat(mark[2])));
+            }
+        }
+
+        public byte[] RenderPaper(int width, int height, bool native = false)
         {
             var rgba = new byte[checked(width * height * 4)];
             for (int i = 0; i < rgba.Length; i += 4)
             {
                 rgba[i] = 249; rgba[i + 1] = 245; rgba[i + 2] = 226; rgba[i + 3] = 255;
             }
-            foreach (var mark in _marks)
+            float red = native ? .22f : Possibility.ColorR;
+            float green = native ? .15f : Possibility.ColorG;
+            float blue = native ? .12f : Possibility.ColorB;
+            foreach (var mark in native ? _nativeMarks : _marks)
             {
                 int x = (int)(mark.X * (width - 1));
                 int y = (int)(mark.Y * (height - 1));
@@ -158,9 +178,9 @@ namespace DreamMachine.Development
                     if ((x - t) * (x - t) + (y - s) * (y - s) > radius * radius) continue;
                     int index = (s * width + t) * 4;
                     float alpha = .36f * mark.Pressure;
-                    rgba[index] = (byte)(rgba[index] * (1f - alpha) + Possibility.ColorR * 255f * alpha);
-                    rgba[index + 1] = (byte)(rgba[index + 1] * (1f - alpha) + Possibility.ColorG * 255f * alpha);
-                    rgba[index + 2] = (byte)(rgba[index + 2] * (1f - alpha) + Possibility.ColorB * 255f * alpha);
+                    rgba[index] = (byte)(rgba[index] * (1f - alpha) + red * 255f * alpha);
+                    rgba[index + 1] = (byte)(rgba[index + 1] * (1f - alpha) + green * 255f * alpha);
+                    rgba[index + 2] = (byte)(rgba[index + 2] * (1f - alpha) + blue * 255f * alpha);
                 }
             }
             return rgba;
