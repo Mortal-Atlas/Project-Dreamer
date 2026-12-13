@@ -164,6 +164,11 @@ namespace DreamMachine.Tests
             Assert.IsNull(restored.Find("son").State.Library.GetOrNull(episode));
             Assert.AreEqual(-before.Forecast, alice.ObjectAttention.LastOutcomeError);
             Assert.IsFalse(restored.ObserveObjectEffect(seat, 11, ObjectTrial.LiftClearance, percept, false, .8f, before));
+            var after = restored.ForecastObjectEffect(seat, ObjectTrial.LiftClearance, percept);
+            Assert.AreEqual(1f / 3f, after.Forecast, .0001f);
+            Assert.That(after.Supporting, Does.Contain("phase4:effects:object:LiftClearance:Visual"));
+            alice.LibraryMasks |= LibraryAblationMask.MaskLibraryThree;
+            Assert.AreEqual(before.Forecast, restored.ForecastObjectEffect(seat, ObjectTrial.LiftClearance, percept).Forecast);
         }
 
         [Test]
