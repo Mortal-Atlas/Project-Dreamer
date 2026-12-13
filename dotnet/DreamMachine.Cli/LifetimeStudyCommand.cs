@@ -20,12 +20,13 @@ namespace DreamMachine.Cli
             Directory.CreateDirectory(output);
             var results = new List<IList<string>>();
             var equivalence = new List<IList<string>>();
+            var battery = new List<IList<string>>();
             var timer = Stopwatch.StartNew();
             bool equivalent = true;
             for (int seed = 4301; seed <= 4304; seed++)
             {
-                var trace = Execute(output, seed, days, false, results);
-                var batched = Execute(output, seed, days, true, results);
+                var trace = Execute(output, seed, days, false, results, battery);
+                var batched = Execute(output, seed, days, true, results, battery);
                 for (int day = 0; day < days; day++)
                 {
                     bool match = trace[day] == batched[day];
@@ -39,12 +40,15 @@ namespace DreamMachine.Cli
                 "assessments_today", "vocabulary", "retention_checks", "retention_correct", "transfer_checks", "transfer_correct",
                 "native_competence_attempts", "care_episodes", "mean_caregiver_trust", "checkpoint_bytes", "elapsed_seconds" }, results);
             CsvTable.Write(Path.Combine(output, "execution-equivalence.csv"), new[] { "seed", "day", "reference_sha256", "batched_sha256", "exact" }, equivalence);
+            CsvTable.Write(Path.Combine(output, "developmental-battery-v1.csv"),
+                new[] { "version", "seed", "execution_mode", "day", "person", "measure", "observed", "opportunities", "provenance" }, battery);
             File.WriteAllText(Path.Combine(output, "run-resources.txt"), FormattableString.Invariant(
                 $"Run seconds {timer.Elapsed.TotalSeconds:F2}\nPeak process working set bytes {Process.GetCurrentProcess().PeakWorkingSet64}\n"));
             return equivalent ? 0 : 2;
         }
 
-        static string[] Execute(string output, int seed, int days, bool batched, List<IList<string>> results)
+        static string[] Execute(string output, int seed, int days, bool batched, List<IList<string>> results,
+            List<IList<string>> battery)
         {
             string mode = batched ? "batched" : "reference";
             string directory = Path.Combine(output, N(seed), mode);
@@ -52,6 +56,7 @@ namespace DreamMachine.Cli
             var world = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, seed);
             if (!world.EnableHouseholdLife()) throw new InvalidOperationException("The lifetime fixture requires a household.");
             world.EnableLifetimeDevelopment();
+            MeasureBattery(world, seed, mode, battery);
             int birthSeed = world.Find("son").Spec.BirthSeed;
             var hashes = new string[days];
             for (int day = 1; day <= days; day++)
@@ -80,6 +85,7 @@ namespace DreamMachine.Cli
                     throw new InvalidDataException("The checkpoint does not describe the requested lifetime day.");
                 var data = File.ReadAllBytes(path);
                 hashes[day - 1] = Convert.ToHexString(SHA256.HashData(data));
+                MeasureBattery(world, seed, mode, battery);
                 var events = Enumerable.Range(firstEvent, world.Home.ExperienceCount - firstEvent)
                     .Select(world.Home.Experience).ToArray();
                 foreach (int seat in new[] { FamilySeats.Son, FamilySeats.Daughter })
@@ -106,6 +112,27 @@ namespace DreamMachine.Cli
                 }
             }
             return hashes;
+        }
+
+        static void MeasureBattery(WorldSimulation world, int seed, string mode, List<IList<string>> rows)
+        {
+            foreach (var learner in world.Children)
+            {
+                var education = learner.State.Education;
+                Count("lexicon-forms", learner.State.Lexicon.VocabularyCount, "", "checkpointed learned forms");
+                Count("delayed-retention", education.CorrectRetention, N(education.RetentionChecks), "existing education assessments");
+                Count("unfamiliar-transfer", education.CorrectTransfer, N(education.TransferChecks), "existing education assessments");
+                Count("experienced-object-effects", learner.State.ObjectAttention.ObservedOutcomes, "", "admitted embodied observations");
+                Count("independent-attempts", learner.State.Competence.IndependentAttempts, "", "existing competence provenance");
+                Count("dream-episodes", learner.State.Dreams?.Episodes.Count ?? 0, "", "experienced dream archive");
+                foreach (string unavailable in new[] { "native-retinal-recognition", "native-sustained-attention",
+                    "tactile-discrimination", "physical-prediction", "loaded-motor-learning", "live-recipient-expression",
+                    "autonomous-inquiry", "metacognition", "learning-efficiency" })
+                    rows.Add(new[] { "1", N(seed), mode, N(world.DayIndex), learner.Spec.Id, unavailable, "", "", "unmeasured by headless cohort" });
+
+                void Count(string measure, int count, string opportunities, string provenance) =>
+                    rows.Add(new[] { "1", N(seed), mode, N(world.DayIndex), learner.Spec.Id, measure, N(count), opportunities, provenance });
+            }
         }
 
         static string N(int value) => value.ToString(CultureInfo.InvariantCulture);
