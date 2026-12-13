@@ -334,7 +334,7 @@ namespace DreamMachine.UnityBridge
                     var eyes = actor.State.Ocular;
                     if (track.Confidence < .55f)
                         TraceInquiry(seat, InquiryGate.WorkshopWeakTrack, track.Id,
-                            System.FormattableString.Invariant($"confidence={track.Confidence:F3}"));
+                            System.FormattableString.Invariant($"identityConfidence={track.IdentityConfidence:F3}; spatialSupport={track.SpatialSupport:F3}"));
                     if (eyes == null || eyes.FixationConfidence < .55f || eyes.FixatedTrack != track.Id)
                         TraceInquiry(seat, InquiryGate.WorkshopNotFixated, track.Id);
                     if (eyes != null && eyes.FixatedTrack != track.Id)

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Numerics;
 using DreamMachine.Util;
 
 namespace DreamMachine.Vision
@@ -26,7 +27,10 @@ namespace DreamMachine.Vision
             public float DxPerTick { get; internal set; }
             public float DyPerTick { get; internal set; }
             public int Rgb { get; internal set; }
+            public float IdentityConfidence => Confidence;
             public float Confidence { get; internal set; }
+            // Fraction of the detected bounding box supported by observed component pixels.
+            public float SpatialSupport { get; internal set; }
             public int MissedViews { get; internal set; }
             public int Reappearances { get; internal set; }
             public int? PredictionSourceTick { get; internal set; }
@@ -35,15 +39,26 @@ namespace DreamMachine.Vision
             public float DepthConfidence { get; internal set; }
         }
 
-        public void Observe(byte[] pixels, int width, int height, int tick, BinocularVision stereo = null)
+        public void Observe(byte[] pixels, int width, int height, int tick, BinocularVision stereo = null,
+            Quaternion? previousToCurrentRetina = null, float projectionTangent = 0f, bool respectRetinalMask = false)
         {
             if (tick <= _lastTick || pixels == null || width < 4 || height < 4 ||
                 (long)width * height > 4096 || pixels.LongLength != (long)width * height * 4)
                 return;
+            int previousTick = _lastTick;
             _lastTick = tick;
-            var regions = FindRegions(pixels, width, height, stereo != null);
+            var regions = FindRegions(pixels, width, height, stereo != null || respectRetinalMask);
             int existing = _tracks.Count;
             var matched = new bool[existing];
+            var aligned = new Vector2[existing];
+            for (int i = 0; i < existing; i++)
+            {
+                var track = _tracks[i];
+                aligned[i] = previousToCurrentRetina.HasValue && projectionTangent > 0f && track.Tick == previousTick
+                    ? RotateRetinalPoint(track.X, track.Y, previousToCurrentRetina.Value, projectionTangent, (float)width / height)
+                    : new Vector2(track.X, track.Y);
+            }
+            var newRegions = new List<ImageTrack>(MaxTracks);
             foreach (var region in regions)
             {
                 if (stereo != null && stereo.TryDepthAt(region.X, region.Y, out float depth, out float confidence))
@@ -60,8 +75,8 @@ namespace DreamMachine.Vision
                     if (matched[i]) continue;
                     var track = _tracks[i];
                     float dt = tick - track.Tick;
-                    float predictX = track.X + LimitMotion(track.DxPerTick * dt);
-                    float predictY = track.Y + LimitMotion(track.DyPerTick * dt);
+                    float predictX = aligned[i].X + LimitMotion(track.DxPerTick * dt);
+                    float predictY = aligned[i].Y + LimitMotion(track.DyPerTick * dt);
                     int colorDistance = ColorDistance(region.Rgb, track.Rgb);
                     if (colorDistance > 84) continue;
                     float dx = region.X - predictX, dy = region.Y - predictY;
@@ -81,11 +96,7 @@ namespace DreamMachine.Vision
 
                 if (best < 0)
                 {
-                    if (_tracks.Count >= MaxTracks) continue;
-                    region.Id = ++_nextId;
-                    region.Tick = tick;
-                    region.Confidence = .30f;
-                    _tracks.Add(region);
+                    newRegions.Add(region);
                     continue;
                 }
 
@@ -94,8 +105,8 @@ namespace DreamMachine.Vision
                 float dtSeen = tick - previous.Tick;
                 region.Id = previous.Id;
                 region.Tick = tick;
-                region.DxPerTick = (region.X - previous.X) / dtSeen;
-                region.DyPerTick = (region.Y - previous.Y) / dtSeen;
+                region.DxPerTick = (region.X - aligned[best].X) / dtSeen;
+                region.DyPerTick = (region.Y - aligned[best].Y) / dtSeen;
                 region.PredictionSourceTick = previous.Tick;
                 region.ImagePredictionError = bestPredictionError;
                 float separation = MathF.Min(1f, (nextCost - bestCost) / .08f);
@@ -112,6 +123,30 @@ namespace DreamMachine.Vision
                 missing.MissedViews++;
                 missing.Confidence *= .7f;
                 if (missing.MissedViews > 2) _tracks.RemoveAt(i);
+            }
+
+            // Retain occluded hypotheses while there is space. A previous prediction
+            // cannot monopolize a slot over independently detected current evidence.
+            foreach (var region in newRegions)
+            {
+                if (_tracks.Count >= MaxTracks)
+                {
+                    int evict = -1;
+                    for (int i = 0; i < _tracks.Count; i++)
+                    {
+                        var track = _tracks[i];
+                        if (track.MissedViews == 0) continue;
+                        if (evict < 0 || track.MissedViews > _tracks[evict].MissedViews ||
+                            (track.MissedViews == _tracks[evict].MissedViews && track.Confidence < _tracks[evict].Confidence))
+                            evict = i;
+                    }
+                    if (evict < 0) break;
+                    _tracks.RemoveAt(evict);
+                }
+                region.Id = ++_nextId;
+                region.Tick = tick;
+                region.Confidence = .30f;
+                _tracks.Add(region);
             }
         }
 
@@ -132,6 +167,13 @@ namespace DreamMachine.Vision
         }
 
         static float LimitMotion(float value) => Math.Max(-.18f, Math.Min(.18f, value));
+        static Vector2 RotateRetinalPoint(float x, float y, Quaternion rotation, float tangent, float aspect)
+        {
+            var ray = Vector3.Transform(new Vector3((2f * x - 1f) * tangent * aspect, (2f * y - 1f) * tangent, 1f), rotation);
+            if (ray.Z <= .01f) return new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+            return new Vector2(.5f + ray.X / (2f * ray.Z * tangent * aspect),
+                .5f + ray.Y / (2f * ray.Z * tangent));
+        }
 
         static int ColorDistance(int a, int b) => Math.Abs((a >> 16) - (b >> 16)) +
             Math.Abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.Abs((a & 255) - (b & 255));
@@ -171,6 +213,7 @@ namespace DreamMachine.Vision
                         Y = (minY + maxY + 1f) / (2f * height),
                         Width = (maxX - minX + 1f) / width,
                         Height = (maxY - minY + 1f) / height,
+                        SpatialSupport = count / (float)((maxX - minX + 1) * (maxY - minY + 1)),
                         Rgb = ((sumR / count) << 16) | ((sumG / count) << 8) | (sumB / count)
                     }));
 
@@ -201,6 +244,7 @@ namespace DreamMachine.Vision
                     ["dx"] = track.DxPerTick, ["dy"] = track.DyPerTick, ["confidence"] = track.Confidence,
                     ["missed"] = track.MissedViews, ["returned"] = track.Reappearances
                 };
+                if (track.SpatialSupport > 0f) row["spatialSupport"] = track.SpatialSupport;
                 if (track.PredictionSourceTick.HasValue)
                 {
                     row["predictionTick"] = track.PredictionSourceTick.Value;
@@ -235,6 +279,8 @@ namespace DreamMachine.Vision
                     Confidence = MiniJson.AsFloat(row["confidence"]), MissedViews = MiniJson.AsInt(row["missed"]),
                     Reappearances = MiniJson.AsInt(row["returned"])
                 };
+                if (row.TryGetValue("spatialSupport", out object support))
+                    track.SpatialSupport = MiniJson.AsFloat(support);
                 if (row.TryGetValue("predictionTick", out object origin) &&
                     row.TryGetValue("predictionError", out object error))
                 {

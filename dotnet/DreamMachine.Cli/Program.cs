@@ -96,6 +96,8 @@ namespace DreamMachine.Cli
                     if (args[i] == "--active-socket" && i + 1 < args.Length) return RunActiveSocket(args[i + 1]);
                     if (args[i] == "--elbow-lab" && i + 1 < args.Length) return ElbowLabCommand.Run(args[i + 1]);
                     if (args[i] == "--archive-pilots") return ArchivePilotCommand.Run(args, i);
+                    if (args[i] == "--perception-tape" && i + 2 < args.Length)
+                        return PerceptionTapeCommand.Run(args[i + 1], args[i + 2], Array.IndexOf(args, "--pose") >= 0);
                     if (args[i] == "--benchmark")
                     {
                         int agents = 4;

@@ -454,7 +454,9 @@ namespace DreamMachine.UnityBridge
                 }
                 memory.CameraModel ??= new CameraWorldModel();
                 if (memory.CameraModel.LastObservedTick == _sim.TickCount) return true;
-                memory.CameraModel.Observe(_processed, width, height, _sim.TickCount, _stereo);
+                System.Numerics.Quaternion? retinalRotation = actor.ReachViewTick == memory.CameraModel.LastObservedTick &&
+                    actor.ReachViewTick >= 0 ? ToNumerics(Quaternion.Inverse(head.rotation) * actor.ReachViewRotation) : null;
+                memory.CameraModel.Observe(_processed, width, height, _sim.TickCount, _stereo, retinalRotation, tangent);
                 if (seat >= 2)
                 {
                     TraceInquiry(seat, InquiryGate.Observation, details: System.FormattableString.Invariant(
