@@ -2,6 +2,17 @@
 
 This register reconciles the November 27, 2026 *Project Dreamer — Master Development Specification* M01–M46 with implementation through H13. The audit compares the governing volume, conversation crosswalk and archived specifications to current source, executable paths and published evidence. The older v348 and original Phase II requirements remain in the specification archive. Their engineering numbers and the conversation crosswalk have separate meanings. The [existing requirement register](REQUIREMENTS_TRACEABILITY.md) retains detailed tests and older numbering. Status describes present evidence at the stated scope. Verified means the named capability met a documented test. Broader acceptance gates still apply. The [Minimum Viable Squire register](MINIMUM_VIABLE_SQUIRE.md) contains shared dependencies, deferred work and implementation order.
 
+## Cognitive Development Milestone VIII-G status
+
+| Workstream | Implementation and evidence | Outstanding |
+| --- | --- | --- |
+| Visual detection, object continuity and active investigation | Fresh RGB regions can replace missed tracks. Sensor rotation aids association. The benchmark scores detection, localization error, and identity separately against a reference and OpenCV. One unassigned Alice reach produced contact and a remembered negative clearance result in native play. | Larger real-retina samples, confident reidentification through occlusion, more independent repeats, and a full manipulation sequence. Semantic grounding stays in the existing experience and language systems. |
+| Layered body mechanics and adaptive multimaterial contact | The existing compliant contact architecture now fits isolated research pads to the actual Squire hand dimensions. The supported assay measures contact distribution, compression, friction reaction and probe slip through PhysX. | Validate support while moving, compare material conditions on the Squire rig, and compare loaded fixed, reactive and experience-dependent grip. |
+| Persistent object knowledge | Matched saved individuals learned to predict a consequence from controlled physical evidence and retained transfer to held-out objects. Contact-only controls shared the same clock and anatomy. | Independent physical practice and expression, delayed retention across sleep, and broader transfer with equivalent affordances and unfamiliar contexts. |
+| Reciprocal wetware, somatic dreaming and culture | The isolated reciprocal Brian2 pilot uses measured native palm force and outcome evidence. Archived results retain plastic, frozen, disconnected, shuffled and silicon comparisons. A matched dream pilot swaps or suppresses tactile provenance while preserving the other reconstruction paths. | Production Brian2, native multisensory education, inner speech and expression, fuller experiential dreaming, and living-world acceptance remain independent workstreams. The thirty-day gate stays closed. |
+
+[Continuation and verification](CONTINUATION_CHECKPOINT.md#cognitive-development-milestone-viii-g)
+
 ## Cognitive Development Milestone VIII-F status
 
 | Workstream | Implementation and evidence | Outstanding |
