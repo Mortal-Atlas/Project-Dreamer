@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using DreamMachine.Libraries;
 using DreamMachine.Util;
 using DreamMachine.Wetware;
@@ -108,6 +109,84 @@ namespace DreamMachine.Cli
             File.WriteAllText(Path.Combine(output, "brian2-resources.txt"),
                 FormattableString.Invariant($"Wall seconds {total.Elapsed.TotalSeconds:F2}\nBrian2 peak working set bytes {substrate.PeakMemory}\n"));
             return 0;
+        }
+
+        public static int RunContactStudy(string output, string python, string script, string trainingPath, string probePath)
+        {
+            const string topic = "controlled-native-resistance";
+            var training = File.ReadLines(trainingPath).Skip(1).Select(line => line.Split(','))
+                .Select(row => ReadContact(row[1], row[3])).ToArray();
+            var probes = File.ReadLines(probePath).Skip(1).Select(line => line.Split(','))
+                .Where(row => row[0] == "son" && row[1] == "contact-and-outcome" && row[2] == "early")
+                .Select(row => ReadContact(row[5], row[9])).ToArray();
+            if (training.Length < 2 || probes.Length < 2 || training.Length % 2 != 0 || probes.Length % 2 != 0)
+                throw new InvalidDataException("Training and assessment each require complete contact pairs.");
+            Directory.CreateDirectory(output);
+            var rows = new List<IList<string>>();
+            var timer = Stopwatch.StartNew();
+            using var substrate = new ProcessSubstrate(python, script);
+            for (int seed = 410; seed < 414; seed++)
+            foreach (var condition in Enum.GetValues<Condition>())
+            {
+                substrate.Reset(condition == Condition.Plastic);
+                var mode = condition switch
+                {
+                    Condition.Baseline => WetwareBridgeMode.SiliconOnly,
+                    Condition.Disconnected => WetwareBridgeMode.DisconnectedWetware,
+                    Condition.Plastic => WetwareBridgeMode.ReciprocalPlastic,
+                    _ => WetwareBridgeMode.FrozenWetware
+                };
+                var bridge = new ReciprocalWetwareBridge("native-contact-study", seed, mode, substrate, WetwareBackendKind.Brian2Experiment);
+                var history = new LibraryThree();
+                var earlier = new List<WetwareReadoutSignal>();
+                var shuffle = new SeededRandom(seed ^ 0x81A2);
+                for (int pair = 0; pair < (training.Length + probes.Length) / 2; pair++)
+                {
+                    bool heldOut = pair >= training.Length / 2;
+                    var source = heldOut ? probes : training;
+                    int offset = heldOut ? pair * 2 - training.Length : pair * 2;
+                    int first = (pair + seed) % 2;
+                    var a = source[offset + first];
+                    var b = source[offset + 1 - first];
+                    var options = new[]
+                    {
+                        new InquiryOption(0, a.Force >= .46f ? 1 : 0, .04f),
+                        new InquiryOption(1, b.Force >= .46f ? 1 : 0, .04f)
+                    };
+                    var primary = ReflectiveInquiry.Plan(history, topic, options, InquiryStrategy.AdaptiveInformation, ReflectiveAccess.All, pair);
+                    var alternate = ReflectiveInquiry.Plan(history, topic, new[] { options[1 - primary.Option.Action] },
+                        InquiryStrategy.AdaptiveInformation, ReflectiveAccess.All, 0);
+                    float normalForce = primary.Option.Action == 0 ? a.Force : b.Force;
+                    bridge.Advance(.024f, normalForce, .06f, .04f, Math.Abs(a.Force - b.Force),
+                        .32f, primary.Forecast, primary.Uncertainty, 0f);
+                    var measured = bridge.ComputeReadout(pair);
+                    var readout = condition == Condition.Shuffled
+                        ? earlier.Count == 0 ? default : earlier[shuffle.NextInt(earlier.Count)] : measured;
+                    earlier.Add(measured);
+                    float informationBonus = readout.Active
+                        ? .35f * readout.VerificationDrive * alternate.Uncertainty + readout.ExplorationBias : 0f;
+                    var chosen = informationBonus > 0f && primary.Forecast - alternate.Forecast < informationBonus ? alternate : primary;
+                    bool success = chosen.Option.Action == 0 ? a.Resistance : b.Resistance;
+                    if (!heldOut)
+                    {
+                        ReflectiveInquiry.Complete(history, topic, chosen, success, pair, "recorded native impulse outcome");
+                        bridge.ApplyExperiencedOutcome(chosen.Option.Action, "phase4:effects:" + topic, success, chosen.Forecast);
+                    }
+                    rows.Add(new[] { N(seed), condition.ToString(), heldOut ? "held-out" : "acquire", N(pair),
+                        CsvTable.Format(a.Force), CsvTable.Format(b.Force), N(primary.Option.Action),
+                        N(chosen.Option.Action), success ? "1" : "0", N(substrate.SpikesLastStep),
+                        CsvTable.Format(readout.VerificationDrive), N(bridge.TotalPlasticityUpdates) });
+                }
+            }
+            CsvTable.Write(Path.Combine(output, "brian2-contact-study.csv"), new[] { "seed", "condition", "phase", "pair",
+                "normalized_force_a", "normalized_force_b", "ark_choice", "selected", "resistance", "spikes",
+                "verification_drive", "outcome_updates" }, rows);
+            File.WriteAllText(Path.Combine(output, "brian2-resources.txt"),
+                FormattableString.Invariant($"Wall seconds {timer.Elapsed.TotalSeconds:F2}\nBrian2 peak working set bytes {substrate.PeakMemory}\n"));
+            return 0;
+
+            static (float Force, bool Resistance) ReadContact(string force, string resistance) =>
+                (Math.Clamp(float.Parse(force, CultureInfo.InvariantCulture) / 16f, 0f, 1f), bool.Parse(resistance));
         }
 
         static void RunTrial(int seed, Condition condition, ProcessSubstrate substrate, List<IList<string>> rows)
