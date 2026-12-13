@@ -2015,7 +2015,15 @@ namespace DreamMachine.PlayModeTests
         public IEnumerator RevisedRetinalTrackingInOrdinaryHouseholdAlternateSeed() =>
             RunWorkshopOpportunityStudy(19, true, "milestone-eight-g");
 
-        IEnumerator RunWorkshopOpportunityStudy(int seed, bool? somaticFeedback = null, string archive = null)
+        [UnityTest]
+        public IEnumerator NaturalWorkshopInvestigationTracesLaterForecasts() =>
+            RunWorkshopOpportunityStudy(7, true, "milestone-eight-h", 980);
+
+        [UnityTest]
+        public IEnumerator NaturalWorkshopInvestigationTracesLaterForecastsAlternateSeed() =>
+            RunWorkshopOpportunityStudy(19, true, "milestone-eight-h", 980);
+
+        IEnumerator RunWorkshopOpportunityStudy(int seed, bool? somaticFeedback = null, string archive = null, int ticks = 660)
         {
             string root = Application.persistentDataPath;
             string checkpoint = Path.Combine(root, "world.checkpoint");
@@ -2047,13 +2055,27 @@ namespace DreamMachine.PlayModeTests
                     learner.State.SomaticFeedbackEnabled = somaticFeedback.Value;
             app.SetHouseholdInquiryTracing(true);
             int start = world.TickCount;
-            for (int step = 0; step < 1900 && world.TickCount - start < 660; step++)
-                yield return new WaitForFixedUpdate();
-            Assert.GreaterOrEqual(world.TickCount - start, 600);
             string milestone = archive ?? (somaticFeedback.HasValue ? "milestone-eight-f" : "milestone-eight-e");
             string run = somaticFeedback.HasValue ? $"seed-{seed}-{(somaticFeedback.Value ? "feedback" : "control")}" : $"seed-{seed}";
             string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", milestone, run));
             Directory.CreateDirectory(output);
+            var savedEffects = new System.Collections.Generic.HashSet<string>();
+            for (int step = 0; step < ticks * 3 && world.TickCount - start < ticks; step++)
+            {
+                yield return new WaitForFixedUpdate();
+                if (archive != "milestone-eight-h") continue;
+                foreach (var learner in world.Children)
+                {
+                    string effect = learner.State.ObjectAttention.LastEffectEvidence;
+                    if (string.IsNullOrEmpty(effect) || !savedEffects.Add(learner.Spec.Id + effect)) continue;
+                    byte[] bytes = world.CaptureCheckpoint();
+                    File.WriteAllBytes(Path.Combine(output, $"effect-{learner.Spec.Id}-{world.TickCount}.checkpoint"), bytes);
+                    var restored = WorldSimulation.RestoreCheckpoint(bytes).Find(learner.Spec.Id).State;
+                    Assert.AreEqual(effect, restored.ObjectAttention.LastEffectEvidence);
+                    Assert.IsNotNull(restored.Library.GetOrNull(effect));
+                }
+            }
+            Assert.GreaterOrEqual(world.TickCount - start, ticks - 60);
             File.WriteAllText(Path.Combine(output, "autonomous-gates.csv"), app.HouseholdInquiryTraceCsv(totals: true));
             File.WriteAllText(Path.Combine(output, "autonomous-trace.csv"), app.HouseholdInquiryTraceCsv());
             app.SetHouseholdInquiryTracing(false);
@@ -2148,6 +2170,58 @@ namespace DreamMachine.PlayModeTests
             {
                 Assert.Less(row.Recovered, .002f);
                 Assert.Less(row.MaxDepth, .005f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator SupportedArticulatedGripComparesCurrentFeedbackAndRetainedPractice()
+        {
+            yield return null;
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-h", "grip"));
+            Directory.CreateDirectory(output);
+            using var report = new StreamWriter(Path.Combine(output, "controller-comparison.csv"));
+            report.WriteLine("case,phase,mass_kg,friction,stiffness_n_m,start_cap_n,final_cap_n,corrections,outcome,held_ticks,slip_ticks,peak_clearance_m,peak_force_n,work_j,peak_compression_m,peak_overlap_m,released_to_support");
+            const int seed = 303;
+            var practice = new GripAcquisition("supported-articulated-303", seed);
+            (float Mass, float Friction, float Stiffness) standard = (.082f, .65f, 1250f);
+            var heldOut = new[] { (.097f, .53f, 850f), (.118f, .72f, 1400f) };
+            string[] lanes = { "fixed", "reactive", "adaptive", "memory-disabled", "somatic-disabled", "strong-reference" };
+            foreach (string lane in lanes)
+                foreach (var item in heldOut)
+                    Run(lane, "early", item, GripAcquisition.InitialCap);
+            for (int trial = 0; trial < 10; trial++)
+            {
+                var (slip, held, lift, success) = Run("adaptive", "practice", standard, practice.Cap);
+                practice.Observe(slip, held, lift, success);
+                yield return null;
+            }
+            byte[] checkpoint = practice.Capture();
+            File.WriteAllBytes(Path.Combine(output, "supported-practice.checkpoint"), checkpoint);
+            var restored = GripAcquisition.Restore(checkpoint, practice.Individual, seed);
+            foreach (string lane in lanes)
+                foreach (var item in heldOut)
+                    Run(lane, "late", item, restored.Cap);
+
+            (int Slip, int Held, float Lift, bool Success) Run(string lane, string phase,
+                (float Mass, float Friction, float Stiffness) item, float learned)
+            {
+                bool feedback = lane is "reactive" or "memory-disabled" || (lane == "adaptive" && phase != "practice");
+                float cap = lane == "strong-reference" ? 3.2f :
+                    lane is "adaptive" or "somatic-disabled" ? learned : GripAcquisition.InitialCap;
+                using var hand = new NativeHandLab(seed, item.Mass, HouseholdLife.BallRadius, item.Friction, cap,
+                    placement: true, contactGated: feedback,
+                    household: new HouseholdHandSetup(new Vector3(-.56f, 0f, 1.88f), new Vector3(0f, .125f, 0f), Quaternion.identity,
+                        new Vector3(-.27f, .05f, 0f), new Vector3(-.27f, .05f, 0f), 0f),
+                    articulated: new ArmBenchSetup(true, developmentDays: 3f), digitStiffness: item.Stiffness);
+                Assert.IsTrue(hand.FreeObject);
+                for (int step = 0; step < 560 && !hand.Settled; step++) hand.Step();
+                Assert.IsTrue(hand.FreeObject);
+                Assert.IsTrue(float.IsFinite(hand.PeakPenetration));
+                bool success = hand.ControlledPlacement && hand.HeldTicks >= 4;
+                report.WriteLine(System.FormattableString.Invariant(
+                    $"{lane},{phase},{item.Mass:R},{item.Friction:R},{item.Stiffness:R},{cap:R},{hand.EffectiveGripCap:R},{hand.GripCorrections},{hand.Outcome},{hand.HeldTicks},{hand.SlipTicks},{hand.PeakClearance:R},{hand.PeakPadForce:R},{hand.Work:R},{hand.PeakDigitCompression:R},{hand.PeakPenetration:R},{hand.ControlledPlacement}"));
+                report.Flush();
+                return (hand.SlipTicks, hand.HeldTicks, hand.PeakClearance, success);
             }
         }
 

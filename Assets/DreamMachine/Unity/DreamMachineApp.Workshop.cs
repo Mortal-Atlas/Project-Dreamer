@@ -210,6 +210,9 @@ namespace DreamMachine.UnityBridge
             attempt.WorkshopTrack = track.Id;
             attempt.WorkshopPercept = attention.Percept;
             attempt.WorkshopPrediction = _sim.ForecastObjectEffect(seat, ObjectTrial.LiftClearance, attention.Percept);
+            if (_traceInquiry)
+                TraceInquiry(seat, InquiryGate.WorkshopForecast, track.Id,
+                    System.FormattableString.Invariant($"forecast={attempt.WorkshopPrediction.Forecast:F3}; uncertainty={attempt.WorkshopPrediction.Uncertainty:F3}; support={attempt.WorkshopPrediction.Supporting}; counterevidence={attempt.WorkshopPrediction.Contradicting}"));
             _sim.RecallObjectTouch(seat, attention.Percept);
             ReflectiveInquiry.RecordDecision(actor.State.Library, "object:LiftClearance:Visual",
                 attempt.WorkshopPrediction, _sim.TickCount, "self-initiated native workshop reach");
@@ -378,7 +381,16 @@ namespace DreamMachine.UnityBridge
             attempt.WorkshopConsequenceSeen = true;
             attempt.WorkshopObserved = _sim.ObserveObjectEffect(seat, attempt.WorkshopTrack, ObjectTrial.LiftClearance,
                 attempt.WorkshopPercept, cleared, .75f, attempt.WorkshopPrediction, assisted);
-            if (attempt.WorkshopObserved) TraceInquiry(seat, InquiryGate.WorkshopOutcomeAdmitted, attempt.WorkshopTrack);
+            if (attempt.WorkshopObserved)
+            {
+                TraceInquiry(seat, InquiryGate.WorkshopOutcomeAdmitted, attempt.WorkshopTrack);
+                if (_traceInquiry)
+                {
+                    var updated = _sim.ForecastObjectEffect(seat, ObjectTrial.LiftClearance, attempt.WorkshopPercept);
+                    TraceInquiry(seat, InquiryGate.WorkshopEffectRevision, attempt.WorkshopTrack,
+                        System.FormattableString.Invariant($"observed={cleared}; previous={attempt.WorkshopPrediction.Forecast:F3}; updated={updated.Forecast:F3}; uncertainty={updated.Uncertainty:F3}; support={updated.Supporting}; counterevidence={updated.Contradicting}"));
+                }
+            }
         }
 
         void CaptureHouseholdPalmSomatics()

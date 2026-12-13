@@ -21,7 +21,8 @@ namespace DreamMachine.UnityBridge
             WorkshopFloorCare, WorkshopOpportunityHeld, WorkshopOpportunityNeed,
             WorkshopOpportunityUnsupported, WorkshopOpportunityFloor, WorkshopOpportunityAsleep,
             WorkshopBlockedReach, WorkshopPalmContact, CareAssigned, CareReleased,
-            WorkshopWeakTrack, WorkshopCompetingGaze, WorkshopFixationRun, TactileOrientation
+            WorkshopWeakTrack, WorkshopCompetingGaze, WorkshopFixationRun, TactileOrientation,
+            WorkshopForecast, WorkshopEffectRevision
         }
 
         const int InquiryTraceCapacity = 8192;
