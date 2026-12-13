@@ -63,6 +63,85 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void MatchedDreamContactReplayChangesProvenanceButPreservesWakingPhysicalEvidence()
+        {
+            const int seat = FamilySeats.Son;
+            var world = CreateWorld();
+            var learner = world.Find("son").State;
+            learner.Somatic ??= new SomaticField();
+            var colors = new[] { new SensoryFeatureCue(.50f, .22f, .40f, .27f, .55f), new SensoryFeatureCue(.25f, .47f, .61f, .28f, .45f) };
+            var hands = new[] { BodySegment.LeftHand, BodySegment.RightHand };
+            var sites = new[] { SomaticSite.Skin(hands[0], 1), SomaticSite.Skin(hands[1], 2) };
+            var ids = new string[2];
+            var heldOut = new[]
+            {
+                new ObjectPercept(ObjectSenses.Visual | ObjectSenses.Touch, new SensoryFeatureCue(.52f, .25f, .44f, .31f, .51f), 0f, .18f, 0f),
+                new ObjectPercept(ObjectSenses.Visual | ObjectSenses.Touch, new SensoryFeatureCue(.22f, .50f, .63f, .32f, .44f), 0f, .77f, 0f)
+            };
+            for (int i = 0; i < hands.Length; i++)
+            {
+                var tactile = new ObjectPercept(ObjectSenses.Visual | ObjectSenses.Touch, colors[i], 0f, i == 0 ? .20f : .80f, 0f);
+                for (int tick = 0; tick < 3; tick++)
+                {
+                    world.Tick();
+                    world.ObserveObjectAttention(seat, 21 + i, tactile, .9f);
+                }
+                float force = 2f + 2f * i;
+                Assert.IsTrue(learner.Somatic.Record(sites[i], SomaticChannel.NormalForce, world.CoordinateMilliseconds,
+                    force, 0f, .04f, .9f, SomaticSource.PalmCollision));
+                Assert.IsTrue(world.ObserveObjectTouch(seat, 21 + i, hands[i], force, .04f, default, assisted: true, patch: i + 1));
+                ids[i] = learner.ObjectAttention.LastTouchEvidence;
+                var prior = world.ForecastObjectEffect(seat, ObjectTrial.ResistAppliedImpulse, tactile);
+                Assert.IsTrue(world.ObserveObjectEffect(seat, 21 + i, ObjectTrial.ResistAppliedImpulse, tactile, i == 1, .9f, prior, assisted: true));
+            }
+            for (int trial = 0; trial < 10; trial++)
+            {
+                int category = trial % 2;
+                var percept = new ObjectPercept(ObjectSenses.Visual | ObjectSenses.Touch, colors[category],
+                    0f, category == 0 ? .20f : .80f, 0f);
+                for (int sample = 0; sample < 3; sample++)
+                {
+                    world.Tick();
+                    world.ObserveObjectAttention(seat, 30 + trial, percept, .9f);
+                }
+                var prior = world.ForecastObjectEffect(seat, ObjectTrial.ResistAppliedImpulse, percept);
+                Assert.IsTrue(world.ObserveObjectEffect(seat, 30 + trial, ObjectTrial.ResistAppliedImpulse,
+                    percept, category == 1, .9f, prior, assisted: true));
+            }
+            var checkpoint = world.CaptureCheckpoint();
+            TestContext.Out.WriteLine("condition,imagined_frames,physics_left_n,physics_right_n,waking_forecast_a,waking_forecast_b,waking_choice");
+            foreach (DreamContactReplay mode in new[] { DreamContactReplay.Relevant, DreamContactReplay.Shuffled, DreamContactReplay.Disabled })
+            {
+                var fork = WorldSimulation.RestoreCheckpoint(checkpoint);
+                var individual = fork.Find("son").State;
+                var dream = MultimodalDreamBuilder.ConstructDreamSequence(individual, 1, fork.CoordinateMilliseconds + 250,
+                    contactReplay: mode);
+                int imagined = 0;
+                foreach (var frame in dream.Frames)
+                {
+                    if (!frame.TactileSensation.Contains("reconstructed contact")) continue;
+                    imagined++;
+                    int visual = System.Array.IndexOf(ids, frame.VisualEntities[0]);
+                    Assert.GreaterOrEqual(visual, 0);
+                    Assert.That(frame.SourceMemoryIds, Does.Contain(ids[mode == DreamContactReplay.Shuffled ? 1 - visual : visual]));
+                }
+                if (mode == DreamContactReplay.Disabled) Assert.Zero(imagined);
+                else Assert.GreaterOrEqual(imagined, 2);
+                for (int tick = 0; tick < 40; tick++) fork.Tick();
+                float left = individual.Somatic.Trace(sites[0], SomaticChannel.NormalForce)[0].Value;
+                float right = individual.Somatic.Trace(sites[1], SomaticChannel.NormalForce)[0].Value;
+                Assert.AreEqual(2f, left);
+                Assert.AreEqual(4f, right);
+                Assert.AreEqual(0f, individual.Moisture.WetnessOf(hands[0]));
+                Assert.AreEqual(0f, individual.Moisture.WetnessOf(hands[1]));
+                float a = fork.ForecastObjectEffect(seat, ObjectTrial.ResistAppliedImpulse, heldOut[0]).Forecast;
+                float b = fork.ForecastObjectEffect(seat, ObjectTrial.ResistAppliedImpulse, heldOut[1]).Forecast;
+                int choice = fork.ChooseObjectForAction(seat, ObjectTrial.ResistAppliedImpulse, heldOut, out _, out _);
+                TestContext.Out.WriteLine(FormattableString.Invariant($"{mode},{imagined},{left},{right},{a:R},{b:R},{choice}"));
+            }
+        }
+
+        [Test]
         public void SomaticStreamsRetainAnatomyAndOriginThroughBatchedCheckpointContinuation()
         {
             var world = CreateWorld();

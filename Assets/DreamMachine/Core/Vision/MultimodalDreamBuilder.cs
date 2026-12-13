@@ -11,6 +11,8 @@ using DreamMachine.Wetware;
 
 namespace DreamMachine.Vision
 {
+    public enum DreamContactReplay { Relevant, Shuffled, Disabled }
+
     public sealed class DreamApproach
     {
         public string EntityId = "";
@@ -422,7 +424,8 @@ namespace DreamMachine.Vision
             long simMs,
             bool allowFragmentation = false,
             DreamRenderQualityConfig renderConfig = null,
-            bool recordIntoArchive = true)
+            bool recordIntoArchive = true,
+            DreamContactReplay contactReplay = DreamContactReplay.Relevant)
         {
             if (individual == null) throw new ArgumentNullException(nameof(individual));
             DreamRenderQualityConfig cfg = renderConfig ?? new DreamRenderQualityConfig();
@@ -457,7 +460,8 @@ namespace DreamMachine.Vision
             int frameTotal = fragmented ? Math.Min(3, Math.Max(2, candidates.Count)) : Math.Max(3, Math.Min(6, Math.Max(candidates.Count, canvas.Entities.Count)));
             for (int f = 0; f < frameTotal; f++)
             {
-                DreamSequenceFrame frame = BuildSingleDreamFrame(individual, canvas, candidates, wetDecoded, seq.SequenceId, f, simMs + f * 250L, fragmented);
+                DreamSequenceFrame frame = BuildSingleDreamFrame(individual, canvas, candidates, wetDecoded, seq.SequenceId,
+                    f, simMs + f * 250L, fragmented, contactReplay);
                 frame.AvailableAtMs = frame.TimestampMs;
                 seq.Frames.Add(frame);
             }
@@ -483,7 +487,7 @@ namespace DreamMachine.Vision
             string seqId,
             int f,
             long frameMs,
-            bool fragmented)
+            bool fragmented, DreamContactReplay contactReplay = DreamContactReplay.Relevant)
         {
             float baseValence = individual.Emotions != null ? individual.Emotions.Valence : 0f;
             float baseArousal = individual.Emotions != null ? individual.Emotions.Arousal : 0.35f;
@@ -519,17 +523,23 @@ namespace DreamMachine.Vision
                 IsFragmented = fragmented
             };
             SensoryCanvasPayload bodilyReplay = null;
-            if (individual.SomaticFeedbackEnabled && individual.Somatic != null && ent?.Sensory != null &&
-                ent.SourceKind != CanvasSourceKind.Dream &&
+            if (contactReplay != DreamContactReplay.Disabled && individual.SomaticFeedbackEnabled && individual.Somatic != null &&
                 (individual.LibraryMasks & LibraryAblationMask.MaskLibraryThree) == 0 &&
-                individual.Library.GetOrNull(ent.OriginalRecordId) is BeliefRecord contact &&
-                contact.Source == "native-palm-contact" && int.TryParse(contact.ContextTag, out int site))
+                TryReadContact(individual, ent, out var contact, out int site))
             {
-                float force = Math.Clamp(ent.Sensory.TactileForces[0] * .25f, 0f, 1.2f);
+                var touch = ent;
+                if (contactReplay == DreamContactReplay.Shuffled)
+                {
+                    var alternatives = canvas.Entities.Where(node => node.OriginalRecordId != contact.Id &&
+                        TryReadContact(individual, node, out _, out _)).ToArray();
+                    touch = alternatives.Length > 0 ? alternatives[f % alternatives.Length] : null;
+                }
+                float force = touch != null ? Math.Clamp(touch.Sensory.TactileForces[0] * .25f, 0f, 1.2f) : 0f;
+                if (touch != null && touch != ent) TryReadContact(individual, touch, out contact, out site);
                 if (force > 0f && individual.Somatic.Record(site, SomaticChannel.NormalForce, frameMs,
                     force, 0f, .20f, .35f, SomaticSource.Dream))
                 {
-                    bodilyReplay = ent.Sensory.Clone();
+                    bodilyReplay = touch.Sensory.Clone();
                     bodilyReplay.TactileForces[0] = force;
                     frame.TactileSensation = FormattableString.Invariant($"{SomaticSite.Describe(site)} · reconstructed contact {force:F2} N");
                     if (!frame.SourceMemoryIds.Contains(contact.Id)) frame.SourceMemoryIds.Add(contact.Id);
@@ -557,6 +567,14 @@ namespace DreamMachine.Vision
                 sensory: bodilyReplay);
 
             return frame;
+        }
+
+        static bool TryReadContact(AgentPersistentState individual, CanvasEntityNode entity, out BeliefRecord contact, out int site)
+        {
+            site = 0;
+            contact = entity?.Sensory != null && entity.SourceKind != CanvasSourceKind.Dream
+                ? individual.Library.GetOrNull(entity.OriginalRecordId) : null;
+            return contact != null && contact.Source == "native-palm-contact" && int.TryParse(contact.ContextTag, out site);
         }
 
         static float ComputeCognitiveFidelity(SharedMentalCanvas canvas, ExperienceBuffer buffer, float callosumComp, bool fragmented)
