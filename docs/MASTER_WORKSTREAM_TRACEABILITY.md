@@ -2,6 +2,17 @@
 
 This register reconciles the November 27, 2026 *Project Dreamer — Master Development Specification* M01–M46 with implementation through H13. The audit compares the governing volume, conversation crosswalk and archived specifications to current source, executable paths and published evidence. The older v348 and original Phase II requirements remain in the specification archive. Their engineering numbers and the conversation crosswalk have separate meanings. The [existing requirement register](REQUIREMENTS_TRACEABILITY.md) retains detailed tests and older numbering. Status describes present evidence at the stated scope. Verified means the named capability met a documented test. Broader acceptance gates still apply. The [Minimum Viable Squire register](MINIMUM_VIABLE_SQUIRE.md) contains shared dependencies, deferred work and implementation order.
 
+## Cognitive Development Milestone VIII-H status
+
+| Workstream | Implementation and evidence | Outstanding |
+| --- | --- | --- |
+| Loaded manipulation and retained motor adjustment | Compliant opposing digit cells run on the existing supported articulated PhysX bench with a free unattached load. Matched early and late conditions separate current-feedback and retained adjustment. The restored controller reduced slip on one held-out load and failed the full release gate. | Resolve compression beyond the nominal stroke and qualify release. Transfer to the live Squire body with finger, limb and environmental collision guarantees measured. |
+| Autonomous acquisition and MECA | The autonomous workshop trace measures prediction at intention and again after an admitted effect. A specific Library III outcome can serve as the source of an expressive intention. | Repeated independent application and independently interpreted expression, including physical properties. |
+| Longitudinal intelligence and ordinary life | Versioned daily assessment records preserve individual baseline, exposure, observed outcomes and denominators. Existing lifetime reference and batched runs remain resumable. | Native seven-day assessment, replay across sleeping intervals, representative new teaching opportunities, and later held-out battery domains. |
+| Broader development | The existing three-library, dream, neural, physiology and language paths remain in place. | Establish useful neural readout against the silicon baseline and sensitive dream tasks. Continue ordinary conversation, education, ecological interaction and generational continuity through their existing workstreams. |
+
+[Continuation and verification](CONTINUATION_CHECKPOINT.md#cognitive-development-milestone-viii-h)
+
 ## Cognitive Development Milestone VIII-G status
 
 | Workstream | Implementation and evidence | Outstanding |
