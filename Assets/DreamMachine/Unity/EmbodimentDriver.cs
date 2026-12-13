@@ -2337,6 +2337,38 @@ namespace DreamMachine.UnityBridge
             _skinOwner = GetComponentInParent<SegmentedBody>();
         }
 
+        // Research installation. The original capsule remains the deep structural stop.
+        public CompliantSurface[] InstallCompliantPalmCells(Transform researchRoot)
+        {
+            if (_skinOwner == null || researchRoot == null) throw new System.InvalidOperationException("An articulated palm and research root are required.");
+            var cells = new CompliantSurface[3];
+            var self = _skinOwner.GetComponentsInChildren<Collider>();
+            float radius = Vector3.Distance(PalmCentre, transform.TransformPoint(_capsule.center + Vector3.forward * _capsule.radius));
+            float span = Vector3.Distance(PalmCentre, transform.TransformPoint(_capsule.center + Vector3.up * _capsule.height));
+            for (int i = 0; i < cells.Length; i++)
+            {
+                var cell = new GameObject("Compliant palm cell " + i);
+                cell.transform.SetParent(researchRoot, false);
+                cell.transform.SetPositionAndRotation(PalmCentre + transform.up * ((i - 1) * span * .20f) +
+                    transform.forward * (radius + (i == 1 ? .003f : .002f)), transform.rotation);
+                cell.layer = gameObject.layer;
+                var collider = cell.AddComponent<BoxCollider>();
+                collider.size = new Vector3(radius * 1.1f, span * .16f, .004f);
+                collider.contactOffset = .0006f;
+                collider.sharedMaterial = _capsule.sharedMaterial;
+                foreach (var ownCollider in self) Physics.IgnoreCollision(collider, ownCollider);
+                for (int previous = 0; previous < i; previous++)
+                    Physics.IgnoreCollision(collider, cells[previous].GetComponent<Collider>());
+                var body = cell.AddComponent<Rigidbody>();
+                body.mass = .003f;
+                body.sleepThreshold = 0f;
+                cells[i] = CompliantSurface.Fit(_palm, body, 165f, 2.5f, .004f, Vector3.forward);
+                cells[i].ContactReceiver = TryClose;
+                cells[i].MeasureContact = true;
+            }
+            return cells;
+        }
+
         internal void CloseOn(Rigidbody body, float pressure)
         {
             if (_intent != body && GrabbedBody != null) Open();

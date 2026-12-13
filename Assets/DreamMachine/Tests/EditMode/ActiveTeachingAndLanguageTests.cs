@@ -186,6 +186,41 @@ namespace DreamMachine.Tests
             Assert.IsFalse(eyes.LeftOpen);
         }
 
+        [Test]
+        public void CurrentRetinalRegionCanDisplaceAMissedTrackWithoutClaimingItsIdentity()
+        {
+            var camera = new CameraWorldModel();
+            byte[] frame = MakeFrame(0);
+            camera.Observe(frame, 48, 36, 0);
+            Assert.AreEqual(CameraWorldModel.MaxTracks, camera.Tracks.Count);
+            int removed = System.Linq.Enumerable.Single(camera.Tracks, t => t.X < .20f && t.Y < .35f).Id;
+            camera.Observe(MakeFrame(1), 48, 36, 6);
+            var appeared = System.Linq.Enumerable.Single(camera.Tracks, t => t.Y > .80f);
+            Assert.That(appeared.Id, Is.GreaterThan(CameraWorldModel.MaxTracks));
+            Assert.That(appeared.Id, Is.Not.EqualTo(removed));
+            Assert.AreEqual(.30f, appeared.IdentityConfidence, .0001f);
+            Assert.AreEqual(1f, appeared.SpatialSupport);
+            Assert.IsNull(appeared.PredictionSourceTick);
+
+            static byte[] MakeFrame(int phase)
+            {
+                var pixels = new byte[48 * 36 * 4];
+                for (int i = 0; i < 8; i++)
+                {
+                    int x = i == 0 && phase == 1 ? 22 : 3 + (i % 4) * 11;
+                    int y = i == 0 && phase == 1 ? 30 : 5 + i / 4 * 13;
+                    for (int row = y; row < y + 4; row++)
+                    for (int col = x; col < x + 4; col++)
+                    {
+                        int offset = (row * 48 + col) * 4;
+                        pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = (byte)(85 + i * 20);
+                        pixels[offset + 3] = 255;
+                    }
+                }
+                return pixels;
+            }
+        }
+
         static CameraWorldModel.ImageTrack GazeTrialTrack(int id, float x, float confidence)
         {
             var track = new CameraWorldModel.ImageTrack();

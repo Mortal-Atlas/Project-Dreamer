@@ -2007,7 +2007,15 @@ namespace DreamMachine.PlayModeTests
         [UnityTest]
         public IEnumerator NativeAttentionSeed19WithoutSomaticFeedback() => RunWorkshopOpportunityStudy(19, false);
 
-        IEnumerator RunWorkshopOpportunityStudy(int seed, bool? somaticFeedback = null)
+        [UnityTest]
+        public IEnumerator RevisedRetinalTrackingInOrdinaryHousehold() =>
+            RunWorkshopOpportunityStudy(7, true, "milestone-eight-g");
+
+        [UnityTest]
+        public IEnumerator RevisedRetinalTrackingInOrdinaryHouseholdAlternateSeed() =>
+            RunWorkshopOpportunityStudy(19, true, "milestone-eight-g");
+
+        IEnumerator RunWorkshopOpportunityStudy(int seed, bool? somaticFeedback = null, string archive = null)
         {
             string root = Application.persistentDataPath;
             string checkpoint = Path.Combine(root, "world.checkpoint");
@@ -2042,7 +2050,7 @@ namespace DreamMachine.PlayModeTests
             for (int step = 0; step < 1900 && world.TickCount - start < 660; step++)
                 yield return new WaitForFixedUpdate();
             Assert.GreaterOrEqual(world.TickCount - start, 600);
-            string milestone = somaticFeedback.HasValue ? "milestone-eight-f" : "milestone-eight-e";
+            string milestone = archive ?? (somaticFeedback.HasValue ? "milestone-eight-f" : "milestone-eight-e");
             string run = somaticFeedback.HasValue ? $"seed-{seed}-{(somaticFeedback.Value ? "feedback" : "control")}" : $"seed-{seed}";
             string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", milestone, run));
             Directory.CreateDirectory(output);
@@ -2140,6 +2148,92 @@ namespace DreamMachine.PlayModeTests
             {
                 Assert.Less(row.Recovered, .002f);
                 Assert.Less(row.MaxDepth, .005f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ArticulatedSquirePalmCellsTransmitNativeContact()
+        {
+            string root = Application.persistentDataPath;
+            string checkpoint = Path.Combine(root, "world.checkpoint");
+            string outing = Path.Combine(root, "outing_world_state.json");
+            using var files = new SaveFileBackup(checkpoint, checkpoint + ".previous", Path.Combine(root, "growth_days.csv"), outing, outing + ".bak");
+            yield return null;
+            var app = Object.FindAnyObjectByType<DreamMachineApp>();
+            _appGo = app != null ? app.gameObject : new GameObject("Articulated palm study");
+            if (app == null)
+            {
+                app = _appGo.AddComponent<DreamMachineApp>();
+                yield return null;
+            }
+            app.StartNewLife(7);
+            yield return new WaitForFixedUpdate();
+            app.PauseSimulation();
+            var research = new GameObject("Controlled palm load");
+            research.transform.SetParent(_appGo.transform);
+            var readings = new StringBuilder("learner,cell,compression_m,normal_n,max_penetration_m,residual_m\n");
+            var previous = Physics.simulationMode;
+            try
+            {
+                Physics.simulationMode = SimulationMode.Script;
+                foreach (string id in new[] { "son", "daughter" })
+                {
+                    var driver = System.Linq.Enumerable.Single(Object.FindObjectsByType<EmbodimentDriver>(FindObjectsSortMode.None),
+                        d => d.GetComponent<SegmentedBody>().PersonId == id);
+                    var palm = driver.GetComponent<SegmentedBody>().RigPivot("rightHand").GetComponent<GraspPoint>();
+                    var cells = palm.InstallCompliantPalmCells(research.transform);
+                    var handBody = palm.GetComponent<Rigidbody>();
+                    Assert.IsTrue(handBody.isKinematic, "The supported fixture holds the articulated posture.");
+                    var probe = new GameObject("External palm probe");
+                    probe.transform.SetParent(research.transform);
+                    var middle = cells[1].GetComponent<BoxCollider>();
+                    Vector3 normal = palm.transform.forward;
+                    probe.transform.SetPositionAndRotation(middle.transform.position + normal * .012f, palm.transform.rotation);
+                    var box = probe.AddComponent<BoxCollider>();
+                    box.size = new Vector3(middle.size.x * 1.2f, middle.size.y * 4.4f, .012f);
+                    box.contactOffset = .0006f;
+                    box.sharedMaterial = middle.sharedMaterial;
+                    var body = probe.AddComponent<Rigidbody>();
+                    body.mass = .045f;
+                    body.useGravity = false;
+                    body.sleepThreshold = 0f;
+                    body.constraints = RigidbodyConstraints.FreezeRotation;
+                    foreach (var collider in Object.FindObjectsByType<Collider>(FindObjectsSortMode.None))
+                        if (collider != box && collider.gameObject != palm.gameObject &&
+                            !System.Array.Exists(cells, cell => cell.gameObject == collider.gameObject))
+                            Physics.IgnoreCollision(box, collider);
+                    const float dt = .005f;
+                    Physics.SyncTransforms();
+                    float depth = 0f;
+                    for (int step = 0; step < 80; step++)
+                    {
+                        foreach (var cell in cells) cell.ResetContactMeasurement();
+                        body.AddForce(-normal * .36f);
+                        Physics.Simulate(dt);
+                        foreach (var cell in cells)
+                            if (Physics.ComputePenetration(box, body.position, body.rotation, cell.GetComponent<Collider>(),
+                                cell.transform.position, cell.transform.rotation, out _, out float overlap))
+                                depth = Mathf.Max(depth, overlap);
+                    }
+                    var compression = System.Array.ConvertAll(cells, cell => cell.CompressionMetres);
+                    var forces = System.Array.ConvertAll(cells, cell => cell.NormalImpulse / dt);
+                    Object.DestroyImmediate(probe);
+                    for (int step = 0; step < 100; step++) Physics.Simulate(dt);
+                    for (int i = 0; i < cells.Length; i++)
+                        readings.AppendLine(System.FormattableString.Invariant(
+                            $"{id},{i},{compression[i]:R},{forces[i]:R},{depth:R},{cells[i].CompressionMetres:R}"));
+                    Assert.Greater(System.Linq.Enumerable.Sum(forces), .05f);
+                    Assert.Greater(System.Linq.Enumerable.Max(compression), .0001f);
+                    Assert.Less(depth, .003f);
+                }
+            }
+            finally
+            {
+                Physics.simulationMode = previous;
+                Object.DestroyImmediate(research);
+                string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-g"));
+                Directory.CreateDirectory(output);
+                File.WriteAllText(Path.Combine(output, "articulated-palm.csv"), readings.ToString());
             }
         }
 
@@ -2257,7 +2351,14 @@ namespace DreamMachine.PlayModeTests
         }
 
         [UnityTest]
-        public IEnumerator IdenticalWorkshopShellsProvideDiscriminatingNativePalmEvidence()
+        public IEnumerator IdenticalWorkshopShellsProvideDiscriminatingNativePalmEvidence() =>
+            RunControlledPalmStudy(matchedCheckpoints: false);
+
+        [UnityTest]
+        public IEnumerator NativePalmExperienceChangesForecastAcrossMatchedDevelopmentalCheckpoints() =>
+            RunControlledPalmStudy(matchedCheckpoints: true);
+
+        IEnumerator RunControlledPalmStudy(bool matchedCheckpoints)
         {
             yield return null;
             _appGo = new GameObject("Controlled palm assay");
@@ -2295,6 +2396,11 @@ namespace DreamMachine.PlayModeTests
             foreach (var result in training) Assert.Greater(result.Force, 0f, "The palm must sample a real impact.");
             foreach (var result in probes) Assert.Greater(result.Force, 0f, "A held-out shell must make real palm contact.");
 
+            if (matchedCheckpoints)
+            {
+                EvaluateMatchedCheckpoints(training, probes);
+                yield break;
+            }
             string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-c"));
             Directory.CreateDirectory(output);
             using var evidence = new StreamWriter(Path.Combine(output, "controlled-palm-samples.csv"));
@@ -2380,6 +2486,85 @@ namespace DreamMachine.PlayModeTests
                 Object.DestroyImmediate(shell);
                 return (measuredForce, travel);
             }
+        }
+
+        static void EvaluateMatchedCheckpoints((float Force, float Travel)[] training, (float Force, float Travel)[] probes)
+        {
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "milestone-eight-g", "development"));
+            Directory.CreateDirectory(output);
+            using var report = new StreamWriter(Path.Combine(output, "predictions.csv"));
+            report.WriteLine("learner,condition,checkpoint,tick,probe,force_n,actual_travel_m,predicted_resistance,choice,observed_resistance");
+            using var exposure = new StreamWriter(Path.Combine(output, "training.csv"));
+            exposure.WriteLine("sample,force_n,travel_m,observed_resistance");
+            for (int i = 0; i < training.Length; i++)
+                exposure.WriteLine(System.FormattableString.Invariant($"{i},{training[i].Force:R},{training[i].Travel:R},{training[i].Travel < .023f}"));
+
+            var founding = WorldSimulation.Create(PopulationConfig.CreateDefault(), QualityPreset.Phone, 7810);
+            Assert.IsTrue(founding.EnableHouseholdLife());
+            byte[] early = founding.CaptureCheckpoint();
+            File.WriteAllBytes(Path.Combine(output, "shared-early.checkpoint"), early);
+            foreach (int seat in new[] { FamilySeats.Son, FamilySeats.Daughter })
+            {
+                foreach (bool receivesOutcomes in new[] { true, false })
+                {
+                    var world = WorldSimulation.RestoreCheckpoint(early);
+                    var learner = world.Find(world.Home.PersonId(seat));
+                    string condition = receivesOutcomes ? "contact-and-outcome" : "contact-only";
+                    string label = learner.Spec.Id + "-" + condition;
+                    Probe(world, "early", seat, condition);
+                    for (int sample = 0; sample < training.Length; sample++)
+                    {
+                        var measured = training[sample];
+                        var percept = Touch(measured.Force);
+                        int track = 300 + sample;
+                        for (int exposureTick = 0; exposureTick < 3; exposureTick++)
+                        {
+                            world.Tick();
+                            world.ObserveObjectAttention(seat, track, percept, .9f);
+                        }
+                        if (receivesOutcomes)
+                        {
+                            var forecast = world.ForecastObjectEffect(seat, ObjectTrial.ResistAppliedImpulse, percept);
+                            Assert.IsTrue(world.ObserveObjectEffect(seat, track, ObjectTrial.ResistAppliedImpulse,
+                                percept, measured.Travel < .023f, .9f, forecast, assisted: true));
+                        }
+                    }
+                    var trained = RestoreAt(world, label, "late");
+                    Probe(trained, "late", seat, condition);
+                    // Lifetime growth stays disabled. Both conditions get identical elapsed ticks and rest.
+                    for (int tick = 0; tick < 180; tick++) trained.Tick();
+                    var delayed = RestoreAt(trained, label, "delayed");
+                    Probe(delayed, "delayed", seat, condition);
+                    Assert.AreEqual(receivesOutcomes ? training.Length : 0,
+                        delayed.Find(learner.Spec.Id).State.ObjectAttention.ObservedOutcomes);
+                }
+            }
+
+            WorldSimulation RestoreAt(WorldSimulation world, string label, string phase)
+            {
+                byte[] checkpoint = world.CaptureCheckpoint();
+                File.WriteAllBytes(Path.Combine(output, label + "-" + phase + ".checkpoint"), checkpoint);
+                return WorldSimulation.RestoreCheckpoint(checkpoint);
+            }
+
+            void Probe(WorldSimulation world, string phase, int seat, string condition)
+            {
+                for (int i = 0; i < probes.Length; i += 2)
+                {
+                    bool reverse = (i / 2) % 2 != 0;
+                    var pair = new[] { probes[i + (reverse ? 1 : 0)], probes[i + (reverse ? 0 : 1)] };
+                    var cues = new[] { Touch(pair[0].Force), Touch(pair[1].Force) };
+                    int chosen = world.ChooseObjectForAction(seat, ObjectTrial.ResistAppliedImpulse, cues, out _, out _);
+                    for (int item = 0; item < pair.Length; item++)
+                    {
+                        var forecast = world.ForecastObjectEffect(seat, ObjectTrial.ResistAppliedImpulse, cues[item]);
+                        report.WriteLine(System.FormattableString.Invariant(
+                            $"{world.Home.PersonId(seat)},{condition},{phase},{world.TickCount},{i + item},{pair[item].Force:R},{pair[item].Travel:R},{forecast.Forecast:R},{chosen == item},{pair[item].Travel < .023f}"));
+                    }
+                }
+            }
+
+            static ObjectPercept Touch(float force) => new ObjectPercept(ObjectSenses.Touch, default, 0f, force / 16f, 0f);
         }
 
         [UnityTest]
