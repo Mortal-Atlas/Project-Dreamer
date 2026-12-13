@@ -43,6 +43,7 @@ namespace DreamMachine.Development
         public string RecalledEvidence { get; internal set; } = "";
         public string LastEvidence { get; internal set; } = "";
         public string LastTouchEvidence { get; internal set; } = "";
+        public string LastEffectEvidence { get; internal set; } = "";
         internal int LastEncodedTick = -1;
         internal string LastTrialEvidence = "";
         public ObjectPercept Percept { get; internal set; }
@@ -83,7 +84,7 @@ namespace DreamMachine.Development
             ["focus"] = Focus, ["samples"] = Samples, ["tick"] = LastTick, ["encoded"] = Encoded,
             ["trials"] = ObservedOutcomes, ["prediction"] = LastPrediction, ["error"] = LastOutcomeError,
             ["uncertainty"] = LastUncertainty, ["recall"] = RecalledEvidence,
-            ["encodedTick"] = LastEncodedTick, ["touchSource"] = LastTouchEvidence,
+            ["encodedTick"] = LastEncodedTick, ["touchSource"] = LastTouchEvidence, ["effectSource"] = LastEffectEvidence,
             ["source"] = LastEvidence, ["lastTrial"] = LastTrialEvidence, ["senses"] = (int)Percept.Senses,
             ["visual"] = ExpressiveDevelopment.CueData(Percept.Visual),
             ["recess"] = Percept.Recess, ["yield"] = Percept.Yield, ["resonance"] = Percept.Resonance
@@ -97,6 +98,7 @@ namespace DreamMachine.Development
             LastUncertainty = MiniJson.AsFloat(data["uncertainty"]), RecalledEvidence = MiniJson.AsString(data["recall"]),
             LastEncodedTick = data.TryGetValue("encodedTick", out var encodedTick) ? MiniJson.AsInt(encodedTick) : -1,
             LastTouchEvidence = data.TryGetValue("touchSource", out var touchSource) ? MiniJson.AsString(touchSource) : "",
+            LastEffectEvidence = data.TryGetValue("effectSource", out var effectSource) ? MiniJson.AsString(effectSource) : "",
             LastTrialEvidence = MiniJson.AsString(data["lastTrial"]),
             LastEvidence = MiniJson.AsString(data["source"]), Percept = new ObjectPercept((ObjectSenses)MiniJson.AsInt(data["senses"]),
                 ExpressiveDevelopment.ReadCue(data["visual"]), MiniJson.AsFloat(data["recess"]),

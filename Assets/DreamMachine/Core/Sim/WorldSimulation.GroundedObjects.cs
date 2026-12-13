@@ -158,6 +158,11 @@ namespace DreamMachine.Sim
             attention.LastOutcomeError = (observedEffect ? 1f : 0f) - prior.Forecast;
             attention.LastUncertainty = prior.Uncertainty;
             attention.RecalledEvidence = prior.Supporting + " / " + prior.Contradicting;
+            string episode = FormattableString.Invariant($"object:effect:{TickCount}:{track}");
+            state.Library.AppendExperience(episode, observedEffect ? "Observed action effect" : "Expected action effect absent",
+                FormattableString.Invariant($"trial={trial}; effect={observedEffect}; attention={attention.LastEvidence}; forecast={prior.Forecast:F3}; uncertainty={prior.Uncertainty:F3}; assisted={assisted}; channels={percept.Senses}"),
+                visibility, TickCount, "lived-object-outcome", ExperienceOrigin.Lived, trial.ToString());
+            attention.LastEffectEvidence = episode;
             string evidence = "phase4:effects:" + topic;
             var cloud = state.EnsureMindCloud();
             cloud.SetHypothesis("A perceived affordance may recur", evidence, prior.Forecast, TickCount);
@@ -172,12 +177,12 @@ namespace DreamMachine.Sim
             sensory.TactileForces[0] = percept.Yield;
             sensory.AuditorySpectrum[0] = percept.Resonance;
             canvas.ObserveMultimodalReality(evidence, "Object action effect", trial.ToString(),
-                0f, 0f, 0f, visibility, prior.Forecast, state.Emotions.Valence, CoordinateMilliseconds, sensory, evidence);
+                0f, 0f, 0f, visibility, prior.Forecast, state.Emotions.Valence, CoordinateMilliseconds, sensory, episode);
             canvas.LinkAssociation(evidence, attention.LastEvidence, visibility, prior.Forecast, CanvasSourceKind.ObservedReality);
             if (state.HybridWetware != null)
                 state.HybridWetware.ApplyExperiencedOutcome(attention.ObservedOutcomes, evidence, observedEffect, prior.Forecast);
-            if ((percept.Senses & ObjectSenses.Visual) != 0 && !assisted)
-                ObserveExpressiveReferent(seat, percept.Visual, investigated: true);
+            if ((percept.Senses & ObjectSenses.Visual) != 0 && percept.Visual.VisualSalience >= .2f && !assisted)
+                RememberExpressiveEvidence(state, episode, percept.Visual, investigated: true);
             return true;
         }
 

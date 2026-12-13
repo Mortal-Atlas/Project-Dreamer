@@ -40,6 +40,12 @@ namespace DreamMachine.Sim
             state.Library.AppendExperience(source, "Attended to a visible object",
                 FormattableString.Invariant($"color={cue.ColorR:.00},{cue.ColorG:.00},{cue.ColorB:.00}; shape={cue.Roundness:.00}"),
                 cue.VisualSalience, TickCount, "expressive-perception");
+            RememberExpressiveEvidence(state, source, cue, investigated);
+            return true;
+        }
+
+        void RememberExpressiveEvidence(AgentPersistentState state, string source, in SensoryFeatureCue cue, bool investigated)
+        {
             state.Expression.Remember(source, cue, TickCount);
             if (investigated)
             {
@@ -47,7 +53,6 @@ namespace DreamMachine.Sim
                 state.Intention.PracticedReach();
                 state.Sketch.Observe(source, cue);
             }
-            return true;
         }
 
         public HeardExpression StepSpontaneousExpression(int speaker, int listener, bool peerAvailable,

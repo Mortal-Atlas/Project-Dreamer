@@ -142,6 +142,31 @@ namespace DreamMachine.Tests
         }
 
         [Test]
+        public void UnassistedObjectOutcomeSuppliesExpressiveEvidenceAcrossRestore()
+        {
+            var world = CreateWorld();
+            const int seat = FamilySeats.Daughter;
+            var percept = new ObjectPercept(ObjectSenses.Visual, new SensoryFeatureCue(.38f, .66f, .27f, .24f, .65f),
+                0f, 0f, 0f);
+            for (int i = 0; i < 3; i++)
+            {
+                world.Tick();
+                world.ObserveObjectAttention(seat, 11, percept, .9f);
+            }
+            var before = world.ForecastObjectEffect(seat, ObjectTrial.LiftClearance, percept);
+            Assert.IsTrue(world.ObserveObjectEffect(seat, 11, ObjectTrial.LiftClearance, percept, false, .8f, before));
+            var restored = WorldSimulation.RestoreCheckpoint(world.CaptureCheckpoint());
+            var alice = restored.Find("daughter").State;
+            string episode = alice.ObjectAttention.LastEffectEvidence;
+            Assert.AreEqual(episode, alice.Intention.Source);
+            Assert.AreEqual(episode, alice.Expression.SourceMemoryId);
+            Assert.AreEqual("lived-object-outcome", alice.Library.GetOrNull(episode).Source);
+            Assert.IsNull(restored.Find("son").State.Library.GetOrNull(episode));
+            Assert.AreEqual(-before.Forecast, alice.ObjectAttention.LastOutcomeError);
+            Assert.IsFalse(restored.ObserveObjectEffect(seat, 11, ObjectTrial.LiftClearance, percept, false, .8f, before));
+        }
+
+        [Test]
         public void SomaticStreamsRetainAnatomyAndOriginThroughBatchedCheckpointContinuation()
         {
             var world = CreateWorld();
