@@ -2171,7 +2171,7 @@ namespace DreamMachine.PlayModeTests
             app.PauseSimulation();
             var research = new GameObject("Controlled palm load");
             research.transform.SetParent(_appGo.transform);
-            var readings = new StringBuilder("learner,cell,compression_m,normal_n,max_penetration_m,residual_m\n");
+            var readings = new StringBuilder("learner,cell,compression_m,normal_n,max_penetration_m,residual_m,palm_friction_n,probe_slip_m\n");
             var previous = Physics.simulationMode;
             try
             {
@@ -2217,14 +2217,30 @@ namespace DreamMachine.PlayModeTests
                     }
                     var compression = System.Array.ConvertAll(cells, cell => cell.CompressionMetres);
                     var forces = System.Array.ConvertAll(cells, cell => cell.NormalImpulse / dt);
+                    Vector3 tangent = palm.transform.up;
+                    const float shearPulse = .20f;
+                    float before = Vector3.Dot(body.linearVelocity, tangent);
+                    body.AddForce(-normal * .36f + tangent * shearPulse);
+                    Physics.Simulate(dt);
+                    float after = Vector3.Dot(body.linearVelocity, tangent);
+                    float friction = shearPulse - body.mass * (after - before) / dt;
+                    Vector3 start = body.position;
+                    for (int step = 0; step < 12; step++)
+                    {
+                        body.AddForce(-normal * .36f + tangent * .55f);
+                        Physics.Simulate(dt);
+                    }
+                    float slip = Vector3.Dot(body.position - start, tangent);
                     Object.DestroyImmediate(probe);
                     for (int step = 0; step < 100; step++) Physics.Simulate(dt);
                     for (int i = 0; i < cells.Length; i++)
                         readings.AppendLine(System.FormattableString.Invariant(
-                            $"{id},{i},{compression[i]:R},{forces[i]:R},{depth:R},{cells[i].CompressionMetres:R}"));
+                            $"{id},{i},{compression[i]:R},{forces[i]:R},{depth:R},{cells[i].CompressionMetres:R},{friction:R},{slip:R}"));
                     Assert.Greater(System.Linq.Enumerable.Sum(forces), .05f);
                     Assert.Greater(System.Linq.Enumerable.Max(compression), .0001f);
                     Assert.Less(depth, .003f);
+                    Assert.Greater(friction, .015f);
+                    Assert.Greater(slip, .003f);
                 }
             }
             finally
