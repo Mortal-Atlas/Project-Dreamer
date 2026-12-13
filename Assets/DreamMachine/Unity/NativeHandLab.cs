@@ -96,6 +96,7 @@ namespace DreamMachine.UnityBridge
         readonly NativeArticulatedArm _arm;
         readonly Vector3 _armRest;
         readonly Rigidbody[] _fingers = new Rigidbody[2];
+        readonly CompliantSurface[] _digitTissue = new CompliantSurface[2];
         readonly Vector3[] _guideOrigin = new Vector3[2];
         readonly Collider[] _pads = new Collider[2], _shafts = new Collider[2];
         readonly Collider _table, _palmCollider;
@@ -139,6 +140,7 @@ namespace DreamMachine.UnityBridge
         public int SlipTicks { get; private set; }
         public float PeakClearance { get; private set; }
         public float PeakPadForce { get; private set; }
+        public float PeakDigitCompression { get; private set; }
         public float Work { get; private set; }
         public float WristWork { get; private set; }
         public float DigitEffort { get; private set; }
@@ -202,7 +204,8 @@ namespace DreamMachine.UnityBridge
             float orientation = 0f, HandObjectSetup? objectSetup = null, bool contactGated = false,
             bool placement = false, GraspExploration exploration = GraspExploration.Off, Vector2 objectOffset = default,
             HouseholdHandSetup? household = null, ArmBenchSetup? articulated = null, bool coordinated = false,
-            VisualBenchSetup? visual = null, SeatedBenchSetup? seated = null, ImpactMaterial impactMaterial = ImpactMaterial.Reference)
+            VisualBenchSetup? visual = null, SeatedBenchSetup? seated = null, ImpactMaterial impactMaterial = ImpactMaterial.Reference,
+            float? digitStiffness = null)
         {
             if (!Application.isPlaying) throw new InvalidOperationException("Native contact callbacks require Play Mode.");
             _scale = household.HasValue ? HouseholdLife.BallRadius / .028f : 1f;
@@ -218,7 +221,11 @@ namespace DreamMachine.UnityBridge
             _feedback = contactGated ? new ContactGatedGrip(gripCap) : null;
             _exploration = exploration == GraspExploration.Off ? null : new TactileGrasp(gripCap, exploration == GraspExploration.Tactile);
             _placement = placement;
-            if (household.HasValue && (!placement || (objectSetup.HasValue && !seated.HasValue) || contactGated || exploration == GraspExploration.Tactile))
+            bool digitResearch = digitStiffness.HasValue && articulated.HasValue && household.HasValue;
+            if (digitStiffness.HasValue && (!digitResearch || !(digitStiffness.Value >= 165f && digitStiffness.Value <= 1600f)))
+                throw new ArgumentOutOfRangeException(nameof(digitStiffness));
+            if (household.HasValue && (!placement || (objectSetup.HasValue && !seated.HasValue) ||
+                (contactGated && !digitResearch) || exploration == GraspExploration.Tactile))
                 throw new ArgumentException("Household transfer requires the supported placement reference.", nameof(household));
             if (articulated.HasValue && !household.HasValue)
                 throw new ArgumentException("The articulated bench requires household-scale geometry.", nameof(articulated));
@@ -322,8 +329,18 @@ namespace DreamMachine.UnityBridge
                     finger.rotation = _palm.rotation;
                 }
                 _shafts[i] = Box(finger.gameObject, new Vector3(.012f, .019f, .048f) * _scale, Vector3.zero, _padMaterial);
-                _pads[i] = Box(finger.gameObject, new Vector3(.016f, GripCalibration.PadHeight, GripCalibration.PadLength) * _scale,
-                    new Vector3(0, 0, .027f) * _scale, _padMaterial);
+                Vector3 padSize = new Vector3(.016f, GripCalibration.PadHeight, GripCalibration.PadLength) * _scale;
+                Vector3 padPosition = new Vector3(0, 0, .027f) * _scale;
+                if (digitResearch)
+                {
+                    var tissue = Body("Compliant digit pad", finger.position + finger.rotation * padPosition, .008f);
+                    tissue.rotation = finger.rotation;
+                    _pads[i] = Box(tissue.gameObject, padSize, Vector3.zero, _padMaterial);
+                    Physics.IgnoreCollision(_shafts[i], _pads[i]);
+                    _digitTissue[i] = CompliantSurface.Fit(finger, tissue, digitStiffness.Value, 3.5f, .004f, Vector3.left * side);
+                }
+                else
+                    _pads[i] = Box(finger.gameObject, padSize, padPosition, _padMaterial);
                 _guideOrigin[i] = Quaternion.Inverse(_palm.rotation) * (finger.position - _palm.position);
                 finger.ResetInertiaTensor();
                 GuideFinger(finger, _palm, _guideOrigin[i], _scale);
@@ -337,6 +354,9 @@ namespace DreamMachine.UnityBridge
             _arm?.SetLoadBodies(_fingers);
             _arm?.Seated?.Legs?.Sample();
             if (visual.HasValue) InitializeVisual(visual.Value, articulated.Value);
+            if (digitResearch)
+                for (int i = 0; i < _pads.Length; i++)
+                    foreach (var shaft in _shafts) Physics.IgnoreCollision(_pads[i], shaft);
             Physics.ContactEvent += Contacts;
         }
 
@@ -792,7 +812,9 @@ namespace DreamMachine.UnityBridge
                     if (normal <= .000002f) continue;
                     if (side >= 0)
                     {
-                        Vector3 velocity = _object.GetPointVelocity(cp.position) - _fingers[side].GetPointVelocity(cp.position);
+                        Vector3 velocity = _object.GetPointVelocity(cp.position) - _pads[side].attachedRigidbody.GetPointVelocity(cp.position);
+                        if (_digitTissue[side] != null)
+                            PeakDigitCompression = Mathf.Max(PeakDigitCompression, _digitTissue[side].CompressionMetres);
                         _reading[side].Add(normal, Vector3.ProjectOnPlane(cp.impulse, cp.normal).magnitude,
                             Vector3.ProjectOnPlane(velocity, cp.normal).magnitude, cp.position);
                     }
